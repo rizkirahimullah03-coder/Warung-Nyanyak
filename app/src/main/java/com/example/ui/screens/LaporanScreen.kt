@@ -28,11 +28,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TableView
 import androidx.compose.material3.AlertDialog
@@ -75,7 +77,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.CashClosingRecord
+import com.example.model.DebtRecord
 import com.example.model.TransactionType
+import com.example.model.WarungCategory
+import com.example.model.WarungConfig
 import com.example.model.WarungTransaction
 import com.example.ui.theme.HijauPemasukan
 import com.example.ui.theme.HijauPemasukanLatar
@@ -111,10 +117,16 @@ fun LaporanScreen(
     chartPoints: List<ChartBarPoint>,
     incomeBreakdown: List<CategoryBreakdown>,
     expenseBreakdown: List<CategoryBreakdown>,
+    warungConfig: WarungConfig,
+    allCategories: List<WarungCategory>,
+    allTransactions: List<WarungTransaction>,
+    cashClosings: List<CashClosingRecord>,
+    debts: List<DebtRecord>,
     onPeriodChange: (ReportPeriod) -> Unit,
     onDateKeyChange: (String) -> Unit,
     onShiftMonth: (Int) -> Unit,
     onShiftYear: (Int) -> Unit,
+    onPrintReport: (periodTitle: String, periodSubtitle: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -134,7 +146,7 @@ fun LaporanScreen(
                     withContext(Dispatchers.IO) {
                         ReportExporter.copyFileToUri(context, pending.file, uri)
                     }
-                    Toast.makeText(context, "Laporan berhasil disimpan ke HP", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "${pending.label} berhasil disimpan ke HP", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
                     Toast.makeText(context, "Gagal menyimpan file: ${e.message}", Toast.LENGTH_LONG).show()
                 }
@@ -163,7 +175,6 @@ fun LaporanScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Pemilih Periode: Harian / Bulanan / Tahunan
         item {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 ReportPeriod.entries.forEachIndexed { index, item ->
@@ -191,7 +202,6 @@ fun LaporanScreen(
             }
         }
 
-        // Navigasi Tanggal / Bulan / Tahun
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -270,7 +280,6 @@ fun LaporanScreen(
             }
         }
 
-        // Ringkasan Keuangan Periode
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -312,8 +321,8 @@ fun LaporanScreen(
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = "${periodTransactions.size} transaksi tercatat",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = "${periodTransactions.size} transaksi operasional (tanpa pindah dana/pribadi)",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -328,7 +337,6 @@ fun LaporanScreen(
             }
         }
 
-        // Grafik Batang Pemasukan vs Pengeluaran
         item {
             val chartTitle = when (period) {
                 ReportPeriod.HARIAN -> "Grafik 7 Hari Terakhir"
@@ -341,7 +349,7 @@ fun LaporanScreen(
             )
         }
 
-        // Ekspor Excel & PDF
+        // Ekspor Excel, PDF, Cetak (A4/58mm), dan Cadangan Data JSON
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -351,12 +359,12 @@ fun LaporanScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "Ekspor Laporan",
+                        text = "Ekspor, Cetak & Cadangan Data",
                         style = MaterialTheme.typography.titleLarge
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Simpan atau kirim laporan ${period.label.lowercase()} ($periodSubtitle) via WhatsApp.",
+                        text = "Cetak laporan (A4 atau 58 mm), ekspor ke Excel/PDF, atau unduh cadangan seluruh data warung.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -462,11 +470,69 @@ fun LaporanScreen(
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedButton(
+                        onClick = { onPrintReport(period.label, periodSubtitle) },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MerahUtama),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MerahUtama),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("print_report_button")
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Cetak Laporan (A4 / Thermal 58 mm)")
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            if (isExporting) return@OutlinedButton
+                            isExporting = true
+                            scope.launch {
+                                try {
+                                    val file = withContext(Dispatchers.IO) {
+                                        ReportExporter.exportBackupJson(
+                                            context = context,
+                                            config = warungConfig,
+                                            categories = allCategories,
+                                            transactions = allTransactions,
+                                            cashClosings = cashClosings,
+                                            debts = debts
+                                        )
+                                    }
+                                    readyReportFile = GeneratedReportFile(
+                                        file = file,
+                                        mimeType = ReportExporter.MIME_JSON,
+                                        label = "Cadangan Data (.json)"
+                                    )
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Gagal membuat cadangan: ${e.message}", Toast.LENGTH_LONG).show()
+                                } finally {
+                                    isExporting = false
+                                }
+                            }
+                        },
+                        enabled = !isExporting,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("download_backup_button")
+                    ) {
+                        Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Unduh Cadangan Data Lengkap (.json)")
+                    }
                 }
             }
         }
 
-        // Rincian Kategori Pemasukan
         item {
             CategoryBreakdownCard(
                 title = "Rincian Pemasukan per Kategori",
@@ -475,7 +541,6 @@ fun LaporanScreen(
             )
         }
 
-        // Rincian Kategori Pengeluaran
         item {
             CategoryBreakdownCard(
                 title = "Rincian Pengeluaran per Kategori",
@@ -521,7 +586,7 @@ fun LaporanScreen(
                 )
             },
             title = {
-                Text("Laporan ${report.label} Siap")
+                Text("${report.label} Siap")
             },
             text = {
                 Text("Pilih kirim/buka file langsung atau simpan ke folder unduhan HP Anda.")
@@ -529,7 +594,7 @@ fun LaporanScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val intent = ReportExporter.buildShareIntent(context, report.file, report.mimeType)
+                        val intent = ReportExporter.buildShareIntent(context, report.file, report.mimeType, report.label)
                         context.startActivity(intent)
                         readyReportFile = null
                     }
@@ -605,17 +670,10 @@ private fun ReportBarChartCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge
+            )
             Spacer(modifier = Modifier.height(8.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -698,7 +756,6 @@ private fun ReportBarChartCard(
                                     if (point.pengeluaran > 0) 6.dp.toPx() else 2.dp.toPx()
                                 )
 
-                                // Garis dasar
                                 drawLine(
                                     color = Color(0xFFE5D4D4),
                                     start = Offset(0f, chartH),
@@ -706,7 +763,6 @@ private fun ReportBarChartCard(
                                     strokeWidth = 2f
                                 )
 
-                                // Batang Pemasukan
                                 drawRoundRect(
                                     color = if (point.pemasukan > 0) HijauPemasukan else Color(0xFFE2E8F0),
                                     topLeft = Offset(0f, chartH - incH),
@@ -714,7 +770,6 @@ private fun ReportBarChartCard(
                                     cornerRadius = CornerRadius(6f, 6f)
                                 )
 
-                                // Batang Pengeluaran
                                 drawRoundRect(
                                     color = if (point.pengeluaran > 0) MerahPengeluaran else Color(0xFFE2E8F0),
                                     topLeft = Offset(barW + 6.dp.toPx(), chartH - expH),

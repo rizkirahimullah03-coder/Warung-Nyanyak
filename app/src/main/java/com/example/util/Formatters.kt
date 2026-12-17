@@ -84,6 +84,12 @@ object Formatters {
         return formatter.format(Date(millis))
     }
 
+    fun formatDateTimeFromMillis(millis: Long): String {
+        if (millis <= 0L) return ""
+        val formatter = SimpleDateFormat("dd MMM yyyy HH:mm", indonesiaLocale)
+        return formatter.format(Date(millis))
+    }
+
     fun formatMonthYear(year: Int, monthZeroBased: Int): String {
         val cal = Calendar.getInstance().apply {
             set(Calendar.YEAR, year)

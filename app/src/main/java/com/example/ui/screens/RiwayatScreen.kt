@@ -12,13 +12,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.AlertDialog
@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.example.model.PaymentMethod
 import com.example.model.TransactionType
 import com.example.model.WarungCategories
+import com.example.model.WarungCategory
 import com.example.model.WarungTransaction
 import com.example.ui.components.TransactionRowCard
 import com.example.ui.theme.HijauPemasukan
@@ -58,6 +59,8 @@ import com.example.viewmodel.HistoryTypeFilter
 @Composable
 fun RiwayatScreen(
     transactions: List<WarungTransaction>,
+    deletedCount: Int,
+    allCategories: List<WarungCategory>,
     searchQuery: String,
     typeFilter: HistoryTypeFilter,
     paymentFilter: PaymentMethod?,
@@ -67,17 +70,24 @@ fun RiwayatScreen(
     onPaymentFilterChange: (PaymentMethod?) -> Unit,
     onCategoryFilterChange: (String?) -> Unit,
     onEditTransaction: (WarungTransaction) -> Unit,
-    onDeleteTransaction: (String) -> Unit,
+    onSoftDeleteTransaction: (String) -> Unit,
+    onRestoreTransaction: (String) -> Unit,
+    onDeletePermanentTransaction: (String) -> Unit,
+    onPrintTransaction: (WarungTransaction) -> Unit,
+    onViewPhoto: (WarungTransaction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var pendingDelete by remember { mutableStateOf<WarungTransaction?>(null) }
+    var pendingSoftDelete by remember { mutableStateOf<WarungTransaction?>(null) }
+    var pendingPermanentDelete by remember { mutableStateOf<WarungTransaction?>(null) }
 
-    val availableCategories = remember(typeFilter) {
-        when (typeFilter) {
-            HistoryTypeFilter.SEMUA -> (WarungCategories.pemasukan + WarungCategories.pengeluaran).distinct()
-            HistoryTypeFilter.PEMASUKAN -> WarungCategories.pemasukan
-            HistoryTypeFilter.PENGELUARAN -> WarungCategories.pengeluaran
+    val availableCategories = remember(typeFilter, allCategories) {
+        val dynamicNames = when (typeFilter) {
+            HistoryTypeFilter.PEMASUKAN -> allCategories.filter { it.transactionType == TransactionType.PEMASUKAN }.map { it.name }
+            HistoryTypeFilter.PENGELUARAN -> allCategories.filter { it.transactionType == TransactionType.PENGELUARAN }.map { it.name }
+            else -> allCategories.map { it.name }
         }
+        if (dynamicNames.isNotEmpty()) dynamicNames.distinct()
+        else (WarungCategories.pemasukan + WarungCategories.pengeluaran).distinct()
     }
 
     val totalMasuk = remember(transactions) {
@@ -88,7 +98,6 @@ fun RiwayatScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Bilah Pencarian & Filter
         Surface(
             color = PutihBersih,
             shadowElevation = 2.dp,
@@ -100,7 +109,7 @@ fun RiwayatScreen(
                     onValueChange = onSearchQueryChange,
                     placeholder = {
                         Text(
-                            text = "Cari catatan, kategori, nominal...",
+                            text = "Cari catatan, kategori, pencatat, nominal...",
                             style = MaterialTheme.typography.bodyLarge
                         )
                     },
@@ -123,7 +132,6 @@ fun RiwayatScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Filter Jenis & Metode Bayar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -131,13 +139,22 @@ fun RiwayatScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HistoryTypeFilter.entries.forEach { filter ->
+                        val chipLabel = if (filter == HistoryTypeFilter.SAMPAH && deletedCount > 0) {
+                            "${filter.label} ($deletedCount)"
+                        } else {
+                            filter.label
+                        }
                         FilterChip(
                             selected = typeFilter == filter,
                             onClick = { onTypeFilterChange(filter) },
-                            label = { Text(filter.label, style = MaterialTheme.typography.labelLarge) },
+                            leadingIcon = if (filter == HistoryTypeFilter.SAMPAH) {
+                                { Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            label = { Text(chipLabel, style = MaterialTheme.typography.labelLarge) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MerahUtama,
-                                selectedLabelColor = PutihBersih
+                                selectedLabelColor = PutihBersih,
+                                selectedLeadingIconColor = PutihBersih
                             )
                         )
                     }
@@ -157,7 +174,6 @@ fun RiwayatScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Filter Kategori
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -189,7 +205,20 @@ fun RiwayatScreen(
             }
         }
 
-        // Ringkasan Hasil Filter
+        if (typeFilter == HistoryTypeFilter.SAMPAH) {
+            Surface(
+                color = MerahLembut,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Transaksi yang dihapus masuk ke sini. Anda bisa memulihkannya kapan saja atau menghapusnya permanen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MerahUtama,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            }
+        }
+
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -237,12 +266,16 @@ fun RiwayatScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "Tidak ada transaksi ditemukan",
+                    text = if (typeFilter == HistoryTypeFilter.SAMPAH) "Sampah kosong" else "Tidak ada transaksi ditemukan",
                     style = MaterialTheme.typography.titleLarge
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Coba ubah kata kunci pencarian atau filter di atas.",
+                    text = if (typeFilter == HistoryTypeFilter.SAMPAH) {
+                        "Tidak ada transaksi terhapus saat ini."
+                    } else {
+                        "Coba ubah kata kunci pencarian atau filter di atas."
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -258,17 +291,22 @@ fun RiwayatScreen(
                         transaction = tx,
                         showActions = true,
                         onEdit = { onEditTransaction(tx) },
-                        onDelete = { pendingDelete = tx }
+                        onDelete = { pendingSoftDelete = tx },
+                        onPrint = { onPrintTransaction(tx) },
+                        onViewPhoto = if (tx.receiptPhotoBase64.isNotBlank()) {
+                            { onViewPhoto(tx) }
+                        } else null,
+                        onRestore = { onRestoreTransaction(tx.id) },
+                        onDeletePermanent = { pendingPermanentDelete = tx }
                     )
                 }
             }
         }
     }
 
-    // Dialog Konfirmasi Hapus
-    pendingDelete?.let { tx ->
+    pendingSoftDelete?.let { tx ->
         AlertDialog(
-            onDismissRequest = { pendingDelete = null },
+            onDismissRequest = { pendingSoftDelete = null },
             title = {
                 Text(
                     text = "Hapus Transaksi Ini?",
@@ -296,7 +334,7 @@ fun RiwayatScreen(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Data yang dihapus tidak bisa dikembalikan.",
+                        text = "Transaksi akan dipindahkan ke tab 'Terhapus' dan masih bisa dipulihkan.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -305,8 +343,8 @@ fun RiwayatScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        onDeleteTransaction(tx.id)
-                        pendingDelete = null
+                        onSoftDeleteTransaction(tx.id)
+                        pendingSoftDelete = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MerahUtama),
                     modifier = Modifier.testTag("confirm_delete_button")
@@ -315,7 +353,33 @@ fun RiwayatScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
+                TextButton(onClick = { pendingSoftDelete = null }) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+
+    pendingPermanentDelete?.let { tx ->
+        AlertDialog(
+            onDismissRequest = { pendingPermanentDelete = null },
+            title = { Text("Hapus Permanen?") },
+            text = {
+                Text("Transaksi ${tx.category} (${Formatters.formatRupiah(tx.amount)}) akan dihapus selamanya dan tidak bisa dipulihkan lagi.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeletePermanentTransaction(tx.id)
+                        pendingPermanentDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MerahUtama)
+                ) {
+                    Text("Hapus Selamanya")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingPermanentDelete = null }) {
                     Text("Batal")
                 }
             }

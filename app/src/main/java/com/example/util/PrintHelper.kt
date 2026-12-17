@@ -1,0 +1,518 @@
+package com.example.util
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
+import com.example.model.CashClosingRecord
+import com.example.model.DebtRecord
+import com.example.model.EntryKind
+import com.example.model.TransactionType
+import com.example.model.WarungTransaction
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+enum class PrintPaperFormat(val label: String, val subtitle: String) {
+    A4("Kertas A4", "Standar dokumen 210 x 297 mm"),
+    THERMAL_58MM("Struk Thermal 58 mm", "Kertas gulung kasir lebar 58 mm")
+}
+
+object PrintHelper {
+
+    private fun exportsDir(context: Context): File {
+        return File(context.cacheDir, "exports").apply {
+            if (!exists()) mkdirs()
+        }
+    }
+
+    private fun stamp(): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+
+    private fun nowDisplay(): String =
+        SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.forLanguageTag("id-ID")).format(Date())
+
+    fun printPdfFile(
+        context: Context,
+        pdfFile: File,
+        jobName: String,
+        format: PrintPaperFormat
+    ) {
+        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+        val adapter = object : PrintDocumentAdapter() {
+            override fun onLayout(
+                oldAttributes: PrintAttributes?,
+                newAttributes: PrintAttributes?,
+                cancellationSignal: CancellationSignal?,
+                callback: LayoutResultCallback?,
+                extras: Bundle?
+            ) {
+                if (cancellationSignal?.isCanceled == true) {
+                    callback?.onLayoutCancelled()
+                    return
+                }
+                val info = PrintDocumentInfo.Builder(pdfFile.name)
+                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                    .setPageCount(PrintDocumentInfo.PAGE_COUNT_UNKNOWN)
+                    .build()
+                callback?.onLayoutFinished(info, true)
+            }
+
+            override fun onWrite(
+                pages: Array<out PageRange>?,
+                destination: ParcelFileDescriptor?,
+                cancellationSignal: CancellationSignal?,
+                callback: WriteResultCallback?
+            ) {
+                if (destination == null) {
+                    callback?.onWriteFailed("Tujuan cetak tidak tersedia.")
+                    return
+                }
+                try {
+                    FileInputStream(pdfFile).use { input ->
+                        FileOutputStream(destination.fileDescriptor).use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    callback?.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                } catch (e: Exception) {
+                    callback?.onWriteFailed(e.message)
+                }
+            }
+        }
+
+        val mediaSize = if (format == PrintPaperFormat.A4) {
+            PrintAttributes.MediaSize.ISO_A4
+        } else {
+            PrintAttributes.MediaSize("THERMAL_58MM", "Thermal 58 mm", 2283, 8268)
+        }
+        val attrs = PrintAttributes.Builder()
+            .setMediaSize(mediaSize)
+            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+            .build()
+        printManager.print(jobName, adapter, attrs)
+    }
+
+    fun generateTransactionPdf(
+        context: Context,
+        tx: WarungTransaction,
+        format: PrintPaperFormat
+    ): File {
+        val outFile = File(exportsDir(context), "Struk_Transaksi_${format.name}_${stamp()}.pdf")
+        if (format == PrintPaperFormat.A4) {
+            return renderSimpleA4(
+                outFile = outFile,
+                docTitle = "BUKTI TRANSAKSI KAS WARUNG NYANYAK",
+                subtitle = "${tx.entryKindEnum.label} • ${tx.transactionType.label}",
+                rows = buildList {
+                    add("Tanggal" to Formatters.formatDateFullIndonesian(tx.dateKey))
+                    val jam = Formatters.formatTimeFromMillis(tx.transactionAtMillis)
+                    if (jam.isNotBlank()) add("Waktu" to jam)
+                    add("Kategori" to tx.category)
+                    add("Metode Bayar" to tx.paymentMethod)
+                    if (tx.targetPaymentMethod.isNotBlank()) {
+                        add("Tujuan Dana" to tx.targetPaymentMethod)
+                    }
+                    add("Nominal" to Formatters.formatRupiah(tx.amount))
+                    add("Catatan" to tx.note.ifBlank { "-" })
+                    add("Dicatat Oleh" to "${tx.recorderDisplayName} (${tx.createdByEmail})")
+                    if (tx.updatedAtMillis > 0L && tx.editorDisplayName.isNotBlank()) {
+                        add("Diubah Terakhir" to "${tx.editorDisplayName} • ${Formatters.formatDateTimeFromMillis(tx.updatedAtMillis)}")
+                    }
+                },
+                footer = "Terima kasih telah mencatat dengan tertib di Kas Warung Nyanyak."
+            )
+        }
+
+        val lines = buildList {
+            add(ReceiptLine.CenterBold("WARUNG NYANYAK"))
+            add(ReceiptLine.Center("Jl. / Kas Warung Harian"))
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.CenterBold("STRUK TRANSAKSI"))
+            add(ReceiptLine.Pair("Tgl", Formatters.formatDateIndonesian(tx.dateKey)))
+            val jam = Formatters.formatTimeFromMillis(tx.transactionAtMillis)
+            if (jam.isNotBlank()) add(ReceiptLine.Pair("Jam", jam))
+            add(ReceiptLine.Pair("Jenis", tx.transactionType.label))
+            add(ReceiptLine.Pair("Kat", tx.category))
+            add(ReceiptLine.Pair("Via", tx.paymentMethod))
+            if (tx.targetPaymentMethod.isNotBlank()) {
+                add(ReceiptLine.Pair("Ke", tx.targetPaymentMethod))
+            }
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.PairBold("NOMINAL", Formatters.formatRupiah(tx.amount)))
+            if (tx.note.isNotBlank()) {
+                add(ReceiptLine.Divider)
+                add(ReceiptLine.Left("Catatan: ${tx.note}"))
+            }
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.Left("Kasir: ${tx.recorderDisplayName}"))
+            if (tx.editorDisplayName.isNotBlank() && tx.updatedAtMillis > tx.transactionAtMillis + 2000L) {
+                add(ReceiptLine.Left("Edit : ${tx.editorDisplayName}"))
+            }
+            add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
+            add(ReceiptLine.Center("Terima kasih"))
+        }
+        return renderThermal58(outFile, lines)
+    }
+
+    fun generateCashClosingPdf(
+        context: Context,
+        record: CashClosingRecord,
+        format: PrintPaperFormat
+    ): File {
+        val outFile = File(exportsDir(context), "Tutup_Kas_${format.name}_${stamp()}.pdf")
+        val selisihLabel = when {
+            record.difference == 0L -> "Pas (Rp 0)"
+            record.difference > 0L -> "Lebih ${Formatters.formatRupiah(record.difference)}"
+            else -> "Kurang ${Formatters.formatRupiah(kotlin.math.abs(record.difference))}"
+        }
+
+        if (format == PrintPaperFormat.A4) {
+            return renderSimpleA4(
+                outFile = outFile,
+                docTitle = "BERITA ACARA TUTUP KAS HARIAN",
+                subtitle = "Warung Nyanyak • ${Formatters.formatDateFullIndonesian(record.dateKey)}",
+                rows = listOf(
+                    "Modal Awal Laci" to Formatters.formatRupiah(record.openingCash),
+                    "Tunai Masuk Hari Ini" to Formatters.formatRupiah(record.cashInToday),
+                    "Tunai Keluar Hari Ini" to Formatters.formatRupiah(record.cashOutToday),
+                    "Kas Tunai Seharusnya" to Formatters.formatRupiah(record.expectedCash),
+                    "Uang Fisik Dihitung" to Formatters.formatRupiah(record.actualCash),
+                    "Selisih Kas" to selisihLabel,
+                    "Catatan" to record.note.ifBlank { "-" },
+                    "Disimpan Oleh" to "${record.createdByName} (${Formatters.formatDateTimeFromMillis(record.recordedAtMillis)})"
+                ),
+                footer = "Arsip Tutup Kas Harian — Kas Warung Nyanyak"
+            )
+        }
+
+        val lines = buildList {
+            add(ReceiptLine.CenterBold("WARUNG NYANYAK"))
+            add(ReceiptLine.CenterBold("LAPORAN TUTUP KAS"))
+            add(ReceiptLine.Center(Formatters.formatDateIndonesian(record.dateKey)))
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.Pair("Modal Awal", Formatters.formatRupiah(record.openingCash)))
+            add(ReceiptLine.Pair("Tunai Masuk", Formatters.formatRupiah(record.cashInToday)))
+            add(ReceiptLine.Pair("Tunai Keluar", Formatters.formatRupiah(record.cashOutToday)))
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.PairBold("Seharusnya", Formatters.formatRupiah(record.expectedCash)))
+            add(ReceiptLine.PairBold("Uang Fisik", Formatters.formatRupiah(record.actualCash)))
+            add(ReceiptLine.PairBold("SELISIH", selisihLabel))
+            if (record.note.isNotBlank()) {
+                add(ReceiptLine.Divider)
+                add(ReceiptLine.Left("Catatan: ${record.note}"))
+            }
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.Left("Oleh : ${record.createdByName}"))
+            add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
+        }
+        return renderThermal58(outFile, lines)
+    }
+
+    fun generateDebtPdf(
+        context: Context,
+        debt: DebtRecord,
+        format: PrintPaperFormat
+    ): File {
+        val outFile = File(exportsDir(context), "Nota_Kasbon_${format.name}_${stamp()}.pdf")
+        val payments = debt.parsePayments()
+        val statusText = if (debt.settled) "LUNAS" else "BELUM LUNAS"
+
+        if (format == PrintPaperFormat.A4) {
+            val rows = buildList {
+                add("Jenis Catatan" to debt.debtKind.label)
+                add("Nama Pihak" to debt.personName)
+                if (debt.phone.isNotBlank()) add("No. HP / WA" to debt.phone)
+                add("Total Pokok" to Formatters.formatRupiah(debt.totalAmount))
+                add("Sudah Dibayar / Cicil" to Formatters.formatRupiah(debt.paidAmount))
+                add("Sisa Tagihan" to Formatters.formatRupiah(debt.remainingAmount))
+                add("Status" to statusText)
+                if (debt.dueDateKey.isNotBlank()) add("Jatuh Tempo" to Formatters.formatDateIndonesian(debt.dueDateKey))
+                add("Catatan" to debt.note.ifBlank { "-" })
+                add("Dicatat Oleh" to "${debt.createdByName} (${Formatters.formatDateTimeFromMillis(debt.createdAtMillis)})")
+                if (payments.isNotEmpty()) {
+                    add("Riwayat Cicilan" to "${payments.size} kali pembayaran")
+                    payments.forEachIndexed { idx, p ->
+                        add(
+                            "  Cicilan #${idx + 1} (${Formatters.formatDateIndonesian(p.dateKey)})" to
+                                "${Formatters.formatRupiah(p.amount)} via ${p.paymentMethod}"
+                        )
+                    }
+                }
+            }
+            return renderSimpleA4(
+                outFile = outFile,
+                docTitle = "NOTA ${debt.debtKind.label.uppercase()}",
+                subtitle = "Kas Warung Nyanyak • Status: $statusText",
+                rows = rows,
+                footer = "Simpan nota ini sebagai bukti catatan kasbon / utang piutang."
+            )
+        }
+
+        val lines = buildList {
+            add(ReceiptLine.CenterBold("WARUNG NYANYAK"))
+            add(ReceiptLine.CenterBold("NOTA ${debt.debtKind.label.uppercase()}"))
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.Pair("Nama", debt.personName))
+            if (debt.phone.isNotBlank()) add(ReceiptLine.Pair("HP", debt.phone))
+            add(ReceiptLine.Pair("Total", Formatters.formatRupiah(debt.totalAmount)))
+            add(ReceiptLine.Pair("Dibayar", Formatters.formatRupiah(debt.paidAmount)))
+            add(ReceiptLine.PairBold("SISA", Formatters.formatRupiah(debt.remainingAmount)))
+            add(ReceiptLine.PairBold("Status", statusText))
+            if (debt.dueDateKey.isNotBlank()) {
+                add(ReceiptLine.Pair("Tempo", Formatters.formatDateIndonesian(debt.dueDateKey)))
+            }
+            if (payments.isNotEmpty()) {
+                add(ReceiptLine.Divider)
+                add(ReceiptLine.Left("Riwayat Cicilan:"))
+                payments.forEachIndexed { idx, p ->
+                    add(ReceiptLine.Pair("${idx + 1}. ${Formatters.formatDateIndonesian(p.dateKey)}", Formatters.formatRupiah(p.amount)))
+                }
+            }
+            if (debt.note.isNotBlank()) {
+                add(ReceiptLine.Divider)
+                add(ReceiptLine.Left("Ket: ${debt.note}"))
+            }
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
+        }
+        return renderThermal58(outFile, lines)
+    }
+
+    fun generateReportPrintPdf(
+        context: Context,
+        periodTitle: String,
+        periodSubtitle: String,
+        transactions: List<WarungTransaction>,
+        format: PrintPaperFormat
+    ): File {
+        if (format == PrintPaperFormat.A4) {
+            return ReportExporter.exportToPdf(context, periodTitle, periodSubtitle, transactions)
+        }
+        val outFile = File(exportsDir(context), "Ringkasan_Laporan_58mm_${stamp()}.pdf")
+        val opTx = transactions.filter { it.entryKindEnum == EntryKind.OPERASIONAL && !it.softDeleted }
+        val masuk = opTx.filter { it.transactionType == TransactionType.PEMASUKAN }.sumOf { it.amount }
+        val keluar = opTx.filter { it.transactionType == TransactionType.PENGELUARAN }.sumOf { it.amount }
+        val laba = masuk - keluar
+
+        val byMethod = opTx.groupBy { it.paymentMethod }
+        val lines = buildList {
+            add(ReceiptLine.CenterBold("WARUNG NYANYAK"))
+            add(ReceiptLine.CenterBold("LAPORAN $periodTitle".uppercase()))
+            add(ReceiptLine.Center(periodSubtitle))
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.Pair("Jumlah Catatan", "${opTx.size} tx"))
+            add(ReceiptLine.Pair("Pemasukan", Formatters.formatRupiah(masuk)))
+            add(ReceiptLine.Pair("Pengeluaran", Formatters.formatRupiah(keluar)))
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.PairBold(if (laba >= 0) "LABA BERSIH" else "RUGI BERSIH", Formatters.formatRupiah(laba)))
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.Left("Ringkasan per Metode:"))
+            byMethod.forEach { (method, list) ->
+                val net = list.sumOf { if (it.transactionType == TransactionType.PEMASUKAN) it.amount else -it.amount }
+                add(ReceiptLine.Pair(method, Formatters.formatRupiah(net)))
+            }
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
+        }
+        return renderThermal58(outFile, lines)
+    }
+
+    private fun renderSimpleA4(
+        outFile: File,
+        docTitle: String,
+        subtitle: String,
+        rows: List<Pair<String, String>>,
+        footer: String
+    ): File {
+        val pdf = PdfDocument()
+        val pageWidth = 595
+        val pageHeight = 842
+        val margin = 40f
+        val contentWidth = pageWidth - margin * 2
+
+        val redPaint = Paint().apply { color = Color.parseColor("#C62828") }
+        val borderPaint = Paint().apply {
+            color = Color.parseColor("#E5C7C7")
+            strokeWidth = 1f
+            style = Paint.Style.STROKE
+        }
+        val bgAltPaint = Paint().apply { color = Color.parseColor("#FFF7F7") }
+        val titlePaint = Paint().apply {
+            color = Color.WHITE
+            textSize = 17f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            isAntiAlias = true
+        }
+        val subPaint = Paint().apply {
+            color = Color.parseColor("#FFE4E4")
+            textSize = 11f
+            isAntiAlias = true
+        }
+        val labelPaint = Paint().apply {
+            color = Color.parseColor("#5C4646")
+            textSize = 11f
+            isAntiAlias = true
+        }
+        val valPaint = Paint().apply {
+            color = Color.parseColor("#1F1414")
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            isAntiAlias = true
+        }
+
+        val page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create())
+        val canvas: Canvas = page.canvas
+
+        canvas.drawRect(0f, 0f, pageWidth.toFloat(), 86f, redPaint)
+        canvas.drawText(docTitle, margin, 38f, titlePaint)
+        canvas.drawText(subtitle, margin, 60f, subPaint)
+
+        var y = 114f
+        rows.forEachIndexed { idx, (label, value) ->
+            val wrapped = wrapText(value, valPaint, contentWidth * 0.56f)
+            val rowH = (wrapped.size * 16f + 16f).coerceAtLeast(30f)
+            if (idx % 2 == 0) {
+                canvas.drawRect(margin, y, margin + contentWidth, y + rowH, bgAltPaint)
+            }
+            canvas.drawLine(margin, y + rowH, margin + contentWidth, y + rowH, borderPaint)
+            canvas.drawText(label, margin + 10f, y + 20f, labelPaint)
+            wrapped.forEachIndexed { lineIdx, line ->
+                canvas.drawText(line, margin + contentWidth * 0.42f, y + 20f + lineIdx * 16f, valPaint)
+            }
+            y += rowH
+        }
+
+        y += 28f
+        canvas.drawText("Dicetak: ${nowDisplay()}", margin, y, labelPaint)
+        canvas.drawText(footer, margin, y + 18f, labelPaint)
+
+        pdf.finishPage(page)
+        FileOutputStream(outFile).use { pdf.writeTo(it) }
+        pdf.close()
+        return outFile
+    }
+
+    private sealed interface ReceiptLine {
+        data class CenterBold(val text: String) : ReceiptLine
+        data class Center(val text: String) : ReceiptLine
+        data class Left(val text: String) : ReceiptLine
+        data class Pair(val left: String, val right: String) : ReceiptLine
+        data class PairBold(val left: String, val right: String) : ReceiptLine
+        data object Divider : ReceiptLine
+    }
+
+    private fun renderThermal58(outFile: File, lines: List<ReceiptLine>): File {
+        val width = 164 // ~58mm @ 72pt/inch
+        val margin = 7f
+        val usableW = width - margin * 2
+
+        val monoRegular = Paint().apply {
+            color = Color.BLACK
+            textSize = 7.4f
+            typeface = Typeface.MONOSPACE
+            isAntiAlias = true
+        }
+        val monoBold = Paint(monoRegular).apply {
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textSize = 8.0f
+        }
+
+        // Hitung tinggi total
+        var totalHeight = 20f
+        val expanded = mutableListOf<() -> Float>()
+        lines.forEach { line ->
+            when (line) {
+                ReceiptLine.Divider -> totalHeight += 9f
+                is ReceiptLine.CenterBold, is ReceiptLine.Center -> totalHeight += 12f
+                is ReceiptLine.Left -> {
+                    val wrapped = wrapText(line.text, monoRegular, usableW)
+                    totalHeight += wrapped.size * 10.5f + 2f
+                }
+                is ReceiptLine.Pair, is ReceiptLine.PairBold -> totalHeight += 11.5f
+            }
+        }
+        val pageHeight = totalHeight.toInt().coerceAtLeast(160)
+
+        val pdf = PdfDocument()
+        val page = pdf.startPage(PdfDocument.PageInfo.Builder(width, pageHeight, 1).create())
+        val canvas = page.canvas
+        canvas.drawColor(Color.WHITE)
+
+        var y = 14f
+        lines.forEach { line ->
+            when (line) {
+                ReceiptLine.Divider -> {
+                    val dashPaint = Paint(monoRegular).apply { textAlign = Paint.Align.CENTER }
+                    canvas.drawText("--------------------------------", width / 2f, y, dashPaint)
+                    y += 9f
+                }
+                is ReceiptLine.CenterBold -> {
+                    val p = Paint(monoBold).apply { textAlign = Paint.Align.CENTER }
+                    canvas.drawText(line.text, width / 2f, y, p)
+                    y += 12f
+                }
+                is ReceiptLine.Center -> {
+                    val p = Paint(monoRegular).apply { textAlign = Paint.Align.CENTER }
+                    canvas.drawText(line.text, width / 2f, y, p)
+                    y += 11f
+                }
+                is ReceiptLine.Left -> {
+                    wrapText(line.text, monoRegular, usableW).forEach { part ->
+                        canvas.drawText(part, margin, y, monoRegular)
+                        y += 10.5f
+                    }
+                    y += 1f
+                }
+                is ReceiptLine.Pair -> {
+                    val rightP = Paint(monoRegular).apply { textAlign = Paint.Align.RIGHT }
+                    canvas.drawText(line.left.take(16), margin, y, monoRegular)
+                    canvas.drawText(line.right.take(18), width - margin, y, rightP)
+                    y += 11.5f
+                }
+                is ReceiptLine.PairBold -> {
+                    val rightP = Paint(monoBold).apply { textAlign = Paint.Align.RIGHT }
+                    canvas.drawText(line.left.take(14), margin, y, monoBold)
+                    canvas.drawText(line.right.take(18), width - margin, y, rightP)
+                    y += 12f
+                }
+            }
+        }
+        expanded.clear()
+
+        pdf.finishPage(page)
+        FileOutputStream(outFile).use { pdf.writeTo(it) }
+        pdf.close()
+        return outFile
+    }
+
+    private fun wrapText(text: String, paint: Paint, maxWidth: Float): List<String> {
+        if (text.isBlank()) return listOf("-")
+        val words = text.split(" ")
+        val result = mutableListOf<String>()
+        var current = StringBuilder()
+        words.forEach { word ->
+            val candidate = if (current.isEmpty()) word else "$current $word"
+            if (paint.measureText(candidate) <= maxWidth) {
+                current = StringBuilder(candidate)
+            } else {
+                if (current.isNotEmpty()) result.add(current.toString())
+                current = StringBuilder(word)
+            }
+        }
+        if (current.isNotEmpty()) result.add(current.toString())
+        return result.ifEmpty { listOf(text) }
+    }
+}

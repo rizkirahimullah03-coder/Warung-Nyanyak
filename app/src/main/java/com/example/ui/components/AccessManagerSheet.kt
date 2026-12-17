@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -53,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.model.MAX_ALLOWED_EMAILS
 import com.example.model.OWNER_EMAIL
 import com.example.ui.theme.HijauPemasukan
 import com.example.ui.theme.HijauPemasukanLatar
@@ -148,7 +150,7 @@ fun AccessManagerSheet(
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
-                                text = if (isOwner) "Pemilik Utama" else "Anggota Terdaftar",
+                                text = if (isOwner) "Pemilik Utama (Suami)" else "Pasangan Terdaftar (Istri)",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = HijauPemasukan,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -158,15 +160,15 @@ fun AccessManagerSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Text(
-                text = "Email yang Diizinkan Mengakses",
+                text = "2 Email Terdaftar (${allowedEmails.size}/$MAX_ALLOWED_EMAILS)",
                 style = MaterialTheme.typography.titleMedium
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Semua email di bawah melihat catatan pemasukan dan pengeluaran yang sama secara real-time.",
+                text = "Hanya maksimal 2 akun Google (Anda & Istri) yang dapat membuka, mencatat, dan menyinkronkan data Kas Warung Nyanyak secara real-time.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -200,7 +202,7 @@ fun AccessManagerSheet(
                                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
                             )
                             Text(
-                                text = if (isPrimaryOwner) "Pemilik Utama" else "Akun Pasangan / Kasir",
+                                text = if (isPrimaryOwner) "Pemilik Utama (Akun 1)" else "Akun Pasangan / Istri (Akun 2)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -222,39 +224,72 @@ fun AccessManagerSheet(
             }
 
             if (isOwner) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "Daftarkan Email Baru (Contoh: Email Istri)",
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = newEmailInput,
-                    onValueChange = { newEmailInput = it },
-                    placeholder = { Text("contoh.istri@gmail.com") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                Spacer(modifier = Modifier.height(14.dp))
+                val slotFull = allowedEmails.size >= MAX_ALLOWED_EMAILS
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("add_email_input")
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Button(
-                    onClick = {
-                        onAddEmail(newEmailInput)
-                        newEmailInput = ""
-                    },
-                    enabled = !isSaving && newEmailInput.isNotBlank(),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("add_email_button")
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Daftarkan Email", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            tint = MerahUtama,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (slotFull) {
+                                "Slot 2 email sudah terisi penuh. Hapus email kedua terlebih dahulu jika ingin menggantinya."
+                            } else {
+                                "Cara mengisi email istri: masukkan alamat Gmail istri di bawah lalu tekan 'Daftarkan Email'. Setelah itu, istri bisa langsung login Google di HP-nya."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (!slotFull) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Daftarkan Email Istri (Slot ke-2)",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = newEmailInput,
+                        onValueChange = { newEmailInput = it },
+                        placeholder = { Text("contoh.istri@gmail.com") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("add_email_input")
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            onAddEmail(newEmailInput)
+                            newEmailInput = ""
+                        },
+                        enabled = !isSaving && newEmailInput.isNotBlank(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("add_email_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Daftarkan Email Istri", style = MaterialTheme.typography.titleMedium)
+                    }
                 }
             }
 

@@ -9,8 +9,14 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.example.model.CashClosingRecord
+import com.example.model.DebtRecord
 import com.example.model.TransactionType
+import com.example.model.WarungCategory
+import com.example.model.WarungConfig
 import com.example.model.WarungTransaction
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -23,6 +29,7 @@ object ReportExporter {
 
     const val MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     const val MIME_PDF = "application/pdf"
+    const val MIME_JSON = "application/json"
 
     private fun exportsDir(context: Context): File {
         return File(context.cacheDir, "exports").apply {
@@ -123,7 +130,6 @@ object ReportExporter {
         var page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
         var canvas = page.canvas
 
-        // Header merah & putih
         canvas.drawRect(0f, 0f, pageWidth.toFloat(), 86f, redPaint)
         canvas.drawText("KAS WARUNG NYANYAK", margin, 36f, whiteTitlePaint)
         canvas.drawText("Laporan Keuangan - $periodTitle ($periodSubtitle)", margin, 56f, whiteSubPaint)
@@ -132,7 +138,6 @@ object ReportExporter {
 
         var y = 106f
 
-        // Kotak ringkasan 3 kolom
         val boxGap = 10f
         val boxWidth = (contentWidth - boxGap * 2) / 3f
         val boxHeight = 56f
@@ -162,9 +167,9 @@ object ReportExporter {
             c.drawRect(margin, topY, margin + contentWidth, topY + 22f, redPaint)
             c.drawText("Tanggal", margin + 6f, topY + 14f, tableHeaderPaint)
             c.drawText("Jenis", margin + 74f, topY + 14f, tableHeaderPaint)
-            c.drawText("Kategori", margin + 138f, topY + 14f, tableHeaderPaint)
-            c.drawText("Bayar", margin + 228f, topY + 14f, tableHeaderPaint)
-            c.drawText("Catatan", margin + 284f, topY + 14f, tableHeaderPaint)
+            c.drawText("Kategori", margin + 130f, topY + 14f, tableHeaderPaint)
+            c.drawText("Bayar", margin + 216f, topY + 14f, tableHeaderPaint)
+            c.drawText("Catatan / Pencatat", margin + 272f, topY + 14f, tableHeaderPaint)
             val rightHeader = Paint(tableHeaderPaint).apply { textAlign = Paint.Align.RIGHT }
             c.drawText("Nominal", margin + contentWidth - 6f, topY + 14f, rightHeader)
             return topY + 22f
@@ -200,10 +205,10 @@ object ReportExporter {
                     textY,
                     cellPaint
                 )
-                canvas.drawText(tx.category.take(15), margin + 138f, textY, cellPaint)
-                canvas.drawText(tx.paymentMethod.take(10), margin + 228f, textY, cellPaint)
-                val noteDisplay = if (tx.note.isBlank()) "-" else tx.note.take(26)
-                canvas.drawText(noteDisplay, margin + 284f, textY, cellPaint)
+                canvas.drawText(tx.category.take(14), margin + 130f, textY, cellPaint)
+                canvas.drawText(tx.paymentMethod.take(10), margin + 216f, textY, cellPaint)
+                val noteDisplay = "${tx.note.ifBlank { "-" }.take(18)} (${tx.recorderDisplayName.take(10)})"
+                canvas.drawText(noteDisplay, margin + 272f, textY, cellPaint)
 
                 val amountPaint = Paint(cellRightPaint).apply {
                     color = if (tx.transactionType == TransactionType.PEMASUKAN) {
@@ -260,7 +265,8 @@ object ReportExporter {
             CellValue.Text("Metode Bayar", bold = true),
             CellValue.Text("Nominal (Rp)", bold = true),
             CellValue.Text("Catatan", bold = true),
-            CellValue.Text("Dicatat Oleh", bold = true)
+            CellValue.Text("Pencatat", bold = true),
+            CellValue.Text("Pengubah Terakhir", bold = true)
         )
         val detailRows = mutableListOf<List<CellValue>>(detailHeader)
         transactions.forEachIndexed { idx, tx ->
@@ -273,7 +279,8 @@ object ReportExporter {
                     CellValue.Text(tx.paymentMethod),
                     CellValue.Number(tx.amount),
                     CellValue.Text(tx.note.ifBlank { "-" }),
-                    CellValue.Text(tx.createdByEmail)
+                    CellValue.Text(tx.recorderDisplayName),
+                    CellValue.Text(tx.editorDisplayName.ifBlank { "-" })
                 )
             )
         }
@@ -285,9 +292,112 @@ object ReportExporter {
             writeZipEntry(zip, "xl/_rels/workbook.xml.rels", WORKBOOK_RELS_XML)
             writeZipEntry(zip, "xl/styles.xml", STYLES_XML)
             writeZipEntry(zip, "xl/worksheets/sheet1.xml", buildSheetXml(summaryRows, listOf(28, 34)))
-            writeZipEntry(zip, "xl/worksheets/sheet2.xml", buildSheetXml(detailRows, listOf(6, 14, 15, 18, 15, 18, 30, 28)))
+            writeZipEntry(
+                zip,
+                "xl/worksheets/sheet2.xml",
+                buildSheetXml(detailRows, listOf(6, 14, 15, 18, 15, 18, 30, 22, 22))
+            )
         }
 
+        return outFile
+    }
+
+    fun exportBackupJson(
+        context: Context,
+        config: WarungConfig,
+        categories: List<WarungCategory>,
+        transactions: List<WarungTransaction>,
+        cashClosings: List<CashClosingRecord>,
+        debts: List<DebtRecord>
+    ): File {
+        val fileName = "Cadangan_Kas_Warung_Nyanyak_${safeFileStamp()}.json"
+        val outFile = File(exportsDir(context), fileName)
+
+        val root = JSONObject().apply {
+            put("app", "Kas Warung Nyanyak")
+            put("exportedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date()))
+            put("warungConfig", JSONObject().apply {
+                put("ownerEmail", config.ownerEmail)
+                put("allowedEmails", JSONArray(config.allowedEmails))
+                put("warungName", config.warungName)
+            })
+            put("categories", JSONArray().apply {
+                categories.forEach { c ->
+                    put(JSONObject().apply {
+                        put("id", c.id)
+                        put("name", c.name)
+                        put("type", c.type)
+                        put("hidden", c.hidden)
+                        put("sortOrder", c.sortOrder)
+                    })
+                }
+            })
+            put("transactions", JSONArray().apply {
+                transactions.forEach { t ->
+                    put(JSONObject().apply {
+                        put("id", t.id)
+                        put("entryKind", t.entryKind)
+                        put("type", t.type)
+                        put("amount", t.amount)
+                        put("category", t.category)
+                        put("paymentMethod", t.paymentMethod)
+                        put("targetPaymentMethod", t.targetPaymentMethod)
+                        put("note", t.note)
+                        put("hasReceiptPhoto", t.receiptPhotoBase64.isNotBlank())
+                        put("receiptPhotoBase64", t.receiptPhotoBase64)
+                        put("dateKey", t.dateKey)
+                        put("transactionAtMillis", t.transactionAtMillis)
+                        put("createdByEmail", t.createdByEmail)
+                        put("createdByName", t.createdByName)
+                        put("updatedByEmail", t.updatedByEmail)
+                        put("updatedByName", t.updatedByName)
+                        put("updatedAtMillis", t.updatedAtMillis)
+                        put("deletedAtMillis", t.deletedAtMillis)
+                        put("deletedByEmail", t.deletedByEmail)
+                        put("deletedByName", t.deletedByName)
+                    })
+                }
+            })
+            put("cashClosings", JSONArray().apply {
+                cashClosings.forEach { cc ->
+                    put(JSONObject().apply {
+                        put("id", cc.id)
+                        put("dateKey", cc.dateKey)
+                        put("openingCash", cc.openingCash)
+                        put("cashInToday", cc.cashInToday)
+                        put("cashOutToday", cc.cashOutToday)
+                        put("expectedCash", cc.expectedCash)
+                        put("actualCash", cc.actualCash)
+                        put("difference", cc.difference)
+                        put("note", cc.note)
+                        put("createdByName", cc.createdByName)
+                        put("createdByEmail", cc.createdByEmail)
+                        put("recordedAtMillis", cc.recordedAtMillis)
+                    })
+                }
+            })
+            put("debts", JSONArray().apply {
+                debts.forEach { d ->
+                    put(JSONObject().apply {
+                        put("id", d.id)
+                        put("kind", d.kind)
+                        put("personName", d.personName)
+                        put("phone", d.phone)
+                        put("totalAmount", d.totalAmount)
+                        put("paidAmount", d.paidAmount)
+                        put("dueDateKey", d.dueDateKey)
+                        put("note", d.note)
+                        put("settled", d.settled)
+                        put("disburseWallet", d.disburseWallet)
+                        put("paymentsJson", d.paymentsJson)
+                        put("createdByName", d.createdByName)
+                        put("createdAtMillis", d.createdAtMillis)
+                    })
+                }
+            })
+        }
+
+        outFile.writeText(root.toString(2), Charsets.UTF_8)
         return outFile
     }
 
@@ -299,7 +409,7 @@ object ReportExporter {
         }
     }
 
-    fun buildShareIntent(context: Context, file: File, mimeType: String): Intent {
+    fun buildShareIntent(context: Context, file: File, mimeType: String, subject: String = "Laporan Kas Warung Nyanyak"): Intent {
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -308,10 +418,10 @@ object ReportExporter {
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "Laporan Kas Warung Nyanyak")
+            putExtra(Intent.EXTRA_SUBJECT, subject)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return Intent.createChooser(sendIntent, "Bagikan atau Buka Laporan")
+        return Intent.createChooser(sendIntent, "Bagikan atau Buka File")
     }
 
     private sealed interface CellValue {
@@ -382,7 +492,7 @@ object ReportExporter {
 
     private const val CONTENT_TYPES_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>

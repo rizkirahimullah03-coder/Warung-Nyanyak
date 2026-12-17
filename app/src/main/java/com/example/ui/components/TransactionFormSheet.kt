@@ -1,8 +1,16 @@
 package com.example.ui.components
 
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -22,11 +30,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,9 +65,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +86,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.PaymentMethod
 import com.example.model.TransactionType
 import com.example.model.WarungCategories
+import com.example.model.WarungCategory
 import com.example.model.WarungTransaction
 import com.example.ui.theme.HijauPemasukan
 import com.example.ui.theme.HijauPemasukanLatar
@@ -74,13 +94,22 @@ import com.example.ui.theme.MerahLembut
 import com.example.ui.theme.MerahUtama
 import com.example.ui.theme.PutihBersih
 import com.example.util.Formatters
+import com.example.util.ReceiptImageHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TransactionFormSheet(
     initialType: TransactionType,
     editingTransaction: WarungTransaction?,
+    visibleIncomeCategories: List<String>,
+    visibleExpenseCategories: List<String>,
+    allCategories: List<WarungCategory>,
     isSaving: Boolean,
+    onAddCategory: (String, TransactionType, onAdded: (String) -> Unit) -> Unit,
+    onUpdateCategory: (categoryId: String, newName: String, hidden: Boolean) -> Unit,
     onDismiss: () -> Unit,
     onSave: (
         existingId: String?,
@@ -89,11 +118,14 @@ fun TransactionFormSheet(
         category: String,
         paymentMethod: PaymentMethod,
         note: String,
+        receiptPhotoBase64: String,
         dateKey: String
     ) -> Unit
 ) {
     BackHandler(onBack = onDismiss)
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var selectedType by remember(editingTransaction, initialType) {
@@ -108,9 +140,25 @@ fun TransactionFormSheet(
             }
         )
     }
+
+    val currentCategories = remember(selectedType, visibleIncomeCategories, visibleExpenseCategories) {
+        val base = if (selectedType == TransactionType.PEMASUKAN) {
+            visibleIncomeCategories
+        } else {
+            visibleExpenseCategories
+        }
+        val list = base.ifEmpty { WarungCategories.forType(selectedType) }
+        val existingCat = editingTransaction?.category
+        if (!existingCat.isNullOrBlank() && editingTransaction?.transactionType == selectedType && existingCat !in list) {
+            list + existingCat
+        } else {
+            list
+        }
+    }
+
     var selectedCategory by remember(editingTransaction, selectedType) {
-        val validList = WarungCategories.forType(selectedType)
-        val initial = editingTransaction?.category?.takeIf { it in validList } ?: validList.first()
+        val initial = editingTransaction?.category?.takeIf { it.isNotBlank() }
+            ?: currentCategories.first()
         mutableStateOf(initial)
     }
     var selectedPayment by remember(editingTransaction) {
@@ -119,13 +167,54 @@ fun TransactionFormSheet(
     var note by remember(editingTransaction) {
         mutableStateOf(editingTransaction?.note ?: "")
     }
+    var receiptPhotoBase64 by remember(editingTransaction) {
+        mutableStateOf(editingTransaction?.receiptPhotoBase64 ?: "")
+    }
+    var isProcessingPhoto by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var dateKey by remember(editingTransaction) {
         mutableStateOf(editingTransaction?.dateKey?.ifBlank { Formatters.todayDateKey() } ?: Formatters.todayDateKey())
     }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showQuickAddCategory by remember { mutableStateOf(false) }
+    var showCategoryManager by remember { mutableStateOf(false) }
+    var showPhotoPreview by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
-    val availableCategories = remember(selectedType) { WarungCategories.forType(selectedType) }
+    fun handlePickedUri(uri: Uri) {
+        isProcessingPhoto = true
+        scope.launch {
+            try {
+                val encoded = withContext(Dispatchers.IO) {
+                    ReceiptImageHelper.compressUriToBase64(context, uri)
+                }
+                receiptPhotoBase64 = encoded
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: "Gagal memproses foto nota", Toast.LENGTH_LONG).show()
+            } finally {
+                isProcessingPhoto = false
+            }
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) handlePickedUri(uri)
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCameraUri
+        if (success && uri != null) {
+            handlePickedUri(uri)
+        }
+    }
+
+    val decodedPreview = remember(receiptPhotoBase64) {
+        ReceiptImageHelper.decodeBase64ToImageBitmap(receiptPhotoBase64)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -154,6 +243,32 @@ fun TransactionFormSheet(
                 }
             }
 
+            if (editingTransaction != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(
+                            text = "Dicatat: ${editingTransaction.recorderDisplayName} • ${Formatters.formatDateTimeFromMillis(editingTransaction.transactionAtMillis)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (editingTransaction.updatedAtMillis > editingTransaction.transactionAtMillis + 2000L &&
+                            editingTransaction.editorDisplayName.isNotBlank()
+                        ) {
+                            Text(
+                                text = "Diubah: ${editingTransaction.editorDisplayName} • ${Formatters.formatDateTimeFromMillis(editingTransaction.updatedAtMillis)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
 
             // Pilihan Jenis Transaksi
@@ -172,8 +287,12 @@ fun TransactionFormSheet(
                     Button(
                         onClick = {
                             selectedType = type
-                            val list = WarungCategories.forType(type)
-                            if (selectedCategory !in list) selectedCategory = list.first()
+                            val nextList = if (type == TransactionType.PEMASUKAN) {
+                                visibleIncomeCategories.ifEmpty { WarungCategories.pemasukan }
+                            } else {
+                                visibleExpenseCategories.ifEmpty { WarungCategories.pengeluaran }
+                            }
+                            if (selectedCategory !in nextList) selectedCategory = nextList.first()
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = bgColor,
@@ -272,7 +391,6 @@ fun TransactionFormSheet(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Tombol Tambah Cepat untuk kondisi warung ramai
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -321,18 +439,32 @@ fun TransactionFormSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Kategori
-            Text(
-                text = "Kategori",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            // Kategori + "+ Kategori Baru" + "Kelola"
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Kategori",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(
+                    onClick = { showCategoryManager = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Kelola Kategori", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                availableCategories.forEach { category ->
+                currentCategories.forEach { category ->
                     val isSelected = selectedCategory == category
                     FilterChip(
                         selected = isSelected,
@@ -360,6 +492,28 @@ fun TransactionFormSheet(
                         )
                     )
                 }
+                AssistChip(
+                    onClick = { showQuickAddCategory = true },
+                    label = {
+                        Text(
+                            text = "+ Kategori Baru",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MerahUtama,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            tint = MerahUtama,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    colors = AssistChipDefaults.assistChipColors(containerColor = MerahLembut),
+                    border = BorderStroke(1.dp, MerahUtama.copy(alpha = 0.45f)),
+                    modifier = Modifier.testTag("add_new_category_chip")
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -446,6 +600,106 @@ fun TransactionFormSheet(
                     .testTag("note_input")
             )
 
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Foto Nota (Opsional)
+            Text(
+                text = "Foto Nota (Opsional)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    enabled = !isProcessingPhoto,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 50.dp)
+                        .testTag("pick_receipt_photo_button")
+                ) {
+                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Galeri Foto", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            val (uri, _) = ReceiptImageHelper.createTempCameraUri(context)
+                            pendingCameraUri = uri
+                            cameraLauncher.launch(uri)
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Kamera tidak tersedia: ${e.message}", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    enabled = !isProcessingPhoto,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 50.dp)
+                        .testTag("take_receipt_photo_button")
+                ) {
+                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Kamera", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            if (isProcessingPhoto) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MerahUtama)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Mengompres foto nota...", style = MaterialTheme.typography.bodyMedium)
+                }
+            } else if (decodedPreview != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image(
+                            bitmap = decodedPreview,
+                            contentDescription = "Foto nota transaksi",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showPhotoPreview = true }
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Foto Nota Terlampir", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Ketuk gambar untuk memperbesar",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { receiptPhotoBase64 = "" }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Hapus foto nota", tint = MerahUtama)
+                        }
+                    }
+                }
+            }
+
             if (validationError != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
@@ -472,10 +726,11 @@ fun TransactionFormSheet(
                         selectedCategory,
                         selectedPayment,
                         note,
+                        receiptPhotoBase64,
                         dateKey
                     )
                 },
-                enabled = !isSaving,
+                enabled = !isSaving && !isProcessingPhoto,
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = saveButtonColor,
@@ -521,19 +776,79 @@ fun TransactionFormSheet(
                         }
                         showDatePicker = false
                     }
-                ) {
-                    Text("Pilih")
-                }
+                ) { Text("Pilih") }
             },
             dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text("Batal")
-                }
+                TextButton(onClick = { showDatePicker = false }) { Text("Batal") }
             }
         ) {
             DatePicker(state = datePickerState)
         }
     }
+
+    if (showQuickAddCategory) {
+        QuickAddCategoryDialog(
+            type = selectedType,
+            isSaving = isSaving,
+            onConfirm = { newCatName ->
+                onAddCategory(newCatName, selectedType) { createdName ->
+                    selectedCategory = createdName
+                }
+                showQuickAddCategory = false
+            },
+            onDismiss = { showQuickAddCategory = false }
+        )
+    }
+
+    if (showCategoryManager) {
+        CategoryManagerDialog(
+            initialType = selectedType,
+            categories = allCategories,
+            isSaving = isSaving,
+            onAddCategory = { name, t -> onAddCategory(name, t) { } },
+            onUpdateCategory = onUpdateCategory,
+            onDismiss = { showCategoryManager = false }
+        )
+    }
+
+    if (showPhotoPreview && decodedPreview != null) {
+        ReceiptPhotoDialog(
+            imageBitmap = decodedPreview,
+            title = "Foto Nota ($selectedCategory)",
+            onDismiss = { showPhotoPreview = false }
+        )
+    }
+}
+
+@Composable
+fun ReceiptPhotoDialog(
+    imageBitmap: androidx.compose.ui.graphics.ImageBitmap,
+    title: String,
+    onDismiss: () -> Unit
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PutihBersih,
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Image(
+                    bitmap = imageBitmap,
+                    contentDescription = title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text("Tutup")
+            }
+        }
+    )
 }
 
 private class RupiahVisualTransformation : VisualTransformation {

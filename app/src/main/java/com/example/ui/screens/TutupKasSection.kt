@@ -1,0 +1,364 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.model.CashClosingRecord
+import com.example.ui.theme.HijauPemasukan
+import com.example.ui.theme.HijauPemasukanLatar
+import com.example.ui.theme.MerahLembut
+import com.example.ui.theme.MerahPengeluaran
+import com.example.ui.theme.MerahUtama
+import com.example.ui.theme.PutihBersih
+import com.example.util.Formatters
+import kotlin.math.abs
+
+@Composable
+fun TutupKasSection(
+    todayDateKey: String,
+    cashInToday: Long,
+    cashOutToday: Long,
+    history: List<CashClosingRecord>,
+    isSaving: Boolean,
+    onSaveClosing: (
+        dateKey: String,
+        openingCash: Long,
+        cashInToday: Long,
+        cashOutToday: Long,
+        actualCash: Long,
+        note: String
+    ) -> Unit,
+    onPrintClosing: (CashClosingRecord) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val suggestedOpening = remember(history) {
+        history.firstOrNull()?.actualCash?.takeIf { it > 0L }?.toString() ?: ""
+    }
+    var openingDigits by remember(suggestedOpening) { mutableStateOf(suggestedOpening) }
+    var actualDigits by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val openingCash = openingDigits.toLongOrNull() ?: 0L
+    val expectedCash = openingCash + cashInToday - cashOutToday
+    val actualCash = actualDigits.toLongOrNull() ?: 0L
+    val hasActualInput = actualDigits.isNotBlank()
+    val difference = actualCash - expectedCash
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = PutihBersih),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Hitung Tutup Kas Harian",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Text(
+                        text = Formatters.formatDateFullIndonesian(todayDateKey),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    OutlinedTextField(
+                        value = openingDigits,
+                        onValueChange = {
+                            openingDigits = it.filter { ch -> ch.isDigit() }.take(11)
+                            errorMsg = null
+                        },
+                        label = { Text("Modal Awal Laci (Rp)") },
+                        prefix = { Text("Rp ") },
+                        placeholder = { Text("0") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tutup_kas_modal_input")
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ClosingInfoRow("Tunai Masuk Hari Ini", Formatters.formatRupiah(cashInToday), HijauPemasukan)
+                            ClosingInfoRow("Tunai Keluar Hari Ini", Formatters.formatRupiah(cashOutToday), MerahPengeluaran)
+                            ClosingInfoRow("Kas Tunai Seharusnya", Formatters.formatRupiah(expectedCash), MaterialTheme.colorScheme.onSurface, bold = true)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = actualDigits,
+                        onValueChange = {
+                            actualDigits = it.filter { ch -> ch.isDigit() }.take(11)
+                            errorMsg = null
+                        },
+                        label = { Text("Total Uang Fisik di Laci (Rp)") },
+                        prefix = { Text("Rp ") },
+                        placeholder = { Text("Hitung seluruh uang di laci") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tutup_kas_fisik_input")
+                    )
+
+                    if (hasActualInput) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        val diffColor = when {
+                            difference == 0L -> HijauPemasukan
+                            difference > 0L -> HijauPemasukan
+                            else -> MerahUtama
+                        }
+                        val diffBg = if (difference >= 0L) HijauPemasukanLatar else MerahLembut
+                        val diffText = when {
+                            difference == 0L -> "PAS / KLOP (Selisih Rp 0)"
+                            difference > 0L -> "LEBIH ${Formatters.formatRupiah(difference)}"
+                            else -> "KURANG ${Formatters.formatRupiah(abs(difference))}"
+                        }
+                        Surface(
+                            color = diffBg,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, diffColor.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = diffColor)
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text("Hasil Hitung Selisih", style = MaterialTheme.typography.labelMedium)
+                                    Text(
+                                        text = diffText,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = diffColor
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it.take(200) },
+                        label = { Text("Catatan Tutup Kas (Opsional)") },
+                        placeholder = { Text("Contoh: Uang receh pas, setor ke rekening besok") },
+                        maxLines = 2,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (errorMsg != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(errorMsg ?: "", color = MaterialTheme.colorScheme.error)
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Button(
+                        onClick = {
+                            if (actualDigits.isBlank()) {
+                                errorMsg = "Masukkan jumlah uang fisik di laci terlebih dahulu"
+                                return@Button
+                            }
+                            onSaveClosing(
+                                todayDateKey,
+                                openingCash,
+                                cashInToday,
+                                cashOutToday,
+                                actualCash,
+                                note
+                            )
+                            actualDigits = ""
+                            note = ""
+                        },
+                        enabled = !isSaving,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MerahUtama),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .testTag("save_tutup_kas_button")
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("SIMPAN TUTUP KAS", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "Riwayat Tutup Kas (${history.size})",
+                style = MaterialTheme.typography.titleLarge
+            )
+        }
+
+        if (history.isEmpty()) {
+            item {
+                Surface(
+                    color = PutihBersih,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Belum ada riwayat tutup kas tersimpan.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(20.dp)
+                    )
+                }
+            }
+        } else {
+            items(history, key = { it.id }) { rec ->
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = PutihBersih),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = Formatters.formatDateFullIndonesian(rec.dateKey),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = "${rec.createdByName} • ${Formatters.formatDateTimeFromMillis(rec.recordedAtMillis)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = { onPrintClosing(rec) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Print,
+                                    contentDescription = "Cetak tutup kas",
+                                    tint = MerahUtama
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ClosingInfoRow("Modal Awal", Formatters.formatRupiah(rec.openingCash), MaterialTheme.colorScheme.onSurface)
+                        ClosingInfoRow("Kas Seharusnya", Formatters.formatRupiah(rec.expectedCash), MaterialTheme.colorScheme.onSurface)
+                        ClosingInfoRow("Uang Fisik", Formatters.formatRupiah(rec.actualCash), MaterialTheme.colorScheme.onSurface, bold = true)
+                        val diffLabel = when {
+                            rec.difference == 0L -> "Pas (Rp 0)"
+                            rec.difference > 0L -> "Lebih ${Formatters.formatRupiah(rec.difference)}"
+                            else -> "Kurang ${Formatters.formatRupiah(abs(rec.difference))}"
+                        }
+                        ClosingInfoRow(
+                            "Selisih",
+                            diffLabel,
+                            if (rec.difference >= 0L) HijauPemasukan else MerahUtama,
+                            bold = true
+                        )
+                        if (rec.note.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Catatan: ${rec.note}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClosingInfoRow(
+    label: String,
+    value: String,
+    valueColor: androidx.compose.ui.graphics.Color,
+    bold: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold
+            ),
+            color = valueColor
+        )
+    }
+}

@@ -5,14 +5,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,10 +19,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material3.Button
@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -77,27 +78,34 @@ import com.example.auth.authStateFlow
 import com.example.auth.signOut
 import com.example.data.WarungRepository
 import com.example.model.AccessStatus
+import com.example.model.MAX_ALLOWED_EMAILS
 import com.example.model.TransactionType
 import com.example.model.UiState
 import com.example.model.WarungTransaction
 import com.example.ui.components.AccessManagerSheet
+import com.example.ui.components.PrintFormatDialog
+import com.example.ui.components.PrintTarget
+import com.example.ui.components.ReceiptPhotoDialog
 import com.example.ui.components.TransactionFormSheet
 import com.example.ui.screens.AccessDeniedScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BerandaScreen
+import com.example.ui.screens.KelolaScreen
+import com.example.ui.screens.KelolaSubTab
 import com.example.ui.screens.LaporanScreen
 import com.example.ui.screens.RiwayatScreen
 import com.example.ui.theme.KasWarungTheme
 import com.example.ui.theme.MerahLembut
 import com.example.ui.theme.MerahUtama
 import com.example.ui.theme.PutihBersih
+import com.example.util.ReceiptImageHelper
 import com.example.viewmodel.WarungViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 private const val ROUTE_BERANDA = "beranda"
 private const val ROUTE_RIWAYAT = "riwayat"
+private const val ROUTE_KELOLA = "kelola"
 private const val ROUTE_LAPORAN = "laporan"
 
 class MainActivity : ComponentActivity() {
@@ -152,8 +160,7 @@ private fun WarungAuthenticatedShell(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY tidak ditemukan"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = WarungRepository.createOfflineReadyFirestore(app)
                 WarungViewModel(
                     repository = WarungRepository(db),
                     currentUserId = currentUserId,
@@ -166,6 +173,9 @@ private fun WarungAuthenticatedShell(
 
     val accessStatus by viewModel.accessStatus.collectAsStateWithLifecycle()
     val transactionsState by viewModel.transactionsState.collectAsStateWithLifecycle()
+    val categories by viewModel.categoriesState.collectAsStateWithLifecycle()
+    val cashClosings by viewModel.cashClosingsState.collectAsStateWithLifecycle()
+    val debts by viewModel.debtsState.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
 
@@ -229,6 +239,9 @@ private fun WarungAuthenticatedShell(
             var formInitialType by remember { mutableStateOf(TransactionType.PEMASUKAN) }
             var editingTransaction by remember { mutableStateOf<WarungTransaction?>(null) }
             var showAccessSheet by remember { mutableStateOf(false) }
+            var kelolaSubTab by remember { mutableStateOf(KelolaSubTab.TUTUP_KAS) }
+            var printTarget by remember { mutableStateOf<PrintTarget?>(null) }
+            var viewingPhotoTx by remember { mutableStateOf<WarungTransaction?>(null) }
 
             LaunchedEffect(actionMessage) {
                 val msg = actionMessage ?: return@LaunchedEffect
@@ -242,6 +255,7 @@ private fun WarungAuthenticatedShell(
                 val navItems = listOf(
                     Triple(ROUTE_BERANDA, "Beranda", Icons.Filled.Home to Icons.Outlined.Home),
                     Triple(ROUTE_RIWAYAT, "Riwayat", Icons.Filled.ReceiptLong to Icons.Outlined.ReceiptLong),
+                    Triple(ROUTE_KELOLA, "Kelola", Icons.Filled.DashboardCustomize to Icons.Outlined.DashboardCustomize),
                     Triple(ROUTE_LAPORAN, "Laporan", Icons.Filled.BarChart to Icons.Outlined.BarChart)
                 )
 
@@ -280,12 +294,14 @@ private fun WarungAuthenticatedShell(
                                     Column {
                                         Text(
                                             text = "Kas Warung Nyanyak",
-                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${status.config.allowedEmails.size} akun terhubung",
+                                            text = "${status.config.allowedEmails.size}/$MAX_ALLOWED_EMAILS akun terhubung • Offline siap",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = PutihBersih.copy(alpha = 0.85f)
+                                            color = PutihBersih.copy(alpha = 0.88f)
                                         )
                                     }
                                 }
@@ -323,7 +339,8 @@ private fun WarungAuthenticatedShell(
                                         label = {
                                             Text(
                                                 text = label,
-                                                style = MaterialTheme.typography.labelLarge
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1
                                             )
                                         },
                                         colors = NavigationBarItemDefaults.colors(
@@ -411,8 +428,14 @@ private fun WarungAuthenticatedShell(
 
                                 is UiState.Success -> {
                                     val allTransactions = txState.data
+                                    val deletedCount = remember(allTransactions) {
+                                        allTransactions.count { it.softDeleted }
+                                    }
                                     val summary = remember(allTransactions) {
                                         viewModel.computeDashboardSummary(allTransactions)
+                                    }
+                                    val todayTunaiInOut = remember(allTransactions) {
+                                        viewModel.computeTodayTunaiInOut(allTransactions)
                                     }
                                     val filteredHistory = remember(
                                         allTransactions,
@@ -473,13 +496,25 @@ private fun WarungAuthenticatedShell(
                                                     formInitialType = tx.transactionType
                                                     showFormSheet = true
                                                 },
-                                                onSeeAllHistory = { navigateTo(ROUTE_RIWAYAT) }
+                                                onPrintTransaction = { tx ->
+                                                    printTarget = PrintTarget.Transaction(tx)
+                                                },
+                                                onViewPhoto = { tx ->
+                                                    viewingPhotoTx = tx
+                                                },
+                                                onSeeAllHistory = { navigateTo(ROUTE_RIWAYAT) },
+                                                onOpenKelolaTab = { sub ->
+                                                    kelolaSubTab = sub
+                                                    navigateTo(ROUTE_KELOLA)
+                                                }
                                             )
                                         }
 
                                         composable(ROUTE_RIWAYAT) {
                                             RiwayatScreen(
                                                 transactions = filteredHistory,
+                                                deletedCount = deletedCount,
+                                                allCategories = categories,
                                                 searchQuery = searchQuery,
                                                 typeFilter = typeFilter,
                                                 paymentFilter = paymentFilter,
@@ -493,7 +528,50 @@ private fun WarungAuthenticatedShell(
                                                     formInitialType = tx.transactionType
                                                     showFormSheet = true
                                                 },
-                                                onDeleteTransaction = viewModel::deleteTransaction
+                                                onSoftDeleteTransaction = viewModel::softDeleteTransaction,
+                                                onRestoreTransaction = viewModel::restoreTransaction,
+                                                onDeletePermanentTransaction = viewModel::deleteTransactionPermanently,
+                                                onPrintTransaction = { tx ->
+                                                    printTarget = PrintTarget.Transaction(tx)
+                                                },
+                                                onViewPhoto = { tx ->
+                                                    viewingPhotoTx = tx
+                                                }
+                                            )
+                                        }
+
+                                        composable(ROUTE_KELOLA) {
+                                            KelolaScreen(
+                                                selectedTab = kelolaSubTab,
+                                                onSelectTab = { kelolaSubTab = it },
+                                                todayTunaiInOut = todayTunaiInOut,
+                                                cashClosings = cashClosings,
+                                                debts = debts,
+                                                allTransactions = allTransactions,
+                                                categories = categories,
+                                                isSaving = isSaving,
+                                                onSaveCashClosing = { dateKey, opening, cashIn, cashOut, actual, note ->
+                                                    viewModel.saveCashClosing(dateKey, opening, cashIn, cashOut, actual, note)
+                                                },
+                                                onPrintCashClosing = { record ->
+                                                    printTarget = PrintTarget.CashClosing(record)
+                                                },
+                                                onAddDebt = viewModel::addDebtRecord,
+                                                onRecordDebtPayment = viewModel::recordDebtPayment,
+                                                onDeleteDebt = viewModel::deleteDebtRecord,
+                                                onPrintDebt = { debt ->
+                                                    printTarget = PrintTarget.Debt(debt)
+                                                },
+                                                onTransfer = viewModel::recordFundTransfer,
+                                                onPersonalCash = viewModel::recordPersonalCash,
+                                                onPrintTransaction = { tx ->
+                                                    printTarget = PrintTarget.Transaction(tx)
+                                                },
+                                                onDeleteTransaction = viewModel::softDeleteTransaction,
+                                                onAddCategory = { name, type ->
+                                                    viewModel.addCategory(name, type)
+                                                },
+                                                onUpdateCategory = viewModel::updateCategory
                                             )
                                         }
 
@@ -507,10 +585,18 @@ private fun WarungAuthenticatedShell(
                                                 chartPoints = chartPoints,
                                                 incomeBreakdown = incomeBreakdown,
                                                 expenseBreakdown = expenseBreakdown,
+                                                warungConfig = status.config,
+                                                allCategories = categories,
+                                                allTransactions = allTransactions,
+                                                cashClosings = cashClosings,
+                                                debts = debts,
                                                 onPeriodChange = viewModel::setReportPeriod,
                                                 onDateKeyChange = viewModel::setSelectedDateKey,
                                                 onShiftMonth = viewModel::shiftSelectedMonth,
-                                                onShiftYear = viewModel::shiftSelectedYear
+                                                onShiftYear = viewModel::shiftSelectedYear,
+                                                onPrintReport = { title, subtitle ->
+                                                    printTarget = PrintTarget.Report(title, subtitle, reportTransactions)
+                                                }
                                             )
                                         }
                                     }
@@ -522,15 +608,28 @@ private fun WarungAuthenticatedShell(
             }
 
             if (showFormSheet) {
+                val visibleIncome = remember(categories) {
+                    viewModel.visibleCategoriesFor(categories, TransactionType.PEMASUKAN)
+                }
+                val visibleExpense = remember(categories) {
+                    viewModel.visibleCategoriesFor(categories, TransactionType.PENGELUARAN)
+                }
                 TransactionFormSheet(
                     initialType = formInitialType,
                     editingTransaction = editingTransaction,
+                    visibleIncomeCategories = visibleIncome,
+                    visibleExpenseCategories = visibleExpense,
+                    allCategories = categories,
                     isSaving = isSaving,
+                    onAddCategory = { name, type, onAdded ->
+                        viewModel.addCategory(name, type, onAdded)
+                    },
+                    onUpdateCategory = viewModel::updateCategory,
                     onDismiss = {
                         showFormSheet = false
                         editingTransaction = null
                     },
-                    onSave = { existingId, type, amount, category, paymentMethod, note, dateKey ->
+                    onSave = { existingId, type, amount, category, paymentMethod, note, receiptPhotoBase64, dateKey ->
                         viewModel.saveTransaction(
                             existingId = existingId,
                             type = type,
@@ -538,6 +637,7 @@ private fun WarungAuthenticatedShell(
                             category = category,
                             paymentMethod = paymentMethod,
                             note = note,
+                            receiptPhotoBase64 = receiptPhotoBase64,
                             dateKey = dateKey,
                             onSuccess = {
                                 showFormSheet = false
@@ -563,6 +663,28 @@ private fun WarungAuthenticatedShell(
                     },
                     onDismiss = { showAccessSheet = false }
                 )
+            }
+
+            printTarget?.let { target ->
+                PrintFormatDialog(
+                    target = target,
+                    onDismiss = { printTarget = null }
+                )
+            }
+
+            viewingPhotoTx?.let { tx ->
+                val bmp = remember(tx.receiptPhotoBase64) {
+                    ReceiptImageHelper.decodeBase64ToImageBitmap(tx.receiptPhotoBase64)
+                }
+                if (bmp != null) {
+                    ReceiptPhotoDialog(
+                        imageBitmap = bmp,
+                        title = "Foto Nota • ${tx.category}",
+                        onDismiss = { viewingPhotoTx = null }
+                    )
+                } else {
+                    viewingPhotoTx = null
+                }
             }
         }
     }

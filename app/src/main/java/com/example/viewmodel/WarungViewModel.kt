@@ -5,10 +5,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.WarungRepository
 import com.example.model.AccessStatus
+import com.example.model.CashClosingRecord
+import com.example.model.DebtKind
+import com.example.model.DebtRecord
+import com.example.model.EntryKind
+import com.example.model.MAX_ALLOWED_EMAILS
 import com.example.model.OWNER_EMAIL
 import com.example.model.PaymentMethod
 import com.example.model.TransactionType
 import com.example.model.UiState
+import com.example.model.WarungCategories
+import com.example.model.WarungCategory
 import com.example.model.WarungConfig
 import com.example.model.WarungTransaction
 import com.example.util.Formatters
@@ -37,7 +44,9 @@ enum class ReportPeriod(val label: String) {
 enum class HistoryTypeFilter(val label: String) {
     SEMUA("Semua"),
     PEMASUKAN("Pemasukan"),
-    PENGELUARAN("Pengeluaran")
+    PENGELUARAN("Pengeluaran"),
+    NON_LABA("Pindah & Pribadi"),
+    SAMPAH("Terhapus")
 }
 
 data class ChartBarPoint(
@@ -52,15 +61,20 @@ data class CategoryBreakdown(
     val percentage: Float
 )
 
+data class WalletBalances(
+    val tunai: Long = 0L,
+    val qris: Long = 0L,
+    val rekening: Long = 0L
+) {
+    val total: Long get() = tunai + qris + rekening
+}
+
 data class DashboardSummary(
-    val saldoTotal: Long,
+    val wallets: WalletBalances,
     val pemasukanHariIni: Long,
     val pengeluaranHariIni: Long,
     val labaHariIni: Long,
     val transaksiHariIniCount: Int,
-    val tunaiHariIni: Long,
-    val qrisHariIni: Long,
-    val transferHariIni: Long,
     val transaksiTerbaru: List<WarungTransaction>
 )
 
@@ -76,6 +90,7 @@ class WarungViewModel(
     private val isOwner = normalizedEmail == OWNER_EMAIL
 
     private val _retryTrigger = MutableStateFlow(0)
+    private var defaultCategoriesSeeded = false
 
     private val _actionMessage = MutableStateFlow<String?>(null)
     val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
@@ -136,6 +151,12 @@ class WarungViewModel(
                             )
                         }
                         isOwner || normalizedEmail in config.allowedEmails.map { it.lowercase() } -> {
+                            if (!defaultCategoriesSeeded) {
+                                defaultCategoriesSeeded = true
+                                viewModelScope.launch {
+                                    repository.ensureDefaultCategoriesIfNeeded(config.allowedEmails)
+                                }
+                            }
                             AccessStatus.Authorized(config = config, isOwner = isOwner)
                         }
                         else -> {
@@ -177,13 +198,7 @@ class WarungViewModel(
                 repository.observeTransactions(normalizedEmail)
                     .map<List<WarungTransaction>, UiState<List<WarungTransaction>>> { UiState.Success(it) }
                     .catch { error ->
-                        val firestoreError = generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
-                        if (firestoreError == null && error is CancellationException) throw error
-                        val rootError = firestoreError ?: error
-                        Log.w(TAG, "Gagal memuat transaksi", rootError)
-                        emit(UiState.Error(rootError.message ?: "Gagal memuat data transaksi."))
+                        emitFirestoreError("Gagal memuat data transaksi.", error)
                     }
             } else {
                 flowOf(UiState.Loading)
@@ -194,6 +209,78 @@ class WarungViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = UiState.Loading
         )
+
+    val categoriesState: StateFlow<List<WarungCategory>> = accessStatus
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized) {
+                repository.observeCategories(normalizedEmail)
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat kategori", error)
+                        emit(emptyList())
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    val cashClosingsState: StateFlow<List<CashClosingRecord>> = accessStatus
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized) {
+                repository.observeCashClosings(normalizedEmail)
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat riwayat tutup kas", error)
+                        emit(emptyList())
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    val debtsState: StateFlow<List<DebtRecord>> = accessStatus
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized) {
+                repository.observeDebts(normalizedEmail)
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat data kasbon", error)
+                        emit(emptyList())
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    private suspend fun <T> kotlinx.coroutines.flow.FlowCollector<UiState<T>>.emitFirestoreError(
+        fallbackMessage: String,
+        error: Throwable
+    ) {
+        val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        val rootError = firestoreError ?: error
+        Log.w(TAG, fallbackMessage, rootError)
+        emit(UiState.Error(rootError.message ?: fallbackMessage))
+    }
+
+    private fun currentAllowedEmails(): List<String> {
+        return (accessStatus.value as? AccessStatus.Authorized)?.config?.allowedEmails
+            ?: listOf(OWNER_EMAIL)
+    }
 
     fun retryAccessCheck() {
         viewModelScope.launch {
@@ -206,6 +293,10 @@ class WarungViewModel(
 
     fun clearMessage() {
         _actionMessage.value = null
+    }
+
+    fun showMessage(msg: String) {
+        _actionMessage.value = msg
     }
 
     fun setSearchQuery(value: String) {
@@ -247,6 +338,69 @@ class WarungViewModel(
         _selectedYear.value = (_selectedYear.value + delta).coerceIn(2020, 2099)
     }
 
+    fun visibleCategoriesFor(
+        categories: List<WarungCategory>,
+        type: TransactionType
+    ): List<String> {
+        val matching = categories
+            .filter { it.transactionType == type && !it.hidden && it.name.isNotBlank() }
+            .map { it.name }
+            .distinct()
+        return matching.ifEmpty { WarungCategories.forType(type) }
+    }
+
+    fun addCategory(
+        name: String,
+        type: TransactionType,
+        onAdded: (String) -> Unit = {}
+    ) {
+        val cleaned = name.trim().take(40)
+        if (cleaned.isBlank()) {
+            _actionMessage.value = "Nama kategori tidak boleh kosong."
+            return
+        }
+        val exists = categoriesState.value.any {
+            it.transactionType == type && it.name.equals(cleaned, ignoreCase = true)
+        }
+        if (exists) {
+            _actionMessage.value = "Kategori \"$cleaned\" sudah ada."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.addCategory(cleaned, type, currentAllowedEmails())
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "Kategori \"$cleaned\" ditambahkan"
+                onAdded(cleaned)
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menambahkan kategori"
+            }
+        }
+    }
+
+    fun updateCategory(
+        categoryId: String,
+        newName: String,
+        hidden: Boolean
+    ) {
+        val cleaned = newName.trim().take(40)
+        if (cleaned.isBlank()) {
+            _actionMessage.value = "Nama kategori tidak boleh kosong."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.updateCategory(categoryId, cleaned, hidden)
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "Kategori diperbarui"
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal memperbarui kategori"
+            }
+        }
+    }
+
     fun saveTransaction(
         existingId: String?,
         type: TransactionType,
@@ -254,25 +408,25 @@ class WarungViewModel(
         category: String,
         paymentMethod: PaymentMethod,
         note: String,
+        receiptPhotoBase64: String,
         dateKey: String,
         onSuccess: () -> Unit
     ) {
-        val allowedEmails = (accessStatus.value as? AccessStatus.Authorized)?.config?.allowedEmails
-            ?: listOf(OWNER_EMAIL)
-
         viewModelScope.launch {
             _isSaving.value = true
             val transactionMillis = Formatters.millisFromDateKey(dateKey)
             val result = if (existingId.isNullOrBlank()) {
                 repository.addTransaction(
                     type = type,
+                    entryKind = EntryKind.OPERASIONAL,
                     amount = amount,
                     category = category,
                     paymentMethod = paymentMethod,
                     note = note,
+                    receiptPhotoBase64 = receiptPhotoBase64,
                     dateKey = dateKey,
                     transactionAtMillis = transactionMillis,
-                    allowedEmails = allowedEmails
+                    allowedEmails = currentAllowedEmails()
                 )
             } else {
                 repository.updateTransaction(
@@ -282,6 +436,7 @@ class WarungViewModel(
                     category = category,
                     paymentMethod = paymentMethod,
                     note = note,
+                    receiptPhotoBase64 = receiptPhotoBase64,
                     dateKey = dateKey,
                     transactionAtMillis = transactionMillis
                 )
@@ -300,15 +455,219 @@ class WarungViewModel(
         }
     }
 
-    fun deleteTransaction(transactionId: String) {
+    fun softDeleteTransaction(transactionId: String) {
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.deleteTransaction(transactionId)
+            val result = repository.softDeleteTransaction(transactionId)
             _isSaving.value = false
             result.onSuccess {
-                _actionMessage.value = "Transaksi berhasil dihapus"
+                _actionMessage.value = "Dipindahkan ke Sampah (bisa dipulihkan)"
             }.onFailure { err ->
                 _actionMessage.value = err.message ?: "Gagal menghapus transaksi"
+            }
+        }
+    }
+
+    fun restoreTransaction(transactionId: String) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.restoreTransaction(transactionId)
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "Transaksi berhasil dipulihkan"
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal memulihkan transaksi"
+            }
+        }
+    }
+
+    fun deleteTransactionPermanently(transactionId: String) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.deleteTransactionPermanently(transactionId)
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "Transaksi dihapus permanen"
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menghapus permanen"
+            }
+        }
+    }
+
+    fun saveCashClosing(
+        dateKey: String,
+        openingCash: Long,
+        cashInToday: Long,
+        cashOutToday: Long,
+        actualCash: Long,
+        note: String,
+        onSaved: (CashClosingRecord) -> Unit = {}
+    ) {
+        val expectedCash = openingCash + cashInToday - cashOutToday
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.saveCashClosing(
+                dateKey = dateKey,
+                openingCash = openingCash,
+                cashInToday = cashInToday,
+                cashOutToday = cashOutToday,
+                expectedCash = expectedCash,
+                actualCash = actualCash,
+                note = note,
+                allowedEmails = currentAllowedEmails()
+            )
+            _isSaving.value = false
+            result.onSuccess { record ->
+                _actionMessage.value = "Riwayat Tutup Kas berhasil disimpan"
+                onSaved(record)
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menyimpan tutup kas"
+            }
+        }
+    }
+
+    fun addDebtRecord(
+        kind: DebtKind,
+        personName: String,
+        phone: String,
+        totalAmount: Long,
+        dueDateKey: String,
+        note: String,
+        moveCashNow: Boolean,
+        wallet: PaymentMethod,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.addDebtRecord(
+                kind = kind,
+                personName = personName,
+                phone = phone,
+                totalAmount = totalAmount,
+                dueDateKey = dueDateKey,
+                note = note,
+                moveCashNow = moveCashNow,
+                wallet = wallet,
+                allowedEmails = currentAllowedEmails()
+            )
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "${kind.label} berhasil dicatat"
+                onSuccess()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal mencatat kasbon/utang"
+            }
+        }
+    }
+
+    fun recordDebtPayment(
+        debt: DebtRecord,
+        paymentAmount: Long,
+        paymentMethod: PaymentMethod,
+        note: String,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.recordDebtPayment(
+                debt = debt,
+                paymentAmount = paymentAmount,
+                paymentMethod = paymentMethod,
+                note = note,
+                allowedEmails = currentAllowedEmails()
+            )
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "Cicilan berhasil dicatat & saldo diperbarui"
+                onSuccess()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal mencatat cicilan"
+            }
+        }
+    }
+
+    fun deleteDebtRecord(debtId: String) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.deleteDebtRecord(debtId)
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "Catatan kasbon dihapus"
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menghapus catatan kasbon"
+            }
+        }
+    }
+
+    fun recordFundTransfer(
+        from: PaymentMethod,
+        to: PaymentMethod,
+        amount: Long,
+        note: String,
+        dateKey: String,
+        onSuccess: () -> Unit
+    ) {
+        if (from == to) {
+            _actionMessage.value = "Dompet asal dan tujuan harus berbeda."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val millis = Formatters.millisFromDateKey(dateKey)
+            val combinedNote = "Dari ${from.walletTitle} ke ${to.walletTitle}" +
+                if (note.isNotBlank()) " • $note" else ""
+            val result = repository.addTransaction(
+                type = TransactionType.PENGELUARAN,
+                entryKind = EntryKind.PINDAH_DANA,
+                amount = amount,
+                category = "Pindah Dana",
+                paymentMethod = from,
+                targetPaymentMethod = to,
+                note = combinedNote.take(200),
+                dateKey = dateKey,
+                transactionAtMillis = millis,
+                allowedEmails = currentAllowedEmails()
+            )
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "Pindah dana berhasil dicatat (tidak masuk laba rugi)"
+                onSuccess()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal mencatat pindah dana"
+            }
+        }
+    }
+
+    fun recordPersonalCash(
+        isDeposit: Boolean,
+        wallet: PaymentMethod,
+        amount: Long,
+        note: String,
+        dateKey: String,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val millis = Formatters.millisFromDateKey(dateKey)
+            val type = if (isDeposit) TransactionType.PEMASUKAN else TransactionType.PENGELUARAN
+            val label = if (isDeposit) "Setoran Pribadi" else "Pengambilan Pribadi"
+            val result = repository.addTransaction(
+                type = type,
+                entryKind = EntryKind.PRIBADI,
+                amount = amount,
+                category = label,
+                paymentMethod = wallet,
+                note = note.ifBlank { label }.take(200),
+                dateKey = dateKey,
+                transactionAtMillis = millis,
+                allowedEmails = currentAllowedEmails()
+            )
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "$label berhasil dicatat (tidak masuk laba rugi)"
+                onSuccess()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal mencatat transaksi pribadi"
             }
         }
     }
@@ -319,14 +678,13 @@ class WarungViewModel(
             _actionMessage.value = "Format email tidak valid."
             return
         }
-        val currentList = (accessStatus.value as? AccessStatus.Authorized)?.config?.allowedEmails
-            ?: listOf(OWNER_EMAIL)
+        val currentList = currentAllowedEmails()
         if (cleaned in currentList.map { it.lowercase() }) {
             _actionMessage.value = "Email sudah terdaftar."
             return
         }
-        if (currentList.size >= 10) {
-            _actionMessage.value = "Maksimal 10 email terdaftar."
+        if (currentList.size >= MAX_ALLOWED_EMAILS) {
+            _actionMessage.value = "Maksimal $MAX_ALLOWED_EMAILS email terdaftar (Anda dan Istri)."
             return
         }
         viewModelScope.launch {
@@ -347,9 +705,7 @@ class WarungViewModel(
             _actionMessage.value = "Email pemilik utama tidak bisa dihapus."
             return
         }
-        val currentList = (accessStatus.value as? AccessStatus.Authorized)?.config?.allowedEmails
-            ?: listOf(OWNER_EMAIL)
-        val updated = currentList.filterNot { it.lowercase() == target }
+        val updated = currentAllowedEmails().filterNot { it.lowercase() == target }
         viewModelScope.launch {
             _isSaving.value = true
             val result = repository.updateAllowedEmails(updated)
@@ -362,34 +718,72 @@ class WarungViewModel(
         }
     }
 
-    fun computeDashboardSummary(transactions: List<WarungTransaction>): DashboardSummary {
-        val todayKey = Formatters.todayDateKey()
-        val totalMasuk = transactions.filter { it.transactionType == TransactionType.PEMASUKAN }.sumOf { it.amount }
-        val totalKeluar = transactions.filter { it.transactionType == TransactionType.PENGELUARAN }.sumOf { it.amount }
-        val todayList = transactions.filter { it.dateKey == todayKey }
-        val todayMasuk = todayList.filter { it.transactionType == TransactionType.PEMASUKAN }.sumOf { it.amount }
-        val todayKeluar = todayList.filter { it.transactionType == TransactionType.PENGELUARAN }.sumOf { it.amount }
+    fun computeWalletBalances(transactions: List<WarungTransaction>): WalletBalances {
+        var tunai = 0L
+        var qris = 0L
+        var rekening = 0L
 
-        val tunaiMasuk = todayList.filter {
-            it.transactionType == TransactionType.PEMASUKAN && it.paymentMethodEnum == PaymentMethod.TUNAI
-        }.sumOf { it.amount }
-        val qrisMasuk = todayList.filter {
-            it.transactionType == TransactionType.PEMASUKAN && it.paymentMethodEnum == PaymentMethod.QRIS
-        }.sumOf { it.amount }
-        val transferMasuk = todayList.filter {
-            it.transactionType == TransactionType.PEMASUKAN && it.paymentMethodEnum == PaymentMethod.TRANSFER
-        }.sumOf { it.amount }
+        fun applyDelta(method: PaymentMethod, delta: Long) {
+            when (method) {
+                PaymentMethod.TUNAI -> tunai += delta
+                PaymentMethod.QRIS -> qris += delta
+                PaymentMethod.TRANSFER -> rekening += delta
+            }
+        }
+
+        transactions.filter { !it.softDeleted }.forEach { tx ->
+            if (tx.entryKindEnum == EntryKind.PINDAH_DANA) {
+                applyDelta(tx.paymentMethodEnum, -tx.amount)
+                tx.targetPaymentMethodEnum?.let { target ->
+                    applyDelta(target, tx.amount)
+                }
+            } else {
+                val sign = if (tx.transactionType == TransactionType.PEMASUKAN) 1L else -1L
+                applyDelta(tx.paymentMethodEnum, tx.amount * sign)
+            }
+        }
+        return WalletBalances(tunai = tunai, qris = qris, rekening = rekening)
+    }
+
+    fun computeTodayTunaiInOut(
+        transactions: List<WarungTransaction>,
+        dateKey: String = Formatters.todayDateKey()
+    ): Pair<Long, Long> {
+        var tunaiIn = 0L
+        var tunaiOut = 0L
+        transactions.filter { !it.softDeleted && it.dateKey == dateKey }.forEach { tx ->
+            if (tx.entryKindEnum == EntryKind.PINDAH_DANA) {
+                if (tx.paymentMethodEnum == PaymentMethod.TUNAI) tunaiOut += tx.amount
+                if (tx.targetPaymentMethodEnum == PaymentMethod.TUNAI) tunaiIn += tx.amount
+            } else if (tx.paymentMethodEnum == PaymentMethod.TUNAI) {
+                if (tx.transactionType == TransactionType.PEMASUKAN) tunaiIn += tx.amount
+                else tunaiOut += tx.amount
+            }
+        }
+        return tunaiIn to tunaiOut
+    }
+
+    fun computeDashboardSummary(transactions: List<WarungTransaction>): DashboardSummary {
+        val active = transactions.filter { !it.softDeleted }
+        val wallets = computeWalletBalances(active)
+        val todayKey = Formatters.todayDateKey()
+        val todayOperational = active.filter {
+            it.dateKey == todayKey && it.entryKindEnum == EntryKind.OPERASIONAL
+        }
+        val todayMasuk = todayOperational
+            .filter { it.transactionType == TransactionType.PEMASUKAN }
+            .sumOf { it.amount }
+        val todayKeluar = todayOperational
+            .filter { it.transactionType == TransactionType.PENGELUARAN }
+            .sumOf { it.amount }
 
         return DashboardSummary(
-            saldoTotal = totalMasuk - totalKeluar,
+            wallets = wallets,
             pemasukanHariIni = todayMasuk,
             pengeluaranHariIni = todayKeluar,
             labaHariIni = todayMasuk - todayKeluar,
-            transaksiHariIniCount = todayList.size,
-            tunaiHariIni = tunaiMasuk,
-            qrisHariIni = qrisMasuk,
-            transferHariIni = transferMasuk,
-            transaksiTerbaru = transactions.take(5)
+            transaksiHariIniCount = todayOperational.size,
+            transaksiTerbaru = active.take(5)
         )
     }
 
@@ -399,18 +793,29 @@ class WarungViewModel(
         val payF = _paymentFilter.value
         val catF = _categoryFilter.value
 
-        return transactions.filter { tx ->
+        val baseList = if (typeF == HistoryTypeFilter.SAMPAH) {
+            transactions.filter { it.softDeleted }.sortedByDescending { it.deletedAtMillis }
+        } else {
+            transactions.filter { !it.softDeleted }
+        }
+
+        return baseList.filter { tx ->
             val matchesType = when (typeF) {
-                HistoryTypeFilter.SEMUA -> true
-                HistoryTypeFilter.PEMASUKAN -> tx.transactionType == TransactionType.PEMASUKAN
-                HistoryTypeFilter.PENGELUARAN -> tx.transactionType == TransactionType.PENGELUARAN
+                HistoryTypeFilter.SEMUA, HistoryTypeFilter.SAMPAH -> true
+                HistoryTypeFilter.PEMASUKAN ->
+                    tx.entryKindEnum == EntryKind.OPERASIONAL && tx.transactionType == TransactionType.PEMASUKAN
+                HistoryTypeFilter.PENGELUARAN ->
+                    tx.entryKindEnum == EntryKind.OPERASIONAL && tx.transactionType == TransactionType.PENGELUARAN
+                HistoryTypeFilter.NON_LABA ->
+                    tx.entryKindEnum != EntryKind.OPERASIONAL
             }
-            val matchesPayment = payF == null || tx.paymentMethodEnum == payF
+            val matchesPayment = payF == null || tx.paymentMethodEnum == payF || tx.targetPaymentMethodEnum == payF
             val matchesCategory = catF == null || tx.category == catF
             val matchesQuery = q.isEmpty() ||
                 tx.category.lowercase().contains(q) ||
                 tx.note.lowercase().contains(q) ||
                 tx.paymentMethod.lowercase().contains(q) ||
+                tx.recorderDisplayName.lowercase().contains(q) ||
                 tx.amount.toString().contains(q) ||
                 tx.dateKey.contains(q)
             matchesType && matchesPayment && matchesCategory && matchesQuery
@@ -418,27 +823,29 @@ class WarungViewModel(
     }
 
     fun filterForReport(transactions: List<WarungTransaction>): List<WarungTransaction> {
+        // Hanya transaksi operasional (bukan pindah dana / pribadi / akrual kasbon) yang masuk laporan Laba Rugi
+        val op = transactions.filter { !it.softDeleted && it.entryKindEnum == EntryKind.OPERASIONAL }
         return when (_reportPeriod.value) {
             ReportPeriod.HARIAN -> {
                 val target = _selectedDateKey.value
-                transactions.filter { it.dateKey == target }
+                op.filter { it.dateKey == target }
             }
             ReportPeriod.BULANAN -> {
                 val (y, m) = _selectedMonthYear.value
                 val prefix = Formatters.monthPrefix(y, m)
-                transactions.filter { it.dateKey.startsWith(prefix) }
+                op.filter { it.dateKey.startsWith(prefix) }
             }
             ReportPeriod.TAHUNAN -> {
                 val y = _selectedYear.value.toString()
-                transactions.filter { it.dateKey.startsWith("$y-") }
+                op.filter { it.dateKey.startsWith("$y-") }
             }
         }
     }
 
     fun buildChartPoints(allTransactions: List<WarungTransaction>): List<ChartBarPoint> {
+        val op = allTransactions.filter { !it.softDeleted && it.entryKindEnum == EntryKind.OPERASIONAL }
         return when (_reportPeriod.value) {
             ReportPeriod.HARIAN -> {
-                // 7 hari terakhir hingga tanggal terpilih
                 val baseMillis = Formatters.millisFromDateKey(_selectedDateKey.value)
                 val cal = Calendar.getInstance().apply { timeInMillis = baseMillis }
                 val days = (6 downTo 0).map { offset ->
@@ -448,7 +855,7 @@ class WarungViewModel(
                     key to label
                 }
                 days.map { (key, label) ->
-                    val list = allTransactions.filter { it.dateKey == key }
+                    val list = op.filter { it.dateKey == key }
                     ChartBarPoint(
                         label = label,
                         pemasukan = list.filter { it.transactionType == TransactionType.PEMASUKAN }.sumOf { it.amount },
@@ -457,10 +864,9 @@ class WarungViewModel(
                 }
             }
             ReportPeriod.BULANAN -> {
-                // 4/5 kelompok minggu dalam bulan terpilih (1-7, 8-14, 15-21, 22-31)
                 val (y, m) = _selectedMonthYear.value
                 val prefix = Formatters.monthPrefix(y, m)
-                val monthTx = allTransactions.filter { it.dateKey.startsWith(prefix) }
+                val monthTx = op.filter { it.dateKey.startsWith(prefix) }
                 val buckets = listOf(
                     "Mgg 1" to (1..7),
                     "Mgg 2" to (8..14),
@@ -483,7 +889,7 @@ class WarungViewModel(
                 val y = _selectedYear.value
                 (0..11).map { monthIdx ->
                     val prefix = Formatters.monthPrefix(y, monthIdx)
-                    val list = allTransactions.filter { it.dateKey.startsWith(prefix) }
+                    val list = op.filter { it.dateKey.startsWith(prefix) }
                     ChartBarPoint(
                         label = Formatters.shortMonthLabel(monthIdx),
                         pemasukan = list.filter { it.transactionType == TransactionType.PEMASUKAN }.sumOf { it.amount },
@@ -498,7 +904,9 @@ class WarungViewModel(
         periodTransactions: List<WarungTransaction>,
         type: TransactionType
     ): List<CategoryBreakdown> {
-        val filtered = periodTransactions.filter { it.transactionType == type }
+        val filtered = periodTransactions.filter {
+            !it.softDeleted && it.entryKindEnum == EntryKind.OPERASIONAL && it.transactionType == type
+        }
         val total = filtered.sumOf { it.amount }
         if (total <= 0L) return emptyList()
         return filtered

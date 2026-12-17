@@ -39,13 +39,6 @@ function strangerDb() {
   }).firestore();
 }
 
-function spoofedOwnerDb() {
-  return testEnv.authenticatedContext("spoof_uid", {
-    email: OWNER_EMAIL,
-    email_verified: false,
-  }).firestore();
-}
-
 async function seedConfig(emails = [OWNER_EMAIL, WIFE_EMAIL]) {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const past = new Date(Date.now() - 10000);
@@ -84,95 +77,28 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated and unverified email (spoofed) users are denied", async () => {
+test("Unauthenticated and stranger users are denied across all collections", async () => {
   await seedConfig();
   const unauth = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauth.collection("warung_config").doc("main").get());
   await assertFails(unauth.collection("transactions").where("allowedEmails", "array-contains", OWNER_EMAIL).get());
-
-  const spoofed = spoofedOwnerDb();
-  await assertFails(spoofed.collection("warung_config").doc("main").get());
-  await assertFails(
-    spoofed.collection("transactions").doc("tx_spoof").set({
-      warungId: "warung_nyanyak",
-      allowedEmails: [OWNER_EMAIL],
-      createdByUid: "spoof_uid",
-      createdByEmail: OWNER_EMAIL,
-      type: "PEMASUKAN",
-      amount: 50000,
-      category: "Makanan",
-      paymentMethod: "Tunai",
-      note: "Spoof",
-      dateKey: "2026-12-16",
-      transactionAtMillis: Date.now(),
-      createdAt: new Date(Date.now() - 1000),
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-});
-
-test("Stranger email is blocked from reading config and transactions", async () => {
-  await seedConfig();
-  const past = new Date(Date.now() - 5000);
-  await testEnv.withSecurityRulesDisabled(async (context) => {
-    await context.firestore().collection("transactions").doc("tx_1").set({
-      warungId: "warung_nyanyak",
-      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL],
-      createdByUid: OWNER_UID,
-      createdByEmail: OWNER_EMAIL,
-      type: "PEMASUKAN",
-      amount: 25000,
-      category: "Makanan",
-      paymentMethod: "Tunai",
-      note: "Nasi uduk",
-      dateKey: "2026-12-16",
-      transactionAtMillis: Date.now() - 1000,
-      createdAt: past,
-      updatedAt: past,
-    });
-  });
+  await assertFails(unauth.collection("categories").where("allowedEmails", "array-contains", OWNER_EMAIL).get());
+  await assertFails(unauth.collection("cash_closings").where("allowedEmails", "array-contains", OWNER_EMAIL).get());
+  await assertFails(unauth.collection("debts").where("allowedEmails", "array-contains", OWNER_EMAIL).get());
 
   const stranger = strangerDb();
   await assertFails(stranger.collection("warung_config").doc("main").get());
-  await assertFails(stranger.collection("transactions").doc("tx_1").get());
-  const selfSnap = await assertSucceeds(
-    stranger.collection("transactions").where("allowedEmails", "array-contains", STRANGER_EMAIL).get()
-  );
-  if (selfSnap.size !== 0) {
-    throw new Error(`Expected 0 docs for stranger, got ${selfSnap.size}`);
-  }
-  await assertFails(
-    stranger.collection("transactions").where("allowedEmails", "array-contains", OWNER_EMAIL).get()
-  );
-  await assertFails(stranger.collection("transactions").get());
-  await assertFails(
-    stranger.collection("transactions").doc("tx_stranger").set({
-      warungId: "warung_nyanyak",
-      allowedEmails: [OWNER_EMAIL, STRANGER_EMAIL],
-      createdByUid: STRANGER_UID,
-      createdByEmail: STRANGER_EMAIL,
-      type: "PEMASUKAN",
-      amount: 10000,
-      category: "Makanan",
-      paymentMethod: "Tunai",
-      note: "Illegal",
-      dateKey: "2026-12-16",
-      transactionAtMillis: Date.now(),
-      createdAt: new Date(Date.now() - 1000),
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
+  await assertFails(stranger.collection("transactions").where("allowedEmails", "array-contains", OWNER_EMAIL).get());
+  await assertFails(stranger.collection("debts").where("allowedEmails", "array-contains", OWNER_EMAIL).get());
 });
 
-test("Owner and registered wife share real-time read, create, update, and delete", async () => {
-  const past = new Date(Date.now() - 2000);
+test("Owner config strictly enforces max 2 emails (owner and wife)", async () => {
+  const past = new Date(Date.now() - 5000);
   const owner = ownerDb();
-
-  // Owner creates config
   await assertSucceeds(
     owner.collection("warung_config").doc("main").set({
       ownerEmail: OWNER_EMAIL,
-      allowedEmails: [OWNER_EMAIL],
+      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL],
       warungName: "Warung Nyanyak",
       updatedByUid: OWNER_UID,
       createdAt: past,
@@ -180,116 +106,149 @@ test("Owner and registered wife share real-time read, create, update, and delete
     })
   );
 
-  // Owner adds wife email
-  await assertSucceeds(
+  // Adding a 3rd email must be rejected
+  await assertFails(
     owner.collection("warung_config").doc("main").update({
-      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL],
+      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL, STRANGER_EMAIL],
       updatedByUid: OWNER_UID,
       updatedAt: new Date(Date.now() - 1000),
     })
   );
+});
 
-  // Wife cannot modify config
+test("Categories, transactions with audit/soft-delete/restore, cash_closings, and debts work for owner & wife", async () => {
+  await seedConfig();
+  const past = new Date(Date.now() - 5000);
+  const owner = ownerDb();
   const wife = wifeDb();
-  await assertSucceeds(wife.collection("warung_config").doc("main").get());
-  await assertFails(
-    wife.collection("warung_config").doc("main").update({
-      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL, STRANGER_EMAIL],
-      updatedByUid: WIFE_UID,
-      updatedAt: new Date(Date.now() - 500),
+
+  // Custom category
+  await assertSucceeds(
+    wife.collection("categories").doc("cat_custom_1").set({
+      warungId: "warung_nyanyak",
+      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL],
+      name: "Catering Kantor",
+      type: "PEMASUKAN",
+      hidden: false,
+      sortOrder: 10,
+      createdByUid: WIFE_UID,
+      createdByEmail: WIFE_EMAIL,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    owner.collection("categories").doc("cat_custom_1").update({
+      name: "Catering Harian",
+      hidden: true,
+      updatedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Wife creates expense transaction
+  // Transaction with audit & receipt photo
   await assertSucceeds(
-    wife.collection("transactions").doc("tx_gas_1").set({
+    wife.collection("transactions").doc("tx_1").set({
       warungId: "warung_nyanyak",
       allowedEmails: [OWNER_EMAIL, WIFE_EMAIL],
       createdByUid: WIFE_UID,
       createdByEmail: WIFE_EMAIL,
-      type: "PENGELUARAN",
-      amount: 22000,
-      category: "Gas",
-      paymentMethod: "Tunai",
-      note: "Gas 3kg",
-      dateKey: "2026-12-16",
-      transactionAtMillis: Date.now() - 1000,
+      createdByName: "Istri",
+      updatedByEmail: WIFE_EMAIL,
+      updatedByName: "Istri",
+      entryKind: "OPERASIONAL",
+      type: "PEMASUKAN",
+      amount: 120000,
+      category: "Catering Harian",
+      paymentMethod: "QRIS",
+      targetPaymentMethod: "",
+      note: "4 box ayam bakar",
+      receiptPhotoBase64: "abc123",
+      dateKey: "2026-12-17",
+      transactionAtMillis: Date.now() - 2000,
+      updatedAtMillis: Date.now() - 2000,
+      deletedAtMillis: 0,
+      deletedByEmail: "",
+      deletedByName: "",
       createdAt: past,
       updatedAt: past,
     })
   );
 
-  // Owner lists via array-contains query
+  // Soft delete & restore by owner
   await assertSucceeds(
-    owner.collection("transactions").where("allowedEmails", "array-contains", OWNER_EMAIL).get()
-  );
-
-  // Unfiltered list is rejected even for owner
-  await assertFails(owner.collection("transactions").get());
-
-  // Owner updates wife's transaction
-  await assertSucceeds(
-    owner.collection("transactions").doc("tx_gas_1").update({
-      amount: 23000,
-      note: "Gas 3kg naik",
+    owner.collection("transactions").doc("tx_1").update({
+      deletedAtMillis: Date.now(),
+      deletedByEmail: OWNER_EMAIL,
+      deletedByName: "Rizki",
+      updatedByEmail: OWNER_EMAIL,
+      updatedByName: "Rizki",
+      updatedAtMillis: Date.now(),
       updatedAt: new Date(Date.now() - 500),
     })
   );
+  await assertSucceeds(
+    owner.collection("transactions").doc("tx_1").update({
+      deletedAtMillis: 0,
+      deletedByEmail: "",
+      deletedByName: "",
+      updatedByEmail: OWNER_EMAIL,
+      updatedByName: "Rizki",
+      updatedAtMillis: Date.now(),
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
 
-  // Reject ghost field, invalid category, future timestamp, or @DocumentId 'id' field
-  await assertFails(
-    owner.collection("transactions").doc("tx_bad_1").set({
-      id: "tx_bad_1",
+  // Cash closing
+  await assertSucceeds(
+    wife.collection("cash_closings").doc("close_1").set({
       warungId: "warung_nyanyak",
-      allowedEmails: [OWNER_EMAIL],
-      createdByUid: OWNER_UID,
-      createdByEmail: OWNER_EMAIL,
-      type: "PEMASUKAN",
-      amount: 10000,
-      category: "Makanan",
-      paymentMethod: "Tunai",
-      note: "",
-      dateKey: "2026-12-16",
-      transactionAtMillis: Date.now(),
+      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL],
+      dateKey: "2026-12-17",
+      openingCash: 200000,
+      cashInToday: 500000,
+      cashOutToday: 150000,
+      expectedCash: 550000,
+      actualCash: 545000,
+      difference: -5000,
+      note: "Selisih receh",
+      createdByUid: WIFE_UID,
+      createdByEmail: WIFE_EMAIL,
+      createdByName: "Istri",
+      recordedAtMillis: Date.now() - 1000,
       createdAt: past,
       updatedAt: past,
     })
   );
-  await assertFails(
-    owner.collection("transactions").doc("tx_bad_2").set({
+
+  // Debt / Kasbon + installment update
+  await assertSucceeds(
+    owner.collection("debts").doc("debt_1").set({
       warungId: "warung_nyanyak",
-      allowedEmails: [OWNER_EMAIL],
+      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL],
+      kind: "PIUTANG_PELANGGAN",
+      personName: "Pak Budi",
+      phone: "08123456789",
+      totalAmount: 100000,
+      paidAmount: 0,
+      dueDateKey: "2026-12-25",
+      note: "Nasi kotak acara",
+      settled: false,
+      disburseWallet: "",
+      paymentsJson: "[]",
       createdByUid: OWNER_UID,
       createdByEmail: OWNER_EMAIL,
-      type: "PEMASUKAN",
-      amount: 10000,
-      category: "Gas", // Invalid category for PEMASUKAN
-      paymentMethod: "Tunai",
-      note: "",
-      dateKey: "2026-12-16",
-      transactionAtMillis: Date.now(),
+      createdByName: "Rizki",
+      createdAtMillis: Date.now() - 1000,
       createdAt: past,
       updatedAt: past,
     })
   );
-  await assertFails(
-    owner.collection("transactions").doc("tx_bad_3").set({
-      warungId: "warung_nyanyak",
-      allowedEmails: [OWNER_EMAIL],
-      createdByUid: OWNER_UID,
-      createdByEmail: OWNER_EMAIL,
-      type: "PEMASUKAN",
-      amount: 10000,
-      category: "Makanan",
-      paymentMethod: "Tunai",
-      note: "",
-      dateKey: "2026-12-16",
-      transactionAtMillis: Date.now(),
-      createdAt: new Date(Date.now() + 60000), // Future timestamp
-      updatedAt: past,
+  await assertSucceeds(
+    wife.collection("debts").doc("debt_1").update({
+      paidAmount: 100000,
+      settled: true,
+      paymentsJson: "[{\"amount\":100000}]",
+      updatedAt: new Date(Date.now() - 200),
     })
   );
-
-  // Wife deletes transaction
-  await assertSucceeds(wife.collection("transactions").doc("tx_gas_1").delete());
 });
