@@ -24,8 +24,17 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Siapkan Android SDK Licenses & Keystore
+      - name: Siapkan Firebase Config, Android SDK Licenses & Keystore
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          fi
+          if [ ! -f app/google-services.json ]; then
+            echo "::error::File app/google-services.json belum ada di GitHub. Tambahkan GitHub Repository Secret bernama GOOGLE_SERVICES_JSON dengan isi file app/google-services.json dari tab Code AI Studio, lalu jalankan ulang workflow."
+            exit 1
+          fi
           if [ -d "$ANDROID_HOME/cmdline-tools/latest/bin" ]; then
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           fi
