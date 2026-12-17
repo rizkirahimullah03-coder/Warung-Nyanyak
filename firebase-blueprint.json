@@ -1,0 +1,145 @@
+{
+  "entities": {
+    "WarungConfig": {
+      "title": "WarungConfig",
+      "description": "Konfigurasi akses email yang diizinkan untuk Warung Nyanyak.",
+      "type": "object",
+      "properties": {
+        "ownerEmail": {
+          "type": "string",
+          "description": "Email pemilik utama warung (rizkirahimullah03@gmail.com)."
+        },
+        "allowedEmails": {
+          "type": "array",
+          "description": "Daftar email Google (huruf kecil, maks 10) yang boleh membaca dan mencatat kas."
+        },
+        "warungName": {
+          "type": "string",
+          "description": "Nama warung makan."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "UID pengguna terakhir yang memperbarui konfigurasi."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu dibuat oleh server (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu diperbarui oleh server (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "ownerEmail",
+        "allowedEmails",
+        "warungName",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Catatan pemasukan atau pengeluaran Kas Warung Nyanyak.",
+      "type": "object",
+      "properties": {
+        "warungId": {
+          "type": "string",
+          "description": "ID warung tetap (warung_nyanyak)."
+        },
+        "allowedEmails": {
+          "type": "array",
+          "description": "Daftar email terverifikasi yang dapat mengakses transaksi ini."
+        },
+        "createdByUid": {
+          "type": "string",
+          "description": "UID pembuat transaksi."
+        },
+        "createdByEmail": {
+          "type": "string",
+          "description": "Email pembuat transaksi dalam huruf kecil."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["PEMASUKAN", "PENGELUARAN"],
+          "description": "Jenis transaksi."
+        },
+        "amount": {
+          "type": "integer",
+          "description": "Nominal transaksi dalam Rupiah (bilangan bulat positif)."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Makanan",
+            "Minuman",
+            "Pesanan",
+            "Bahan Baku",
+            "Gas",
+            "Gaji",
+            "Listrik & Air",
+            "Sewa",
+            "Kemasan",
+            "Lainnya"
+          ],
+          "description": "Kategori pemasukan atau pengeluaran."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["Tunai", "QRIS", "Transfer"],
+          "description": "Metode pembayaran."
+        },
+        "note": {
+          "type": "string",
+          "description": "Catatan tambahan transaksi."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Tanggal transaksi dalam format YYYY-MM-DD."
+        },
+        "transactionAtMillis": {
+          "type": "integer",
+          "description": "Waktu transaksi dalam milidetik epoch untuk pengurutan."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu dibuat oleh server (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu diperbarui oleh server (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "warungId",
+        "allowedEmails",
+        "createdByUid",
+        "createdByEmail",
+        "type",
+        "amount",
+        "category",
+        "paymentMethod",
+        "note",
+        "dateKey",
+        "transactionAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/warung_config/{configId}": {
+      "schema": { "$ref": "#/entities/WarungConfig" },
+      "description": "Dokumen konfigurasi daftar email yang diizinkan untuk mengakses Kas Warung Nyanyak."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Koleksi transaksi pemasukan dan pengeluaran yang disinkronkan real-time untuk email terdaftar."
+    }
+  }
+}

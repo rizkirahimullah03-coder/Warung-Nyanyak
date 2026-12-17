@@ -1,0 +1,798 @@
+package com.example.ui.screens
+
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TableView
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.model.TransactionType
+import com.example.model.WarungTransaction
+import com.example.ui.theme.HijauPemasukan
+import com.example.ui.theme.HijauPemasukanLatar
+import com.example.ui.theme.MerahLembut
+import com.example.ui.theme.MerahPengeluaran
+import com.example.ui.theme.MerahUtama
+import com.example.ui.theme.PutihBersih
+import com.example.util.Formatters
+import com.example.util.ReportExporter
+import com.example.viewmodel.CategoryBreakdown
+import com.example.viewmodel.ChartBarPoint
+import com.example.viewmodel.ReportPeriod
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Calendar
+
+private data class GeneratedReportFile(
+    val file: File,
+    val mimeType: String,
+    val label: String
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LaporanScreen(
+    period: ReportPeriod,
+    selectedDateKey: String,
+    selectedMonthYear: Pair<Int, Int>,
+    selectedYear: Int,
+    periodTransactions: List<WarungTransaction>,
+    chartPoints: List<ChartBarPoint>,
+    incomeBreakdown: List<CategoryBreakdown>,
+    expenseBreakdown: List<CategoryBreakdown>,
+    onPeriodChange: (ReportPeriod) -> Unit,
+    onDateKeyChange: (String) -> Unit,
+    onShiftMonth: (Int) -> Unit,
+    onShiftYear: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var showDatePicker by remember { mutableStateOf(false) }
+    var isExporting by remember { mutableStateOf(false) }
+    var readyReportFile by remember { mutableStateOf<GeneratedReportFile?>(null) }
+
+    val saveDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        val pending = readyReportFile
+        if (uri != null && pending != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        ReportExporter.copyFileToUri(context, pending.file, uri)
+                    }
+                    Toast.makeText(context, "Laporan berhasil disimpan ke HP", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Gagal menyimpan file: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    val totalPemasukan = remember(periodTransactions) {
+        periodTransactions.filter { it.transactionType == TransactionType.PEMASUKAN }.sumOf { it.amount }
+    }
+    val totalPengeluaran = remember(periodTransactions) {
+        periodTransactions.filter { it.transactionType == TransactionType.PENGELUARAN }.sumOf { it.amount }
+    }
+    val labaBersih = totalPemasukan - totalPengeluaran
+
+    val periodSubtitle = remember(period, selectedDateKey, selectedMonthYear, selectedYear) {
+        when (period) {
+            ReportPeriod.HARIAN -> Formatters.formatDateFullIndonesian(selectedDateKey)
+            ReportPeriod.BULANAN -> Formatters.formatMonthYear(selectedMonthYear.first, selectedMonthYear.second)
+            ReportPeriod.TAHUNAN -> "Tahun $selectedYear"
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Pemilih Periode: Harian / Bulanan / Tahunan
+        item {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                ReportPeriod.entries.forEachIndexed { index, item ->
+                    SegmentedButton(
+                        selected = period == item,
+                        onClick = { onPeriodChange(item) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = ReportPeriod.entries.size
+                        ),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = MerahUtama,
+                            activeContentColor = PutihBersih,
+                            inactiveContainerColor = PutihBersih,
+                            inactiveContentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        modifier = Modifier.testTag("period_tab_${item.name.lowercase()}")
+                    ) {
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            }
+        }
+
+        // Navigasi Tanggal / Bulan / Tahun
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = PutihBersih),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconButton(
+                        onClick = {
+                            when (period) {
+                                ReportPeriod.HARIAN -> {
+                                    val cal = Calendar.getInstance().apply {
+                                        timeInMillis = Formatters.millisFromDateKey(selectedDateKey)
+                                        add(Calendar.DAY_OF_MONTH, -1)
+                                    }
+                                    onDateKeyChange(Formatters.dateKeyFromMillis(cal.timeInMillis))
+                                }
+                                ReportPeriod.BULANAN -> onShiftMonth(-1)
+                                ReportPeriod.TAHUNAN -> onShiftYear(-1)
+                            }
+                        }
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Sebelumnya")
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = period == ReportPeriod.HARIAN) { showDatePicker = true }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        if (period == ReportPeriod.HARIAN) {
+                            Icon(
+                                imageVector = Icons.Default.CalendarToday,
+                                contentDescription = null,
+                                tint = MerahUtama,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = periodSubtitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            when (period) {
+                                ReportPeriod.HARIAN -> {
+                                    val cal = Calendar.getInstance().apply {
+                                        timeInMillis = Formatters.millisFromDateKey(selectedDateKey)
+                                        add(Calendar.DAY_OF_MONTH, 1)
+                                    }
+                                    onDateKeyChange(Formatters.dateKeyFromMillis(cal.timeInMillis))
+                                }
+                                ReportPeriod.BULANAN -> onShiftMonth(1)
+                                ReportPeriod.TAHUNAN -> onShiftYear(1)
+                            }
+                        }
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Berikutnya")
+                    }
+                }
+            }
+        }
+
+        // Ringkasan Keuangan Periode
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ReportMetricBox(
+                        label = "Pemasukan",
+                        amount = totalPemasukan,
+                        color = HijauPemasukan,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ReportMetricBox(
+                        label = "Pengeluaran",
+                        amount = totalPengeluaran,
+                        color = MerahPengeluaran,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Surface(
+                    color = if (labaBersih >= 0) HijauPemasukanLatar else MerahLembut,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (labaBersih >= 0) HijauPemasukan.copy(alpha = 0.35f) else MerahUtama.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = if (labaBersih >= 0) "Laba Bersih" else "Rugi Bersih",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "${periodTransactions.size} transaksi tercatat",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = Formatters.formatRupiah(labaBersih),
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = if (labaBersih >= 0) HijauPemasukan else MerahPengeluaran
+                        )
+                    }
+                }
+            }
+        }
+
+        // Grafik Batang Pemasukan vs Pengeluaran
+        item {
+            val chartTitle = when (period) {
+                ReportPeriod.HARIAN -> "Grafik 7 Hari Terakhir"
+                ReportPeriod.BULANAN -> "Grafik Mingguan (${Formatters.formatMonthYear(selectedMonthYear.first, selectedMonthYear.second)})"
+                ReportPeriod.TAHUNAN -> "Grafik Bulanan ($selectedYear)"
+            }
+            ReportBarChartCard(
+                title = chartTitle,
+                points = chartPoints
+            )
+        }
+
+        // Ekspor Excel & PDF
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = PutihBersih),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Ekspor Laporan",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Simpan atau kirim laporan ${period.label.lowercase()} ($periodSubtitle) via WhatsApp.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                if (isExporting) return@Button
+                                isExporting = true
+                                scope.launch {
+                                    try {
+                                        val file = withContext(Dispatchers.IO) {
+                                            ReportExporter.exportToExcelXlsx(
+                                                context = context,
+                                                periodTitle = period.label,
+                                                periodSubtitle = periodSubtitle,
+                                                transactions = periodTransactions
+                                            )
+                                        }
+                                        readyReportFile = GeneratedReportFile(
+                                            file = file,
+                                            mimeType = ReportExporter.MIME_XLSX,
+                                            label = "Excel (.xlsx)"
+                                        )
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, "Gagal membuat Excel: ${e.message}", Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        isExporting = false
+                                    }
+                                }
+                            },
+                            enabled = !isExporting,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HijauPemasukan,
+                                contentColor = PutihBersih
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(54.dp)
+                                .testTag("export_excel_button")
+                        ) {
+                            Icon(Icons.Default.TableView, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Ekspor Excel", style = MaterialTheme.typography.labelLarge)
+                        }
+
+                        Button(
+                            onClick = {
+                                if (isExporting) return@Button
+                                isExporting = true
+                                scope.launch {
+                                    try {
+                                        val file = withContext(Dispatchers.IO) {
+                                            ReportExporter.exportToPdf(
+                                                context = context,
+                                                periodTitle = period.label,
+                                                periodSubtitle = periodSubtitle,
+                                                transactions = periodTransactions
+                                            )
+                                        }
+                                        readyReportFile = GeneratedReportFile(
+                                            file = file,
+                                            mimeType = ReportExporter.MIME_PDF,
+                                            label = "PDF"
+                                        )
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, "Gagal membuat PDF: ${e.message}", Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        isExporting = false
+                                    }
+                                }
+                            },
+                            enabled = !isExporting,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MerahUtama,
+                                contentColor = PutihBersih
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(54.dp)
+                                .testTag("export_pdf_button")
+                        ) {
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Ekspor PDF", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Rincian Kategori Pemasukan
+        item {
+            CategoryBreakdownCard(
+                title = "Rincian Pemasukan per Kategori",
+                items = incomeBreakdown,
+                accentColor = HijauPemasukan
+            )
+        }
+
+        // Rincian Kategori Pengeluaran
+        item {
+            CategoryBreakdownCard(
+                title = "Rincian Pengeluaran per Kategori",
+                items = expenseBreakdown,
+                accentColor = MerahPengeluaran
+            )
+        }
+    }
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = Formatters.millisFromDateKey(selectedDateKey)
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            onDateKeyChange(Formatters.dateKeyFromMillis(millis))
+                        }
+                        showDatePicker = false
+                    }
+                ) { Text("Pilih") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Batal") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    readyReportFile?.let { report ->
+        AlertDialog(
+            onDismissRequest = { readyReportFile = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Description,
+                    contentDescription = null,
+                    tint = MerahUtama,
+                    modifier = Modifier.size(34.dp)
+                )
+            },
+            title = {
+                Text("Laporan ${report.label} Siap")
+            },
+            text = {
+                Text("Pilih kirim/buka file langsung atau simpan ke folder unduhan HP Anda.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val intent = ReportExporter.buildShareIntent(context, report.file, report.mimeType)
+                        context.startActivity(intent)
+                        readyReportFile = null
+                    }
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Kirim / Buka")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = {
+                        saveDocumentLauncher.launch(report.file.name)
+                    }
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Simpan ke HP")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ReportMetricBox(
+    label: String,
+    amount: Long,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = PutihBersih),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = Formatters.formatRupiah(amount),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReportBarChartCard(
+    title: String,
+    points: List<ChartBarPoint>
+) {
+    var selectedIdx by remember(points) { mutableIntStateOf(-1) }
+    val maxVal = remember(points) {
+        points.maxOfOrNull { maxOf(it.pemasukan, it.pengeluaran) }?.coerceAtLeast(1L) ?: 1L
+    }
+    val hasAnyValue = remember(points) {
+        points.any { it.pemasukan > 0L || it.pengeluaran > 0L }
+    }
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = PutihBersih),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                LegendDot("Pemasukan", HijauPemasukan)
+                LegendDot("Pengeluaran", MerahPengeluaran)
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (!hasAnyValue) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BarChart,
+                        contentDescription = null,
+                        tint = MerahUtama.copy(alpha = 0.5f),
+                        modifier = Modifier.size(42.dp)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Belum ada data untuk ditampilkan di grafik",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                if (selectedIdx in points.indices) {
+                    val p = points[selectedIdx]
+                    Surface(
+                        color = MerahLembut,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(p.label, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = "+${Formatters.formatCompactRupiah(p.pemasukan)} / -${Formatters.formatCompactRupiah(p.pengeluaran)}",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    points.forEachIndexed { idx, point ->
+                        val isSelected = selectedIdx == idx
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { selectedIdx = if (isSelected) -1 else idx }
+                                .background(if (isSelected) MerahLembut else Color.Transparent)
+                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                        ) {
+                            Canvas(
+                                modifier = Modifier
+                                    .width(if (points.size > 7) 34.dp else 40.dp)
+                                    .height(140.dp)
+                            ) {
+                                val chartH = size.height
+                                val barW = (size.width - 6.dp.toPx()) / 2f
+                                val incH = ((point.pemasukan.toFloat() / maxVal.toFloat()) * chartH).coerceAtLeast(
+                                    if (point.pemasukan > 0) 6.dp.toPx() else 2.dp.toPx()
+                                )
+                                val expH = ((point.pengeluaran.toFloat() / maxVal.toFloat()) * chartH).coerceAtLeast(
+                                    if (point.pengeluaran > 0) 6.dp.toPx() else 2.dp.toPx()
+                                )
+
+                                // Garis dasar
+                                drawLine(
+                                    color = Color(0xFFE5D4D4),
+                                    start = Offset(0f, chartH),
+                                    end = Offset(size.width, chartH),
+                                    strokeWidth = 2f
+                                )
+
+                                // Batang Pemasukan
+                                drawRoundRect(
+                                    color = if (point.pemasukan > 0) HijauPemasukan else Color(0xFFE2E8F0),
+                                    topLeft = Offset(0f, chartH - incH),
+                                    size = Size(barW, incH),
+                                    cornerRadius = CornerRadius(6f, 6f)
+                                )
+
+                                // Batang Pengeluaran
+                                drawRoundRect(
+                                    color = if (point.pengeluaran > 0) MerahPengeluaran else Color(0xFFE2E8F0),
+                                    topLeft = Offset(barW + 6.dp.toPx(), chartH - expH),
+                                    size = Size(barW, expH),
+                                    cornerRadius = CornerRadius(6f, 6f)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = point.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isSelected) MerahUtama else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendDot(label: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun CategoryBreakdownCard(
+    title: String,
+    items: List<CategoryBreakdown>,
+    accentColor: Color
+) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = PutihBersih),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            if (items.isEmpty()) {
+                Text(
+                    text = "Belum ada catatan pada periode ini.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                items.forEach { item ->
+                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = item.category,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "${Formatters.formatRupiah(item.total)} (${(item.percentage * 100).toInt()}%)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = accentColor
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { item.percentage.coerceIn(0f, 1f) },
+                            color = accentColor,
+                            trackColor = accentColor.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
