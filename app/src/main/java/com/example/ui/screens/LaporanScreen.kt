@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -225,10 +226,12 @@ fun LaporanScreen(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
+                            .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable(enabled = period == ReportPeriod.HARIAN) { showDatePicker = true }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(horizontal = 8.dp, vertical = 8.dp)
                     ) {
                         if (period == ReportPeriod.HARIAN) {
                             Icon(
@@ -303,7 +306,7 @@ fun LaporanScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (labaBersih >= 0) "Laba Bersih" else "Rugi Bersih",
                                 style = MaterialTheme.typography.titleMedium
@@ -314,6 +317,7 @@ fun LaporanScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = Formatters.formatRupiah(labaBersih),
                             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
@@ -394,14 +398,20 @@ fun LaporanScreen(
                                 containerColor = HijauPemasukan,
                                 contentColor = PutihBersih
                             ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(54.dp)
+                                .heightIn(min = 54.dp)
                                 .testTag("export_excel_button")
                         ) {
-                            Icon(Icons.Default.TableView, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.TableView, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Ekspor Excel", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = "Ekspor Excel",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
 
                         Button(
@@ -436,14 +446,20 @@ fun LaporanScreen(
                                 containerColor = MerahUtama,
                                 contentColor = PutihBersih
                             ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(54.dp)
+                                .heightIn(min = 54.dp)
                                 .testTag("export_pdf_button")
                         ) {
-                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Ekspor PDF", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = "Ekspor PDF",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
