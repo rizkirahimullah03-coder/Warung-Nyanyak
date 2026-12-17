@@ -21,13 +21,18 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Siapkan debug keystore
+      - name: Siapkan Android SDK Licenses & Keystore
         run: |
+          if [ -d "$ANDROID_HOME/cmdline-tools/latest/bin" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
           if [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
           chmod +x gradlew
 
@@ -45,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk Kas-Warung-Nyanyak.apk
-          gh release delete apk-terbaru --yes || true
+          gh release delete apk-terbaru --yes --cleanup-tag || true
           gh release create apk-terbaru Kas-Warung-Nyanyak.apk \
             --title "Kas Warung Nyanyak (APK Terbaru)" \
             --notes "APK siap pasang untuk HP Android (otomatis dibuat oleh GitHub Actions)." \
