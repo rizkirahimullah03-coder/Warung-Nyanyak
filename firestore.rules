@@ -180,6 +180,33 @@ service cloud.firestore {
              d.createdAtMillis is int && d.createdAtMillis > 0;
     }
 
+    function isValidMenu(d) {
+      return d.warungId == 'warung_nyanyak' &&
+             d.name is string && d.name.size() >= 1 && d.name.size() <= 60 &&
+             d.category is string && d.category.size() >= 1 && d.category.size() <= 40 &&
+             d.sellPrice is int && d.sellPrice >= 0 && d.sellPrice <= 100000000 &&
+             d.available is bool && d.favorite is bool && d.bestSeller is bool &&
+             d.trackStock is bool && d.stockQty is int && d.stockQty >= 0 &&
+             d.lowStockThreshold is int && d.lowStockThreshold >= 0 &&
+             d.photoBase64 is string && d.photoBase64.size() <= 250000 &&
+             d.variantsJson is string && d.variantsJson.size() <= 20000;
+    }
+
+    function isValidOrder(d) {
+      return d.warungId == 'warung_nyanyak' &&
+             d.receiptNumber is string && d.receiptNumber.size() >= 1 && d.receiptNumber.size() <= 40 &&
+             d.status in ['DRAFT', 'PAID', 'CANCELLED', 'RETURNED'] &&
+             d.orderType in ['MAKAN_DI_TEMPAT', 'BAWA_PULANG', 'MAKOL', 'PRE_ORDER'] &&
+             d.itemsJson is string && d.itemsJson.size() >= 2 && d.itemsJson.size() <= 80000 &&
+             d.subtotal is int && d.subtotal >= 0 &&
+             d.discountAmount is int && d.discountAmount >= 0 &&
+             d.finalTotal is int && d.finalTotal >= 0 &&
+             d.paidAmount is int && d.paidAmount >= 0 &&
+             d.dateKey is string && d.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             d.cashierUid is string && d.cashierEmail is string &&
+             d.orderAtMillis is int && d.orderAtMillis > 0;
+    }
+
     match /users/{userEmailId} {
       allow get: if isVerifiedUser() && (userEmail() == userEmailId || activeRole() == 'CEO');
       allow list: if activeRole() == 'CEO';
@@ -378,6 +405,58 @@ service cloud.firestore {
                                incoming().token.size() >= 10 &&
                                incoming().updatedAt is timestamp;
       allow delete: if activeRole() in ['CEO', 'OWNER'] && existing().email == userEmail();
+    }
+
+    match /menu_categories/{catId} {
+      allow get, list: if activeRole() in ['CEO', 'OWNER', 'STAF'];
+      allow create, update: if activeRole() in ['CEO', 'OWNER'] &&
+                               isValidId(catId) &&
+                               incoming().warungId == 'warung_nyanyak' &&
+                               incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 40 &&
+                               incoming().hidden is bool &&
+                               incoming().updatedAt is timestamp;
+      allow delete: if activeRole() == 'CEO' && isValidId(catId);
+    }
+
+    match /menus/{menuId} {
+      allow get, list: if activeRole() in ['CEO', 'OWNER', 'STAF'];
+      allow create: if activeRole() in ['CEO', 'OWNER'] &&
+                       isValidId(menuId) && isValidMenu(incoming()) &&
+                       incoming().createdAt is timestamp && incoming().updatedAt is timestamp;
+      allow update: if isValidId(menuId) && isValidMenu(incoming()) && incoming().updatedAt is timestamp && (
+                       activeRole() in ['CEO', 'OWNER'] ||
+                       (activeRole() == 'STAF' &&
+                        existing().trackStock == true &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['stockQty', 'available', 'updatedAtMillis', 'updatedAt']) &&
+                        incoming().stockQty <= existing().stockQty)
+                    );
+      allow delete: if activeRole() in ['CEO', 'OWNER'] && isValidId(menuId);
+    }
+
+    match /menu_costs/{menuId} {
+      allow get, list, create, update, delete: if activeRole() in ['CEO', 'OWNER'] && isValidId(menuId);
+    }
+
+    match /sales_orders/{orderId} {
+      allow get, list: if activeRole() in ['CEO', 'OWNER'] ||
+                          (activeRole() == 'STAF' && isJakartaToday(existing().dateKey));
+      allow create: if isValidId(orderId) && isValidOrder(incoming()) &&
+                       incoming().createdAt is timestamp && incoming().updatedAt is timestamp && (
+                         activeRole() in ['CEO', 'OWNER'] ||
+                         (activeRole() == 'STAF' &&
+                          isJakartaToday(incoming().dateKey) &&
+                          incoming().status in ['DRAFT', 'PAID'] &&
+                          incoming().cashierEmail == userEmail())
+                       );
+      allow update: if isValidId(orderId) && isValidOrder(incoming()) && incoming().updatedAt is timestamp && (
+                         activeRole() in ['CEO', 'OWNER'] ||
+                         (activeRole() == 'STAF' &&
+                          existing().status == 'DRAFT' &&
+                          isJakartaToday(existing().dateKey) &&
+                          isJakartaToday(incoming().dateKey) &&
+                          incoming().status in ['DRAFT', 'PAID'])
+                       );
+      allow delete: if activeRole() == 'CEO' && isValidId(orderId);
     }
   }
 }

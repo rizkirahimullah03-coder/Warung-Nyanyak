@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
+import com.example.model.SalesOrder
 import com.example.model.WarungTransaction
 import com.example.util.PrintHelper
 import com.example.util.PrintPaperFormat
@@ -55,6 +56,7 @@ import kotlinx.coroutines.withContext
 
 sealed interface PrintTarget {
     data class Transaction(val tx: WarungTransaction) : PrintTarget
+    data class PosReceipt(val order: SalesOrder) : PrintTarget
     data class CashClosing(val record: CashClosingRecord) : PrintTarget
     data class Debt(val debt: DebtRecord) : PrintTarget
     data class Report(
@@ -76,6 +78,7 @@ fun PrintFormatDialog(
 
     val titleLabel = when (target) {
         is PrintTarget.Transaction -> "Cetak Struk Transaksi"
+        is PrintTarget.PosReceipt -> "Cetak Struk Kasir ${target.order.receiptNumber}"
         is PrintTarget.CashClosing -> "Cetak Laporan Tutup Kas"
         is PrintTarget.Debt -> "Cetak Nota Kasbon / Utang"
         is PrintTarget.Report -> "Cetak Laporan Keuangan"
@@ -90,6 +93,8 @@ fun PrintFormatDialog(
                     when (target) {
                         is PrintTarget.Transaction ->
                             PrintHelper.generateTransactionPdf(context, target.tx, selectedFormat)
+                        is PrintTarget.PosReceipt ->
+                            PrintHelper.generatePosOrderPdf(context, target.order, selectedFormat)
                         is PrintTarget.CashClosing ->
                             PrintHelper.generateCashClosingPdf(context, target.record, selectedFormat)
                         is PrintTarget.Debt ->

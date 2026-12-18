@@ -1,0 +1,510 @@
+package com.example.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.PosRepository
+import com.example.model.AccessStatus
+import com.example.model.DefaultMenuCategories
+import com.example.model.DiscountMode
+import com.example.model.FeeInputMode
+import com.example.model.MenuCategory
+import com.example.model.MenuItem
+import com.example.model.OrderItemLine
+import com.example.model.OrderPaymentSplit
+import com.example.model.OrderStatus
+import com.example.model.OrderType
+import com.example.model.SalesOrder
+import com.example.model.UserRole
+import com.example.util.Formatters
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PosViewModel(
+    private val posRepository: PosRepository,
+    private val accessStatusFlow: StateFlow<AccessStatus>
+) : ViewModel() {
+
+    private var menuSeedStarted = false
+
+    private val _isSaving = MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+
+    private val _actionMessage = MutableStateFlow<String?>(null)
+    val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
+
+    // Keranjang Kasir aktif
+    private val _cartItems = MutableStateFlow<List<OrderItemLine>>(emptyList())
+    val cartItems: StateFlow<List<OrderItemLine>> = _cartItems.asStateFlow()
+
+    private val _editingDraftOrder = MutableStateFlow<SalesOrder?>(null)
+    val editingDraftOrder: StateFlow<SalesOrder?> = _editingDraftOrder.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            accessStatusFlow.collect { status ->
+                if (status is AccessStatus.Authorized &&
+                    !menuSeedStarted &&
+                    (status.role == UserRole.CEO || status.role == UserRole.OWNER)
+                ) {
+                    menuSeedStarted = true
+                    posRepository.ensureDefaultMenuCategoriesIfNeeded()
+                }
+            }
+        }
+    }
+
+    val menuCategoriesState: StateFlow<List<MenuCategory>> = accessStatusFlow
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized) {
+                posRepository.observeMenuCategories()
+                    .catch { e ->
+                        Log.w(TAG, "Gagal memuat kategori menu", e)
+                        emit(emptyList())
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    val menusState: StateFlow<List<MenuItem>> = accessStatusFlow
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized) {
+                posRepository.observeMenus()
+                    .catch { e ->
+                        Log.w(TAG, "Gagal memuat daftar menu", e)
+                        emit(emptyList())
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    // Rahasia: hanya terisi jika CEO atau OWNER; Staf selalu menerima map kosong
+    val menuCostsState: StateFlow<Map<String, Long>> = accessStatusFlow
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized && (status.role == UserRole.CEO || status.role == UserRole.OWNER)) {
+                posRepository.observeMenuCosts(status.role)
+            } else {
+                flowOf(emptyMap())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyMap()
+        )
+
+    val salesOrdersState: StateFlow<List<SalesOrder>> = accessStatusFlow
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized) {
+                posRepository.observeSalesOrders(status.role, Formatters.todayDateKey())
+                    .catch { e ->
+                        Log.w(TAG, "Gagal memuat pesanan kasir", e)
+                        emit(emptyList())
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    private fun currentRole(): UserRole {
+        return (accessStatusFlow.value as? AccessStatus.Authorized)?.role ?: UserRole.STAF
+    }
+
+    fun clearMessage() {
+        _actionMessage.value = null
+    }
+
+    fun visibleMenuCategories(list: List<MenuCategory>): List<String> {
+        val active = list.filter { !it.hidden && it.name.isNotBlank() }.map { it.name }.distinct()
+        return active.ifEmpty { DefaultMenuCategories.initial }
+    }
+
+    fun addMenuCategory(name: String, onAdded: (String) -> Unit = {}) {
+        val cleaned = name.trim().take(40)
+        if (cleaned.isBlank()) {
+            _actionMessage.value = "Nama kategori menu tidak boleh kosong."
+            return
+        }
+        if (menuCategoriesState.value.any { it.name.equals(cleaned, ignoreCase = true) }) {
+            _actionMessage.value = "Kategori menu \"$cleaned\" sudah ada."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = posRepository.addMenuCategory(cleaned, currentRole())
+            _isSaving.value = false
+            res.onSuccess {
+                _actionMessage.value = "Kategori menu \"$it\" ditambahkan"
+                onAdded(it)
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menambah kategori menu"
+            }
+        }
+    }
+
+    fun updateMenuCategory(catId: String, newName: String, hidden: Boolean) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = posRepository.updateMenuCategory(catId, newName, hidden, currentRole())
+            _isSaving.value = false
+            res.onSuccess {
+                _actionMessage.value = "Kategori menu diperbarui"
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal memperbarui kategori menu"
+            }
+        }
+    }
+
+    fun saveMenuItem(
+        existingId: String?,
+        name: String,
+        category: String,
+        sellPrice: Long,
+        costPrice: Long,
+        available: Boolean,
+        favorite: Boolean,
+        bestSeller: Boolean,
+        trackStock: Boolean,
+        stockQty: Int,
+        lowStockThreshold: Int,
+        photoBase64: String,
+        variantsJson: String,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = posRepository.saveMenuItem(
+                existingId = existingId,
+                name = name,
+                category = category,
+                sellPrice = sellPrice,
+                costPrice = costPrice,
+                available = available,
+                favorite = favorite,
+                bestSeller = bestSeller,
+                trackStock = trackStock,
+                stockQty = stockQty,
+                lowStockThreshold = lowStockThreshold,
+                photoBase64 = photoBase64,
+                variantsJson = variantsJson,
+                actorRole = currentRole()
+            )
+            _isSaving.value = false
+            res.onSuccess {
+                _actionMessage.value = if (existingId.isNullOrBlank()) "Menu baru disimpan" else "Menu berhasil diperbarui"
+                onSuccess()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menyimpan menu"
+            }
+        }
+    }
+
+    fun toggleMenuAvailability(menu: MenuItem) {
+        viewModelScope.launch {
+            val res = posRepository.toggleMenuFlags(menu = menu, available = !menu.available, actorRole = currentRole())
+            res.onSuccess {
+                _actionMessage.value = if (!menu.available) "${menu.name} ditandai Tersedia" else "${menu.name} ditandai Habis"
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal mengubah status menu"
+            }
+        }
+    }
+
+    fun toggleMenuFavorite(menu: MenuItem) {
+        viewModelScope.launch {
+            posRepository.toggleMenuFlags(menu = menu, favorite = !menu.favorite, actorRole = currentRole())
+        }
+    }
+
+    fun toggleMenuBestSeller(menu: MenuItem) {
+        viewModelScope.launch {
+            posRepository.toggleMenuFlags(menu = menu, bestSeller = !menu.bestSeller, actorRole = currentRole())
+        }
+    }
+
+    fun deleteMenuItem(menu: MenuItem) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = posRepository.deleteMenuItem(menu.id, menu.name, currentRole())
+            _isSaving.value = false
+            res.onSuccess {
+                _actionMessage.value = "Menu \"${menu.name}\" dihapus"
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menghapus menu"
+            }
+        }
+    }
+
+    // --- Keranjang Kasir ---
+
+    fun addToCart(
+        menu: MenuItem,
+        qty: Int = 1,
+        variantsExtraPrice: Long = 0L,
+        variantsLabel: String = "",
+        note: String = ""
+    ) {
+        if (menu.isOutOfStock) {
+            _actionMessage.value = "${menu.name} sedang habis."
+            return
+        }
+        val cleanNote = note.trim().take(100)
+        val cleanVar = variantsLabel.trim().take(120)
+        val key = "${menu.id}|$cleanVar|$cleanNote"
+
+        val current = _cartItems.value.toMutableList()
+        val idx = current.indexOfFirst { it.cartKey == key }
+        val existingTotalForMenu = current.filter { it.menuId == menu.id }.sumOf { it.qty }
+        if (menu.trackStock && existingTotalForMenu + qty > menu.stockQty) {
+            _actionMessage.value = "Stok ${menu.name} tersisa ${menu.stockQty}."
+            return
+        }
+
+        if (idx >= 0) {
+            val prev = current[idx]
+            current[idx] = prev.copy(qty = prev.qty + qty.coerceAtLeast(1))
+        } else {
+            current.add(
+                OrderItemLine(
+                    cartKey = key,
+                    menuId = menu.id,
+                    menuName = menu.name,
+                    category = menu.category,
+                    qty = qty.coerceAtLeast(1),
+                    unitSellPrice = menu.sellPrice,
+                    variantsExtraPrice = variantsExtraPrice.coerceAtLeast(0L),
+                    variantsLabel = cleanVar,
+                    note = cleanNote
+                )
+            )
+        }
+        _cartItems.value = current
+    }
+
+    fun updateCartItemQty(cartKey: String, delta: Int) {
+        val current = _cartItems.value.toMutableList()
+        val idx = current.indexOfFirst { it.cartKey == cartKey }
+        if (idx < 0) return
+        val item = current[idx]
+        val nextQty = item.qty + delta
+        if (nextQty <= 0) {
+            current.removeAt(idx)
+            _cartItems.value = current
+            return
+        }
+        if (delta > 0) {
+            val menu = menusState.value.firstOrNull { it.id == item.menuId }
+            val existingTotalForMenu = current.filter { it.menuId == item.menuId }.sumOf { it.qty }
+            if (menu != null && menu.trackStock && existingTotalForMenu + delta > menu.stockQty) {
+                _actionMessage.value = "Stok ${menu.name} tersisa ${menu.stockQty}."
+                return
+            }
+        }
+        current[idx] = item.copy(qty = nextQty)
+        _cartItems.value = current
+    }
+
+    fun updateCartItemNote(cartKey: String, note: String) {
+        val clean = note.trim().take(100)
+        _cartItems.value = _cartItems.value.map {
+            if (it.cartKey == cartKey) it.copy(note = clean) else it
+        }
+    }
+
+    fun clearCart() {
+        _cartItems.value = emptyList()
+        _editingDraftOrder.value = null
+    }
+
+    fun loadDraftIntoCart(draft: SalesOrder) {
+        _editingDraftOrder.value = draft
+        _cartItems.value = draft.parseItems()
+        _actionMessage.value = "Pesanan sementara ${draft.receiptNumber} dimuat ke keranjang"
+    }
+
+    fun saveDraftOrder(
+        orderType: OrderType,
+        tableNumber: String,
+        platformName: String,
+        platformFee: Long,
+        feeInputMode: FeeInputMode,
+        feeInputValue: Long,
+        pickupDateKey: String,
+        downPayment: Long,
+        discountMode: DiscountMode,
+        discountValue: Long,
+        discountAmount: Long,
+        subtotal: Long,
+        finalTotal: Long,
+        note: String,
+        onSaved: (SalesOrder) -> Unit
+    ) {
+        val items = _cartItems.value
+        if (items.isEmpty()) {
+            _actionMessage.value = "Keranjang masih kosong."
+            return
+        }
+        val draft = _editingDraftOrder.value
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = posRepository.saveDraftOrder(
+                existingDraftId = draft?.id,
+                existingReceiptNumber = draft?.receiptNumber,
+                orderType = orderType,
+                tableNumber = tableNumber,
+                platformName = platformName,
+                platformFee = platformFee,
+                feeInputMode = feeInputMode,
+                feeInputValue = feeInputValue,
+                pickupDateKey = pickupDateKey,
+                downPayment = downPayment,
+                items = items,
+                subtotal = subtotal,
+                discountMode = discountMode,
+                discountValue = discountValue,
+                discountAmount = discountAmount,
+                finalTotal = finalTotal,
+                note = note,
+                actorRole = currentRole()
+            )
+            _isSaving.value = false
+            res.onSuccess { savedDraft ->
+                clearCart()
+                _actionMessage.value = "Pesanan ${savedDraft.receiptNumber} disimpan sementara"
+                onSaved(savedDraft)
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menyimpan sementara"
+            }
+        }
+    }
+
+    fun completeOrderPayment(
+        orderType: OrderType,
+        tableNumber: String,
+        platformName: String,
+        platformFee: Long,
+        feeInputMode: FeeInputMode,
+        feeInputValue: Long,
+        pickupDateKey: String,
+        downPayment: Long,
+        discountMode: DiscountMode,
+        discountValue: Long,
+        discountAmount: Long,
+        subtotal: Long,
+        finalTotal: Long,
+        cashTenderedOrPaid: Long,
+        changeAmount: Long,
+        paymentSummaryLabel: String,
+        walletSplits: List<OrderPaymentSplit>,
+        note: String,
+        onPaid: (SalesOrder) -> Unit
+    ) {
+        val items = _cartItems.value
+        if (items.isEmpty()) {
+            _actionMessage.value = "Keranjang masih kosong."
+            return
+        }
+        val role = currentRole()
+        val draft = _editingDraftOrder.value
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = posRepository.completeOrderPayment(
+                existingDraftId = draft?.id,
+                existingReceiptNumber = draft?.receiptNumber,
+                orderType = orderType,
+                tableNumber = tableNumber,
+                platformName = platformName,
+                platformFee = platformFee,
+                feeInputMode = feeInputMode,
+                feeInputValue = feeInputValue,
+                pickupDateKey = pickupDateKey,
+                downPayment = downPayment,
+                items = items,
+                subtotal = subtotal,
+                discountMode = discountMode,
+                discountValue = discountValue,
+                discountAmount = discountAmount,
+                finalTotal = finalTotal,
+                cashTenderedOrPaid = cashTenderedOrPaid,
+                changeAmount = changeAmount,
+                paymentSummaryLabel = paymentSummaryLabel,
+                walletSplits = walletSplits,
+                note = note,
+                menusSnapshot = menusState.value,
+                actorRole = role
+            )
+            _isSaving.value = false
+            res.onSuccess { paidOrder ->
+                clearCart()
+                _actionMessage.value = if (role == UserRole.STAF) {
+                    "Tersimpan"
+                } else {
+                    "Penjualan ${paidOrder.receiptNumber} berhasil dicatat"
+                }
+                onPaid(paidOrder)
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal memproses pembayaran"
+            }
+        }
+    }
+
+    fun cancelOrReturnOrder(
+        order: SalesOrder,
+        targetStatus: OrderStatus,
+        reason: String,
+        onDone: () -> Unit = {}
+    ) {
+        val role = currentRole()
+        if (role != UserRole.CEO && role != UserRole.OWNER) {
+            _actionMessage.value = "Hanya CEO dan Owner yang boleh membatalkan atau meretur pesanan."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = posRepository.cancelOrReturnOrder(
+                order = order,
+                targetStatus = targetStatus,
+                reason = reason,
+                menusSnapshot = menusState.value,
+                actorRole = role
+            )
+            _isSaving.value = false
+            res.onSuccess {
+                _actionMessage.value = "Pesanan ${order.receiptNumber} ${targetStatus.label.lowercase()}"
+                onDone()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal memproses pembatalan/retur"
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "PosVM"
+    }
+}

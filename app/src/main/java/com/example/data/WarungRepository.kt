@@ -49,6 +49,8 @@ class WarungRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
+    internal val firestoreDb: FirebaseFirestore get() = db
+
     constructor(context: Context) : this(createOfflineReadyFirestore(context))
 
     companion object {
@@ -573,6 +575,29 @@ class WarungRepository(
         }
     }
 
+    internal suspend fun emitNotificationPublic(
+        kind: NotificationKind,
+        title: String,
+        prefixText: String,
+        amount: Long,
+        suffixText: String,
+        targetKind: NotificationTargetKind,
+        targetId: String,
+        actorRole: UserRole
+    ) {
+        emitNotification(
+            docId = null,
+            kind = kind,
+            title = title,
+            prefixText = prefixText,
+            amount = amount,
+            suffixText = suffixText,
+            targetKind = targetKind,
+            targetId = targetId,
+            actorRole = actorRole
+        )
+    }
+
     private suspend fun emitNotification(
         docId: String? = null,
         kind: NotificationKind,
@@ -845,7 +870,8 @@ class WarungRepository(
         receiptPhotoBase64: String = "",
         dateKey: String,
         transactionAtMillis: Long,
-        actorRole: UserRole
+        actorRole: UserRole,
+        emitNotification: Boolean = true
     ): Result<WarungTransaction> {
         var docPath = "transactions"
         return try {
@@ -904,7 +930,7 @@ class WarungRepository(
                 actorRole = actorRole
             )
 
-            if (entryKind == EntryKind.OPERASIONAL) {
+            if (emitNotification && entryKind == EntryKind.OPERASIONAL) {
                 val timeDot = Formatters.formatTimeDotFromMillis(nowMillis)
                 val bracketInfo = when {
                     cleanPlat.isNotBlank() && paymentMethod == PaymentMethod.SALDO_PLATFORM -> cleanPlat
@@ -1042,7 +1068,8 @@ class WarungRepository(
         category: String = "Transaksi",
         amount: Long = 0L,
         paymentMethod: String = "",
-        actorRole: UserRole
+        actorRole: UserRole,
+        emitNotification: Boolean = true
     ): Result<Unit> {
         val docPath = "transactions/$transactionId"
         return try {
@@ -1065,18 +1092,20 @@ class WarungRepository(
                 )
                 .await()
             logActivity("HAPUS_TRANSAKSI", "Hapus sementara: $summary", actorRole)
-            val timeDot = Formatters.formatTimeDotFromMillis(now)
-            val bracketInfo = if (paymentMethod.isNotBlank()) "($paymentMethod) " else ""
-            emitNotification(
-                kind = NotificationKind.DELETE_TX,
-                title = "Transaksi Dihapus",
-                prefixText = "Hapus ${category.trim().take(40)}",
-                amount = amount.coerceAtLeast(0L),
-                suffixText = "${bracketInfo}oleh $displayName, $timeDot",
-                targetKind = NotificationTargetKind.TRANSACTION,
-                targetId = transactionId,
-                actorRole = actorRole
-            )
+            if (emitNotification) {
+                val timeDot = Formatters.formatTimeDotFromMillis(now)
+                val bracketInfo = if (paymentMethod.isNotBlank()) "($paymentMethod) " else ""
+                emitNotification(
+                    kind = NotificationKind.DELETE_TX,
+                    title = "Transaksi Dihapus",
+                    prefixText = "Hapus ${category.trim().take(40)}",
+                    amount = amount.coerceAtLeast(0L),
+                    suffixText = "${bracketInfo}oleh $displayName, $timeDot",
+                    targetKind = NotificationTargetKind.TRANSACTION,
+                    targetId = transactionId,
+                    actorRole = actorRole
+                )
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

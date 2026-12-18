@@ -199,6 +199,98 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["warungId", "token", "email", "role", "updatedAtMillis", "updatedAt"]
+    },
+    "MenuCategory": {
+      "title": "MenuCategory",
+      "description": "Kategori menu makanan & minuman (Makanan, Minuman, Paket, Tambahan, dll).",
+      "type": "object",
+      "properties": {
+        "warungId": { "type": "string" },
+        "name": { "type": "string" },
+        "hidden": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warungId", "name", "hidden", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "Daftar produk menu untuk kasir (tanpa harga modal; harga jual, varian, stok, foto).",
+      "type": "object",
+      "properties": {
+        "warungId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "sellPrice": { "type": "integer" },
+        "available": { "type": "boolean" },
+        "favorite": { "type": "boolean" },
+        "bestSeller": { "type": "boolean" },
+        "trackStock": { "type": "boolean" },
+        "stockQty": { "type": "integer" },
+        "lowStockThreshold": { "type": "integer" },
+        "photoBase64": { "type": "string" },
+        "variantsJson": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warungId", "name", "category", "sellPrice", "available", "favorite", "bestSeller", "trackStock", "stockQty", "lowStockThreshold", "photoBase64", "variantsJson", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "MenuCost": {
+      "title": "MenuCost",
+      "description": "Harga modal per menu (khusus CEO dan Owner, tersembunyi dari Staf).",
+      "type": "object",
+      "properties": {
+        "warungId": { "type": "string" },
+        "menuId": { "type": "string" },
+        "costPrice": { "type": "integer" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warungId", "menuId", "costPrice", "updatedAtMillis", "updatedAt"]
+    },
+    "SalesOrder": {
+      "title": "SalesOrder",
+      "description": "Pesanan Kasir (Makan di Tempat, Bawa Pulang, Makol, Pre-Order) termasuk draft, bayar, dan batal/retur.",
+      "type": "object",
+      "properties": {
+        "warungId": { "type": "string" },
+        "receiptNumber": { "type": "string" },
+        "status": { "type": "string", "enum": ["DRAFT", "PAID", "CANCELLED", "RETURNED"] },
+        "orderType": { "type": "string", "enum": ["MAKAN_DI_TEMPAT", "BAWA_PULANG", "MAKOL", "PRE_ORDER"] },
+        "tableNumber": { "type": "string" },
+        "platformName": { "type": "string" },
+        "platformFee": { "type": "integer" },
+        "feeInputMode": { "type": "string" },
+        "feeInputValue": { "type": "integer" },
+        "pickupDateKey": { "type": "string" },
+        "downPayment": { "type": "integer" },
+        "itemsJson": { "type": "string" },
+        "subtotal": { "type": "integer" },
+        "discountMode": { "type": "string" },
+        "discountValue": { "type": "integer" },
+        "discountAmount": { "type": "integer" },
+        "finalTotal": { "type": "integer" },
+        "paidAmount": { "type": "integer" },
+        "changeAmount": { "type": "integer" },
+        "paymentMethod": { "type": "string" },
+        "paymentsJson": { "type": "string" },
+        "linkedTransactionIdsJson": { "type": "string" },
+        "note": { "type": "string" },
+        "cashierUid": { "type": "string" },
+        "cashierEmail": { "type": "string" },
+        "cashierName": { "type": "string" },
+        "cashierRole": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "orderAtMillis": { "type": "integer" },
+        "updatedAtMillis": { "type": "integer" },
+        "cancelledByName": { "type": "string" },
+        "cancelReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warungId", "receiptNumber", "status", "orderType", "itemsJson", "subtotal", "discountAmount", "finalTotal", "paidAmount", "paymentMethod", "cashierUid", "cashierEmail", "cashierName", "dateKey", "orderAtMillis", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -241,6 +333,22 @@
     "/fcm_tokens/{tokenId}": {
       "schema": { "$ref": "#/entities/FcmTokenRecord" },
       "description": "Token Firebase Cloud Messaging perangkat CEO dan Owner."
+    },
+    "/menu_categories/{catId}": {
+      "schema": { "$ref": "#/entities/MenuCategory" },
+      "description": "Kategori menu makanan & minuman."
+    },
+    "/menus/{menuId}": {
+      "schema": { "$ref": "#/entities/MenuItem" },
+      "description": "Daftar produk menu untuk kasir."
+    },
+    "/menu_costs/{menuId}": {
+      "schema": { "$ref": "#/entities/MenuCost" },
+      "description": "Harga modal menu rahasia (khusus CEO dan Owner)."
+    },
+    "/sales_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/SalesOrder" },
+      "description": "Transaksi pesanan kasir, draft, dan riwayat penjualan."
     }
   }
 }

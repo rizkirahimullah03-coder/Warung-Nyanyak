@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -32,9 +33,12 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.PointOfSale
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -87,26 +91,30 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.auth.authStateFlow
 import com.example.auth.signOut
+import com.example.data.PosRepository
 import com.example.data.WarungRepository
 import com.example.messaging.NotificationHelper
 import com.example.model.AccessStatus
 import com.example.model.EntryKind
 import com.example.model.NotificationTargetKind
+import com.example.model.SalesOrder
 import com.example.model.TransactionType
 import com.example.model.UiState
 import com.example.model.UserRole
 import com.example.model.WarungNotification
 import com.example.model.WarungTransaction
 import com.example.ui.components.AccessManagerSheet
+import com.example.ui.components.KasirCartSheet
+import com.example.ui.components.KasirOrdersSheet
 import com.example.ui.components.NotificationCenterSheet
 import com.example.ui.components.PrintFormatDialog
 import com.example.ui.components.PrintTarget
 import com.example.ui.components.ReceiptPhotoDialog
 import com.example.ui.components.TransactionFormSheet
-import com.example.ui.components.WnMonogramLogo
 import com.example.ui.screens.AccessDeniedScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BerandaScreen
+import com.example.ui.screens.KasirScreen
 import com.example.ui.screens.KelolaScreen
 import com.example.ui.screens.KelolaSubTab
 import com.example.ui.screens.LaporanScreen
@@ -114,13 +122,17 @@ import com.example.ui.screens.RiwayatScreen
 import com.example.ui.theme.KasWarungTheme
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.util.Formatters
 import com.example.util.ReceiptImageHelper
 import com.example.viewmodel.HistoryTypeFilter
+import com.example.viewmodel.PosAnalytics
+import com.example.viewmodel.PosViewModel
 import com.example.viewmodel.WarungViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
 private const val ROUTE_BERANDA = "beranda"
+private const val ROUTE_KASIR = "kasir"
 private const val ROUTE_TRANSAKSI = "transaksi"
 private const val ROUTE_LAPORAN = "laporan"
 private const val ROUTE_LAINNYA = "lainnya"
@@ -234,6 +246,22 @@ private fun WarungAuthenticatedShell(
         }
     )
 
+    val posViewModel: PosViewModel = viewModel(
+        key = "pos_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY tidak ditemukan"
+                }
+                val db = WarungRepository.createOfflineReadyFirestore(app)
+                PosViewModel(
+                    posRepository = PosRepository(WarungRepository(db), db),
+                    accessStatusFlow = viewModel.accessStatus
+                )
+            }
+        }
+    )
+
     // Otomatis sembunyikan saldo ketika aplikasi ditutup atau masuk background
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -269,6 +297,14 @@ private fun WarungAuthenticatedShell(
     val balanceCountdown by viewModel.balanceCountdownSeconds.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
+    val posActionMessage by posViewModel.actionMessage.collectAsStateWithLifecycle()
+    val isPosSaving by posViewModel.isSaving.collectAsStateWithLifecycle()
+    val menus by posViewModel.menusState.collectAsStateWithLifecycle()
+    val menuCosts by posViewModel.menuCostsState.collectAsStateWithLifecycle()
+    val menuCategories by posViewModel.menuCategoriesState.collectAsStateWithLifecycle()
+    val salesOrders by posViewModel.salesOrdersState.collectAsStateWithLifecycle()
+    val cartItems by posViewModel.cartItems.collectAsStateWithLifecycle()
+    val editingDraftOrder by posViewModel.editingDraftOrder.collectAsStateWithLifecycle()
 
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val typeFilter by viewModel.typeFilter.collectAsStateWithLifecycle()
@@ -346,6 +382,9 @@ private fun WarungAuthenticatedShell(
             var kelolaSubTab by remember { mutableStateOf(KelolaSubTab.TUTUP_KAS) }
             var printTarget by remember { mutableStateOf<PrintTarget?>(null) }
             var viewingPhotoTx by remember { mutableStateOf<WarungTransaction?>(null) }
+            var showKasirCartSheet by remember { mutableStateOf(false) }
+            var showKasirOrdersSheet by remember { mutableStateOf(false) }
+            var justPaidOrder by remember { mutableStateOf<SalesOrder?>(null) }
 
             LaunchedEffect(isExecutive) {
                 if (isExecutive && !pushPermissionRequestedOnce &&
@@ -361,6 +400,12 @@ private fun WarungAuthenticatedShell(
                 val msg = actionMessage ?: return@LaunchedEffect
                 snackbarHostState.showSnackbar(msg)
                 viewModel.clearMessage()
+            }
+
+            LaunchedEffect(posActionMessage) {
+                val msg = posActionMessage ?: return@LaunchedEffect
+                snackbarHostState.showSnackbar(msg)
+                posViewModel.clearMessage()
             }
 
             val navigateTo: (String) -> Unit = { route ->
@@ -379,6 +424,7 @@ private fun WarungAuthenticatedShell(
                 val navItems = remember(role) {
                     buildList {
                         add(Triple(ROUTE_BERANDA, "Beranda", Icons.Filled.Home to Icons.Outlined.Home))
+                        add(Triple(ROUTE_KASIR, "Kasir", Icons.Filled.PointOfSale to Icons.Outlined.PointOfSale))
                         add(Triple(ROUTE_TRANSAKSI, "Transaksi", Icons.AutoMirrored.Filled.ReceiptLong to Icons.AutoMirrored.Outlined.ReceiptLong))
                         if (role.canViewReportsAndHistory) {
                             add(Triple(ROUTE_LAPORAN, "Laporan", Icons.Filled.BarChart to Icons.Outlined.BarChart))
@@ -399,30 +445,26 @@ private fun WarungAuthenticatedShell(
                                 actionIconContentColor = PutihBersih
                             ),
                             title = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    WnMonogramLogo(size = 36.dp)
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f, fill = false)) {
+                                Column {
+                                    Text(
+                                        text = "Kas Warung Nyanyak",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            text = "Kas Warung Nyanyak",
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            text = role.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = PutihBersih.copy(alpha = 0.92f)
+                                        )
+                                        Text(
+                                            text = " • Offline Siap",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PutihBersih.copy(alpha = 0.78f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = role.label,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = PutihBersih.copy(alpha = 0.92f)
-                                            )
-                                            Text(
-                                                text = " • Offline Siap",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = PutihBersih.copy(alpha = 0.78f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
                                     }
                                 }
                             },
@@ -631,6 +673,26 @@ private fun WarungAuthenticatedShell(
                                     val makolBreakdown = remember(reportTransactions) {
                                         viewModel.buildMakolBreakdown(reportTransactions)
                                     }
+                                    val visibleMenuCats = remember(menuCategories) {
+                                        posViewModel.visibleMenuCategories(menuCategories)
+                                    }
+                                    val salesReportSummary = remember(
+                                        salesOrders,
+                                        menuCosts,
+                                        reportPeriod,
+                                        selectedDateKey,
+                                        selectedMonthYear,
+                                        selectedYear
+                                    ) {
+                                        PosAnalytics.buildSalesReport(
+                                            orders = salesOrders,
+                                            menuCosts = menuCosts,
+                                            period = reportPeriod,
+                                            selectedDateKey = selectedDateKey,
+                                            selectedMonthYear = selectedMonthYear,
+                                            selectedYear = selectedYear
+                                        )
+                                    }
 
                                     NavHost(
                                         navController = navController,
@@ -671,8 +733,28 @@ private fun WarungAuthenticatedShell(
                                                     viewingPhotoTx = tx
                                                 },
                                                 onSeeAllHistory = { navigateTo(ROUTE_TRANSAKSI) },
+                                                onOpenKasir = { navigateTo(ROUTE_KASIR) },
                                                 onOpenKelolaTab = { sub ->
                                                     kelolaSubTab = sub
+                                                    navigateTo(ROUTE_LAINNYA)
+                                                }
+                                            )
+                                        }
+
+                                        composable(ROUTE_KASIR) {
+                                            KasirScreen(
+                                                userRole = role,
+                                                menus = menus,
+                                                visibleMenuCategories = visibleMenuCats,
+                                                cartItems = cartItems,
+                                                editingDraftOrder = editingDraftOrder,
+                                                salesOrders = salesOrders,
+                                                onAddToCart = posViewModel::addToCart,
+                                                onClearDraft = posViewModel::clearCart,
+                                                onOpenCartSheet = { showKasirCartSheet = true },
+                                                onOpenOrdersSheet = { showKasirOrdersSheet = true },
+                                                onOpenMenuProduk = {
+                                                    kelolaSubTab = KelolaSubTab.MENU_PRODUK
                                                     navigateTo(ROUTE_LAINNYA)
                                                 }
                                             )
@@ -741,12 +823,19 @@ private fun WarungAuthenticatedShell(
                                                     cashClosings = cashClosings,
                                                     debts = debts,
                                                     activityLogs = activityLogs,
+                                                    salesReportSummary = salesReportSummary,
                                                     onPeriodChange = viewModel::setReportPeriod,
                                                     onDateKeyChange = viewModel::setSelectedDateKey,
                                                     onShiftMonth = viewModel::shiftSelectedMonth,
                                                     onShiftYear = viewModel::shiftSelectedYear,
                                                     onPrintReport = { title, subtitle ->
                                                         printTarget = PrintTarget.Report(title, subtitle, reportTransactions)
+                                                    },
+                                                    onPrintPosOrder = { order ->
+                                                        printTarget = PrintTarget.PosReceipt(order)
+                                                    },
+                                                    onCancelOrReturnPosOrder = { order, targetStatus, reason ->
+                                                        posViewModel.cancelOrReturnOrder(order, targetStatus, reason)
                                                     },
                                                     onLogBackupDownload = viewModel::logBackupDownload
                                                 )
@@ -768,7 +857,7 @@ private fun WarungAuthenticatedShell(
                                                 categories = categories,
                                                 platforms = platforms,
                                                 activityLogs = activityLogs,
-                                                isSaving = isSaving,
+                                                isSaving = isSaving || isPosSaving,
                                                 onSaveCashClosing = { dateKey, opening, cashIn, cashOut, actual, note ->
                                                     viewModel.saveCashClosing(dateKey, opening, cashIn, cashOut, actual, note)
                                                 },
@@ -794,7 +883,37 @@ private fun WarungAuthenticatedShell(
                                                 onAddPlatform = { name ->
                                                     viewModel.addPlatform(name)
                                                 },
-                                                onUpdatePlatform = viewModel::updatePlatform
+                                                onUpdatePlatform = viewModel::updatePlatform,
+                                                menus = menus,
+                                                menuCosts = menuCosts,
+                                                menuCategories = menuCategories,
+                                                visibleMenuCategories = visibleMenuCats,
+                                                onAddMenuCategory = { name, onAdded ->
+                                                    posViewModel.addMenuCategory(name, onAdded)
+                                                },
+                                                onUpdateMenuCategory = posViewModel::updateMenuCategory,
+                                                onSaveMenu = { existingId, name, category, sellPrice, costPrice, available, favorite, bestSeller, trackStock, stockQty, lowStockThreshold, photoBase64, variantsJson, onSuccess ->
+                                                    posViewModel.saveMenuItem(
+                                                        existingId = existingId,
+                                                        name = name,
+                                                        category = category,
+                                                        sellPrice = sellPrice,
+                                                        costPrice = costPrice,
+                                                        available = available,
+                                                        favorite = favorite,
+                                                        bestSeller = bestSeller,
+                                                        trackStock = trackStock,
+                                                        stockQty = stockQty,
+                                                        lowStockThreshold = lowStockThreshold,
+                                                        photoBase64 = photoBase64,
+                                                        variantsJson = variantsJson,
+                                                        onSuccess = onSuccess
+                                                    )
+                                                },
+                                                onToggleMenuAvailability = posViewModel::toggleMenuAvailability,
+                                                onToggleMenuFavorite = posViewModel::toggleMenuFavorite,
+                                                onToggleMenuBestSeller = posViewModel::toggleMenuBestSeller,
+                                                onDeleteMenu = posViewModel::deleteMenuItem
                                             )
                                         }
                                     }
@@ -955,6 +1074,118 @@ private fun WarungAuthenticatedShell(
                         }
                     },
                     onDismiss = { showNotificationsSheet = false }
+                )
+            }
+
+            if (showKasirCartSheet) {
+                val visiblePlatforms = remember(platforms) { viewModel.visiblePlatforms(platforms) }
+                KasirCartSheet(
+                    userRole = role,
+                    cartItems = cartItems,
+                    editingDraft = editingDraftOrder,
+                    visiblePlatforms = visiblePlatforms,
+                    isSaving = isPosSaving,
+                    onUpdateQty = posViewModel::updateCartItemQty,
+                    onUpdateItemNote = posViewModel::updateCartItemNote,
+                    onAddPlatform = { name, onAdded -> viewModel.addPlatform(name, onAdded) },
+                    onSaveDraft = { orderType, tableNumber, platformName, platformFee, feeInputMode, feeInputValue, pickupDateKey, downPayment, discountMode, discountValue, discountAmount, subtotal, finalTotal, note ->
+                        posViewModel.saveDraftOrder(
+                            orderType = orderType,
+                            tableNumber = tableNumber,
+                            platformName = platformName,
+                            platformFee = platformFee,
+                            feeInputMode = feeInputMode,
+                            feeInputValue = feeInputValue,
+                            pickupDateKey = pickupDateKey,
+                            downPayment = downPayment,
+                            discountMode = discountMode,
+                            discountValue = discountValue,
+                            discountAmount = discountAmount,
+                            subtotal = subtotal,
+                            finalTotal = finalTotal,
+                            note = note,
+                            onSaved = { showKasirCartSheet = false }
+                        )
+                    },
+                    onCompletePayment = { orderType, tableNumber, platformName, platformFee, feeInputMode, feeInputValue, pickupDateKey, downPayment, discountMode, discountValue, discountAmount, subtotal, finalTotal, cashTenderedOrPaid, changeAmount, paymentSummaryLabel, walletSplits, note ->
+                        posViewModel.completeOrderPayment(
+                            orderType = orderType,
+                            tableNumber = tableNumber,
+                            platformName = platformName,
+                            platformFee = platformFee,
+                            feeInputMode = feeInputMode,
+                            feeInputValue = feeInputValue,
+                            pickupDateKey = pickupDateKey,
+                            downPayment = downPayment,
+                            discountMode = discountMode,
+                            discountValue = discountValue,
+                            discountAmount = discountAmount,
+                            subtotal = subtotal,
+                            finalTotal = finalTotal,
+                            cashTenderedOrPaid = cashTenderedOrPaid,
+                            changeAmount = changeAmount,
+                            paymentSummaryLabel = paymentSummaryLabel,
+                            walletSplits = walletSplits,
+                            note = note,
+                            onPaid = { paidOrder ->
+                                showKasirCartSheet = false
+                                justPaidOrder = paidOrder
+                            }
+                        )
+                    },
+                    onDismiss = { showKasirCartSheet = false }
+                )
+            }
+
+            if (showKasirOrdersSheet) {
+                KasirOrdersSheet(
+                    userRole = role,
+                    orders = salesOrders,
+                    onResumeDraft = { draft ->
+                        posViewModel.loadDraftIntoCart(draft)
+                        showKasirOrdersSheet = false
+                        showKasirCartSheet = true
+                    },
+                    onPrintOrder = { order ->
+                        showKasirOrdersSheet = false
+                        printTarget = PrintTarget.PosReceipt(order)
+                    },
+                    onCancelOrReturnOrder = { order, targetStatus, reason ->
+                        posViewModel.cancelOrReturnOrder(order, targetStatus, reason)
+                    },
+                    onDismiss = { showKasirOrdersSheet = false }
+                )
+            }
+
+            justPaidOrder?.let { order ->
+                AlertDialog(
+                    onDismissRequest = { justPaidOrder = null },
+                    title = { Text("Penjualan Tersimpan") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("No. Struk: ${order.receiptNumber}")
+                            Text("Total: ${Formatters.formatRupiah(order.finalTotal)}")
+                            if (order.changeAmount > 0L) {
+                                Text(
+                                    text = "Kembalian: ${Formatters.formatRupiah(order.changeAmount)}",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                printTarget = PrintTarget.PosReceipt(order)
+                                justPaidOrder = null
+                            }
+                        ) { Text("Cetak Struk 58 mm / PDF") }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { justPaidOrder = null }) {
+                            Text("Selesai")
+                        }
+                    }
                 )
             }
 

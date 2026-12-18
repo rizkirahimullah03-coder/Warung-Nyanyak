@@ -520,3 +520,129 @@ test("Notifications, notification_prefs, and fcm_tokens are locked to CEO and Ow
   await assertSucceeds(owner.collection("fcm_tokens").doc("tok_owner_1").delete());
 });
 
+test("Menu costs are strictly hidden from Staf; Staf can run Kasir drafts/paid today but cannot edit menus or cancel/return orders", async () => {
+  await seedUsers();
+  const past = new Date(Date.now() - 4000);
+  const today = jakartaToday();
+  const ceo = ceoDb();
+  const owner = ownerDb();
+  const staf = stafDb();
+
+  // Owner CAN create a menu and its secret costPrice
+  await assertSucceeds(
+    owner.collection("menus").doc("menu_ayam").set({
+      warungId: "warung_nyanyak",
+      name: "Ayam Bakar Madu",
+      category: "Makanan",
+      sellPrice: 25000,
+      available: true,
+      favorite: true,
+      bestSeller: false,
+      trackStock: true,
+      stockQty: 20,
+      lowStockThreshold: 5,
+      photoBase64: "",
+      variantsJson: "[]",
+      updatedAtMillis: Date.now(),
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    owner.collection("menu_costs").doc("menu_ayam").set({
+      warungId: "warung_nyanyak",
+      menuId: "menu_ayam",
+      costPrice: 14000,
+      updatedAtMillis: Date.now(),
+      updatedAt: past,
+    })
+  );
+
+  // Staf CAN read /menus but CANNOT read/write /menu_costs or edit /menus price/name
+  await assertSucceeds(staf.collection("menus").get());
+  await assertFails(staf.collection("menu_costs").get());
+  await assertFails(staf.collection("menu_costs").doc("menu_ayam").get());
+  await assertFails(staf.collection("menus").doc("menu_ayam").update({ sellPrice: 1000, updatedAt: past }));
+  await assertFails(staf.collection("menus").doc("menu_ayam").delete());
+
+  // Staf CAN deduct stockQty during Kasir sale
+  await assertSucceeds(
+    staf.collection("menus").doc("menu_ayam").update({
+      stockQty: 18,
+      available: true,
+      updatedAtMillis: Date.now(),
+      updatedAt: past,
+    })
+  );
+
+  // Staf CAN create a DRAFT order today and finalize it to PAID
+  await assertSucceeds(
+    staf.collection("sales_orders").doc("ord_staf_1").set({
+      warungId: "warung_nyanyak",
+      receiptNumber: "WN-001",
+      status: "DRAFT",
+      orderType: "MAKAN_DI_TEMPAT",
+      tableNumber: "4",
+      platformName: "",
+      platformFee: 0,
+      feeInputMode: "",
+      feeInputValue: 0,
+      pickupDateKey: "",
+      downPayment: 0,
+      itemsJson: "[{\"menuId\":\"menu_ayam\"}]",
+      subtotal: 50000,
+      discountMode: "",
+      discountValue: 0,
+      discountAmount: 0,
+      finalTotal: 50000,
+      paidAmount: 0,
+      changeAmount: 0,
+      paymentMethod: "Tunai",
+      paymentsJson: "[]",
+      linkedTransactionIdsJson: "[]",
+      note: "",
+      cashierUid: STAF_UID,
+      cashierEmail: STAF_EMAIL,
+      cashierName: "Kasir Staf",
+      cashierRole: "STAF",
+      dateKey: today,
+      orderAtMillis: Date.now() - 1000,
+      updatedAtMillis: Date.now() - 1000,
+      cancelledByName: "",
+      cancelReason: "",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    staf.collection("sales_orders").doc("ord_staf_1").update({
+      status: "PAID",
+      paidAmount: 50000,
+      updatedAtMillis: Date.now(),
+      updatedAt: past,
+    })
+  );
+
+  // Staf CANNOT cancel or return a paid order, nor query all past sales orders
+  await assertFails(
+    staf.collection("sales_orders").doc("ord_staf_1").update({
+      status: "CANCELLED",
+      updatedAt: past,
+    })
+  );
+  await assertFails(staf.collection("sales_orders").get());
+
+  // Owner & CEO CAN cancel or return a paid order and read full sales history
+  await assertSucceeds(
+    owner.collection("sales_orders").doc("ord_staf_1").update({
+      status: "RETURNED",
+      cancelledByName: "Istri Owner",
+      cancelReason: "Salah pesan",
+      updatedAtMillis: Date.now(),
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(ceo.collection("sales_orders").get());
+});
+
+

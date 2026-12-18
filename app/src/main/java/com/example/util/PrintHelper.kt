@@ -17,6 +17,8 @@ import android.print.PrintManager
 import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
 import com.example.model.EntryKind
+import com.example.model.OrderType
+import com.example.model.SalesOrder
 import com.example.model.TransactionType
 import com.example.model.WarungTransaction
 import java.io.File
@@ -350,6 +352,127 @@ object PrintHelper {
             }
             add(ReceiptLine.Divider)
             add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
+        }
+        return renderThermal58(outFile, lines)
+    }
+
+    fun generatePosOrderPdf(
+        context: Context,
+        order: SalesOrder,
+        format: PrintPaperFormat
+    ): File {
+        val outFile = File(exportsDir(context), "Struk_${order.receiptNumber}_${format.name}.pdf")
+        val items = order.parseItems()
+        val splits = order.parsePayments()
+        val typeText = when (order.orderTypeEnum) {
+            OrderType.MAKAN_DI_TEMPAT -> if (order.tableNumber.isNotBlank()) "Makan di Tempat (Meja ${order.tableNumber})" else "Makan di Tempat"
+            OrderType.MAKOL -> "Makol (${order.platformName})"
+            OrderType.PRE_ORDER -> "Pre-Order (Ambil ${Formatters.formatDateIndonesian(order.pickupDateKey)})"
+            OrderType.BAWA_PULANG -> "Bawa Pulang"
+        }
+
+        if (format == PrintPaperFormat.A4) {
+            val rows = buildList {
+                add("No. Struk" to order.receiptNumber)
+                add("Tanggal & Jam" to "${Formatters.formatDateIndonesian(order.dateKey)} • ${Formatters.formatTimeFromMillis(order.orderAtMillis)}")
+                add("Jenis Pesanan" to typeText)
+                add("Kasir" to order.cashierName)
+                items.forEachIndexed { idx, item ->
+                    val varText = if (item.variantsLabel.isNotBlank()) " (${item.variantsLabel})" else ""
+                    val noteText = if (item.note.isNotBlank()) " [${item.note}]" else ""
+                    add(
+                        "Item ${idx + 1}" to "${item.qty}x ${item.menuName}$varText$noteText = ${Formatters.formatRupiah(item.lineTotal)}"
+                    )
+                }
+                add("Subtotal" to Formatters.formatRupiah(order.subtotal))
+                if (order.discountAmount > 0L) {
+                    add("Diskon" to "-${Formatters.formatRupiah(order.discountAmount)}")
+                }
+                if (order.orderTypeEnum == OrderType.MAKOL && order.platformFee > 0L) {
+                    add("Potongan ${order.platformName}" to "-${Formatters.formatRupiah(order.platformFee)}")
+                    add("Bersih Diterima" to Formatters.formatRupiah(order.netAfterPlatformFee))
+                }
+                add("Total Tagihan" to Formatters.formatRupiah(order.finalTotal))
+                add("Metode Bayar" to order.paymentMethod)
+                if (splits.size > 1) {
+                    splits.forEach { sp ->
+                        add("  Rincian ${sp.method}" to Formatters.formatRupiah(sp.amount))
+                    }
+                }
+                add("Dibayar" to Formatters.formatRupiah(order.paidAmount))
+                if (order.changeAmount > 0L) {
+                    add("Kembalian" to Formatters.formatRupiah(order.changeAmount))
+                }
+                if (order.remainingPreOrderDue > 0L) {
+                    add("Sisa Pelunasan PO" to Formatters.formatRupiah(order.remainingPreOrderDue))
+                }
+                if (order.note.isNotBlank()) {
+                    add("Catatan Pesanan" to order.note)
+                }
+            }
+            return renderSimpleA4(
+                outFile = outFile,
+                docTitle = "STRUK PENJUALAN KAS WARUNG NYANYAK",
+                subtitle = "${order.receiptNumber} • $typeText",
+                rows = rows,
+                footer = "Terima kasih telah berbelanja di Warung Nyanyak."
+            )
+        }
+
+        val lines = buildList {
+            add(ReceiptLine.CenterBold("WARUNG NYANYAK"))
+            add(ReceiptLine.Center("Struk Kasir Warung"))
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.Pair("No", order.receiptNumber))
+            add(ReceiptLine.Pair("Tgl", "${Formatters.formatDateIndonesian(order.dateKey)} ${Formatters.formatTimeFromMillis(order.orderAtMillis)}"))
+            add(ReceiptLine.Left("Jenis: $typeText"))
+            add(ReceiptLine.Left("Kasir: ${order.cashierName}"))
+            add(ReceiptLine.Divider)
+            items.forEach { item ->
+                add(ReceiptLine.Left(item.menuName))
+                if (item.variantsLabel.isNotBlank()) {
+                    add(ReceiptLine.Left("  ${item.variantsLabel}"))
+                }
+                if (item.note.isNotBlank()) {
+                    add(ReceiptLine.Left("  Cat: ${item.note}"))
+                }
+                add(
+                    ReceiptLine.Pair(
+                        "${item.qty} x ${Formatters.formatRupiah(item.effectiveUnitPrice, withPrefix = false)}",
+                        Formatters.formatRupiah(item.lineTotal)
+                    )
+                )
+            }
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.Pair("Subtotal", Formatters.formatRupiah(order.subtotal)))
+            if (order.discountAmount > 0L) {
+                add(ReceiptLine.Pair("Diskon", "-${Formatters.formatRupiah(order.discountAmount)}"))
+            }
+            if (order.orderTypeEnum == OrderType.MAKOL && order.platformFee > 0L) {
+                add(ReceiptLine.Pair("Pot. ${order.platformName}", "-${Formatters.formatRupiah(order.platformFee)}"))
+                add(ReceiptLine.PairBold("BERSIH", Formatters.formatRupiah(order.netAfterPlatformFee)))
+            } else {
+                add(ReceiptLine.PairBold("TOTAL", Formatters.formatRupiah(order.finalTotal)))
+            }
+            add(ReceiptLine.Pair("Bayar (${order.paymentMethod.take(12)})", Formatters.formatRupiah(order.paidAmount)))
+            if (splits.size > 1) {
+                splits.forEach { sp ->
+                    add(ReceiptLine.Pair("  ${sp.method}", Formatters.formatRupiah(sp.amount)))
+                }
+            }
+            if (order.changeAmount > 0L) {
+                add(ReceiptLine.PairBold("KEMBALI", Formatters.formatRupiah(order.changeAmount)))
+            }
+            if (order.remainingPreOrderDue > 0L) {
+                add(ReceiptLine.PairBold("SISA PO", Formatters.formatRupiah(order.remainingPreOrderDue)))
+            }
+            if (order.note.isNotBlank()) {
+                add(ReceiptLine.Divider)
+                add(ReceiptLine.Left("Ket: ${order.note}"))
+            }
+            add(ReceiptLine.Divider)
+            add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
+            add(ReceiptLine.Center("Terima kasih!"))
         }
         return renderThermal58(outFile, lines)
     }

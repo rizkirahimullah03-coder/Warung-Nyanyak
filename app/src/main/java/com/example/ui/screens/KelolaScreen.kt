@@ -58,6 +58,8 @@ import com.example.model.DebtKind
 import com.example.model.DebtRecord
 import com.example.model.EntryKind
 import com.example.model.MakolPlatform
+import com.example.model.MenuCategory
+import com.example.model.MenuItem
 import com.example.model.PaymentMethod
 import com.example.model.TransactionType
 import com.example.model.UserRole
@@ -70,6 +72,7 @@ import com.example.util.Formatters
 
 enum class KelolaSubTab(val label: String) {
     TUTUP_KAS("Tutup Kas"),
+    MENU_PRODUK("Menu Produk"),
     KASBON("Kasbon & Utang"),
     PINDAH_PRIBADI("Pindah & Cairkan"),
     KATEGORI("Kategori & Platform"),
@@ -143,12 +146,38 @@ fun KelolaScreen(
     onUpdateCategory: (categoryId: String, newName: String, hidden: Boolean) -> Unit,
     onAddPlatform: (String) -> Unit,
     onUpdatePlatform: (platformId: String, newName: String, hidden: Boolean) -> Unit,
+    menus: List<MenuItem>,
+    menuCosts: Map<String, Long>,
+    menuCategories: List<MenuCategory>,
+    visibleMenuCategories: List<String>,
+    onAddMenuCategory: (String, (String) -> Unit) -> Unit,
+    onUpdateMenuCategory: (catId: String, newName: String, hidden: Boolean) -> Unit,
+    onSaveMenu: (
+        existingId: String?,
+        name: String,
+        category: String,
+        sellPrice: Long,
+        costPrice: Long,
+        available: Boolean,
+        favorite: Boolean,
+        bestSeller: Boolean,
+        trackStock: Boolean,
+        stockQty: Int,
+        lowStockThreshold: Int,
+        photoBase64: String,
+        variantsJson: String,
+        onSuccess: () -> Unit
+    ) -> Unit,
+    onToggleMenuAvailability: (MenuItem) -> Unit,
+    onToggleMenuFavorite: (MenuItem) -> Unit,
+    onToggleMenuBestSeller: (MenuItem) -> Unit,
+    onDeleteMenu: (MenuItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val allowedTabs = remember(userRole) {
         KelolaSubTab.entries.filter { tab ->
             when (tab) {
-                KelolaSubTab.TUTUP_KAS -> true
+                KelolaSubTab.TUTUP_KAS, KelolaSubTab.MENU_PRODUK -> true
                 KelolaSubTab.KASBON, KelolaSubTab.PINDAH_PRIBADI -> userRole.canManageDebtsAndTransfers
                 KelolaSubTab.KATEGORI -> userRole.canManageCategoriesAndPlatforms
                 KelolaSubTab.LOG_AKTIVITAS -> userRole.canViewActivityLogs
@@ -248,6 +277,22 @@ fun KelolaScreen(
                 isSaving = isSaving,
                 onSaveClosing = onSaveCashClosing,
                 onPrintClosing = onPrintCashClosing
+            )
+
+            KelolaSubTab.MENU_PRODUK -> MenuProdukScreen(
+                userRole = userRole,
+                menus = menus,
+                menuCosts = menuCosts,
+                menuCategories = menuCategories,
+                visibleCategories = visibleMenuCategories,
+                isSaving = isSaving,
+                onAddCategory = onAddMenuCategory,
+                onUpdateCategory = onUpdateMenuCategory,
+                onSaveMenu = onSaveMenu,
+                onToggleAvailability = onToggleMenuAvailability,
+                onToggleFavorite = onToggleMenuFavorite,
+                onToggleBestSeller = onToggleMenuBestSeller,
+                onDeleteMenu = onDeleteMenu
             )
 
             KelolaSubTab.KASBON -> KasbonSection(

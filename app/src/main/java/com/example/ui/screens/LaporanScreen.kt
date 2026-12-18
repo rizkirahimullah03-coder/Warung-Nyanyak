@@ -83,6 +83,8 @@ import com.example.model.ActivityLogEntry
 import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
 import com.example.model.MakolPlatform
+import com.example.model.OrderStatus
+import com.example.model.SalesOrder
 import com.example.model.TransactionType
 import com.example.model.UserRole
 import com.example.model.WarungCategory
@@ -96,11 +98,17 @@ import com.example.viewmodel.CategoryBreakdown
 import com.example.viewmodel.ChartBarPoint
 import com.example.viewmodel.MakolPlatformBreakdown
 import com.example.viewmodel.ReportPeriod
+import com.example.viewmodel.SalesReportSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Calendar
+
+private enum class LaporanTab(val label: String) {
+    KEUANGAN("Keuangan"),
+    PENJUALAN("Penjualan Menu")
+}
 
 private data class GeneratedReportFile(
     val file: File,
@@ -128,11 +136,14 @@ fun LaporanScreen(
     cashClosings: List<CashClosingRecord>,
     debts: List<DebtRecord>,
     activityLogs: List<ActivityLogEntry>,
+    salesReportSummary: SalesReportSummary,
     onPeriodChange: (ReportPeriod) -> Unit,
     onDateKeyChange: (String) -> Unit,
     onShiftMonth: (Int) -> Unit,
     onShiftYear: (Int) -> Unit,
     onPrintReport: (periodTitle: String, periodSubtitle: String) -> Unit,
+    onPrintPosOrder: (SalesOrder) -> Unit,
+    onCancelOrReturnPosOrder: (SalesOrder, OrderStatus, String) -> Unit,
     onLogBackupDownload: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -140,6 +151,8 @@ fun LaporanScreen(
     val scope = rememberCoroutineScope()
     val palette = LocalWarungColors.current
 
+    var activeTab by remember { mutableStateOf(LaporanTab.KEUANGAN) }
+    var pendingCancelOrder by remember { mutableStateOf<Pair<SalesOrder, OrderStatus>?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
     var readyReportFile by remember { mutableStateOf<GeneratedReportFile?>(null) }
@@ -183,6 +196,30 @@ fun LaporanScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                LaporanTab.entries.forEachIndexed { index, tab ->
+                    SegmentedButton(
+                        selected = activeTab == tab,
+                        onClick = { activeTab = tab },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = LaporanTab.entries.size
+                        ),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = MaterialTheme.colorScheme.primary,
+                            activeContentColor = PutihBersih,
+                            inactiveContainerColor = MaterialTheme.colorScheme.surface,
+                            inactiveContentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        modifier = Modifier.testTag("laporan_tab_${tab.name.lowercase()}")
+                    ) {
+                        Text(tab.label, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+
         item {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 ReportPeriod.entries.forEachIndexed { index, item ->
@@ -288,6 +325,15 @@ fun LaporanScreen(
             }
         }
 
+        if (activeTab == LaporanTab.PENJUALAN) {
+            penjualanMenuItems(
+                summary = salesReportSummary,
+                onPrintOrder = onPrintPosOrder,
+                onRequestCancelOrReturn = { order, status ->
+                    pendingCancelOrder = order to status
+                }
+            )
+        } else {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -570,6 +616,19 @@ fun LaporanScreen(
                 accentColor = palette.expense
             )
         }
+        }
+    }
+
+    pendingCancelOrder?.let { (order, status) ->
+        CancelOrReturnOrderDialog(
+            order = order,
+            targetStatus = status,
+            onDismiss = { pendingCancelOrder = null },
+            onConfirm = { reason ->
+                onCancelOrReturnPosOrder(order, status, reason)
+                pendingCancelOrder = null
+            }
+        )
     }
 
     if (showDatePicker) {

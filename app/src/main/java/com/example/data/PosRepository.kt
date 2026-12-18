@@ -1,0 +1,814 @@
+package com.example.data
+
+import com.example.model.DefaultMenuCategories
+import com.example.model.DiscountMode
+import com.example.model.EntryKind
+import com.example.model.FeeInputMode
+import com.example.model.MenuCategory
+import com.example.model.MenuCost
+import com.example.model.MenuItem
+import com.example.model.NotificationKind
+import com.example.model.NotificationTargetKind
+import com.example.model.OrderItemLine
+import com.example.model.OrderPaymentSplit
+import com.example.model.OrderStatus
+import com.example.model.OrderType
+import com.example.model.PaymentMethod
+import com.example.model.SalesOrder
+import com.example.model.TransactionType
+import com.example.model.UserRole
+import com.example.model.WARUNG_ID
+import com.example.util.Formatters
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+class PosRepository(
+    private val repository: WarungRepository,
+    private val db: FirebaseFirestore = repository.firestoreDb,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    private fun requireUserId(): String {
+        return auth.currentUser?.uid
+            ?: throw IllegalStateException("Pengguna harus masuk dengan Google terlebih dahulu.")
+    }
+
+    private fun requireVerifiedEmail(): String {
+        val user = auth.currentUser
+            ?: throw IllegalStateException("Pengguna harus masuk dengan Google terlebih dahulu.")
+        val email = user.email?.trim()?.lowercase()
+        require(!email.isNullOrBlank()) { "Email Google tidak tersedia." }
+        return email
+    }
+
+    private fun currentDisplayName(): String {
+        val user = auth.currentUser
+        return user?.displayName?.trim()?.take(80)?.ifBlank {
+            user.email?.substringBefore("@") ?: "Pengguna"
+        } ?: "Pengguna"
+    }
+
+    suspend fun ensureDefaultMenuCategoriesIfNeeded() {
+        try {
+            if (auth.currentUser == null) return
+            val existingSnap = db.collection("menu_categories").get().await()
+            val existingNames = existingSnap.documents
+                .mapNotNull { it.getString("name")?.trim()?.lowercase() }
+                .toSet()
+
+            val batch = db.batch()
+            var writes = 0
+            DefaultMenuCategories.initial.forEachIndexed { idx, catName ->
+                if (catName.lowercase() !in existingNames) {
+                    val docId = "def_mcat_${catName.lowercase().replace(Regex("[^a-z0-9]"), "_")}"
+                    batch.set(
+                        db.collection("menu_categories").document(docId),
+                        mapOf(
+                            "warungId" to WARUNG_ID,
+                            "name" to catName,
+                            "hidden" to false,
+                            "sortOrder" to (idx + 1),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    writes++
+                }
+            }
+            if (writes > 0) batch.commit().await()
+        } catch (_: Exception) {
+            // Best-effort seed kategori menu default
+        }
+    }
+
+    fun observeMenuCategories(): Flow<List<MenuCategory>> = flow {
+        requireUserId()
+        emitAll(
+            db.collection("menu_categories")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        MenuCategory::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(compareBy<MenuCategory> { it.sortOrder }.thenBy { it.name })
+                }
+        )
+    }
+
+    fun observeMenus(): Flow<List<MenuItem>> = flow {
+        requireUserId()
+        emitAll(
+            db.collection("menus")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        MenuItem::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(
+                        compareByDescending<MenuItem> { it.bestSeller }
+                            .thenByDescending { it.favorite }
+                            .thenBy { it.category.lowercase() }
+                            .thenBy { it.name.lowercase() }
+                    )
+                }
+        )
+    }
+
+    fun observeMenuCosts(role: UserRole): Flow<Map<String, Long>> {
+        if (role != UserRole.CEO && role != UserRole.OWNER) {
+            return flowOf(emptyMap())
+        }
+        return flow {
+            requireUserId()
+            emitAll(
+                db.collection("menu_costs")
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(
+                            MenuCost::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ).associate { it.id to it.costPrice }
+                    }
+                    .catch { emit(emptyMap()) }
+            )
+        }
+    }
+
+    fun observeSalesOrders(role: UserRole, todayKey: String): Flow<List<SalesOrder>> = flow {
+        requireUserId()
+        val query = if (role == UserRole.STAF) {
+            db.collection("sales_orders").whereEqualTo("dateKey", todayKey)
+        } else {
+            db.collection("sales_orders")
+        }
+        emitAll(
+            query
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        SalesOrder::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.orderAtMillis }
+                }
+        )
+    }
+
+    suspend fun addMenuCategory(name: String, actorRole: UserRole): Result<String> {
+        val cleaned = name.trim().take(40)
+        return try {
+            requireUserId()
+            require(cleaned.isNotBlank()) { "Nama kategori menu tidak boleh kosong." }
+            db.collection("menu_categories").document().set(
+                mapOf(
+                    "warungId" to WARUNG_ID,
+                    "name" to cleaned,
+                    "hidden" to false,
+                    "sortOrder" to 100,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            repository.logActivity("KELOLA_MENU", "Tambah kategori menu: $cleaned", actorRole)
+            Result.success(cleaned)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateMenuCategory(
+        catId: String,
+        newName: String,
+        hidden: Boolean,
+        actorRole: UserRole
+    ): Result<Unit> {
+        val cleaned = newName.trim().take(40)
+        return try {
+            requireUserId()
+            require(catId.isNotBlank() && cleaned.isNotBlank()) { "Kategori menu tidak valid." }
+            db.collection("menu_categories").document(catId)
+                .update(
+                    mapOf(
+                        "name" to cleaned,
+                        "hidden" to hidden,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            repository.logActivity("KELOLA_MENU", "Perbarui kategori menu $cleaned", actorRole)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveMenuItem(
+        existingId: String?,
+        name: String,
+        category: String,
+        sellPrice: Long,
+        costPrice: Long,
+        available: Boolean,
+        favorite: Boolean,
+        bestSeller: Boolean,
+        trackStock: Boolean,
+        stockQty: Int,
+        lowStockThreshold: Int,
+        photoBase64: String,
+        variantsJson: String,
+        actorRole: UserRole
+    ): Result<Unit> {
+        return try {
+            requireUserId()
+            val cleanedName = name.trim().take(60)
+            val cleanedCat = category.trim().take(40)
+            require(cleanedName.isNotBlank()) { "Nama menu wajib diisi." }
+            require(cleanedCat.isNotBlank()) { "Kategori menu wajib dipilih." }
+            require(sellPrice in 0L..100_000_000L) { "Harga jual tidak valid." }
+            require(costPrice in 0L..100_000_000L) { "Harga modal tidak valid." }
+            require(photoBase64.length <= 250_000) { "Ukuran foto menu terlalu besar." }
+
+            val now = System.currentTimeMillis()
+            val menuRef = if (existingId.isNullOrBlank()) {
+                db.collection("menus").document()
+            } else {
+                db.collection("menus").document(existingId)
+            }
+            val menuId = menuRef.id
+            val safeStock = stockQty.coerceAtLeast(0)
+            val safeThreshold = lowStockThreshold.coerceAtLeast(0)
+
+            val payload = hashMapOf<String, Any>(
+                "warungId" to WARUNG_ID,
+                "name" to cleanedName,
+                "category" to cleanedCat,
+                "sellPrice" to sellPrice,
+                "available" to available,
+                "favorite" to favorite,
+                "bestSeller" to bestSeller,
+                "trackStock" to trackStock,
+                "stockQty" to safeStock,
+                "lowStockThreshold" to safeThreshold,
+                "photoBase64" to photoBase64,
+                "variantsJson" to variantsJson.ifBlank { "[]" },
+                "updatedAtMillis" to now,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existingId.isNullOrBlank()) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                menuRef.set(payload).await()
+            } else {
+                menuRef.update(payload).await()
+            }
+
+            db.collection("menu_costs").document(menuId).set(
+                mapOf(
+                    "warungId" to WARUNG_ID,
+                    "menuId" to menuId,
+                    "costPrice" to costPrice,
+                    "updatedAtMillis" to now,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            val actionLabel = if (existingId.isNullOrBlank()) "Tambah" else "Ubah"
+            repository.logActivity(
+                action = "KELOLA_MENU",
+                detail = "$actionLabel menu: $cleanedName (${Formatters.formatRupiah(sellPrice)})",
+                actorRole = actorRole
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleMenuFlags(
+        menu: MenuItem,
+        available: Boolean = menu.available,
+        favorite: Boolean = menu.favorite,
+        bestSeller: Boolean = menu.bestSeller,
+        actorRole: UserRole
+    ): Result<Unit> {
+        return try {
+            requireUserId()
+            db.collection("menus").document(menu.id).update(
+                mapOf(
+                    "available" to available,
+                    "favorite" to favorite,
+                    "bestSeller" to bestSeller,
+                    "updatedAtMillis" to System.currentTimeMillis(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            repository.logActivity(
+                action = "KELOLA_MENU",
+                detail = "Perbarui status menu ${menu.name} (${if (available) "Tersedia" else "Habis"})",
+                actorRole = actorRole
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMenuItem(menuId: String, menuName: String, actorRole: UserRole): Result<Unit> {
+        return try {
+            requireUserId()
+            require(menuId.isNotBlank()) { "ID menu tidak valid." }
+            db.collection("menus").document(menuId).delete().await()
+            try {
+                db.collection("menu_costs").document(menuId).delete().await()
+            } catch (_: Exception) {
+                // Abaikan jika owner tidak berhak menghapus permanen menu_costs atau sudah kosong
+            }
+            repository.logActivity("KELOLA_MENU", "Hapus menu: $menuName", actorRole)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun generateReceiptNumber(nowMillis: Long): String {
+        val fmt = SimpleDateFormat("yyMMdd-HHmmss", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("Asia/Jakarta")
+        }
+        return "WN-${fmt.format(Date(nowMillis))}"
+    }
+
+    suspend fun saveDraftOrder(
+        existingDraftId: String?,
+        existingReceiptNumber: String?,
+        orderType: OrderType,
+        tableNumber: String,
+        platformName: String,
+        platformFee: Long,
+        feeInputMode: FeeInputMode,
+        feeInputValue: Long,
+        pickupDateKey: String,
+        downPayment: Long,
+        items: List<OrderItemLine>,
+        subtotal: Long,
+        discountMode: DiscountMode,
+        discountValue: Long,
+        discountAmount: Long,
+        finalTotal: Long,
+        note: String,
+        actorRole: UserRole
+    ): Result<SalesOrder> {
+        return try {
+            val uid = requireUserId()
+            val email = requireVerifiedEmail()
+            val name = currentDisplayName()
+            require(items.isNotEmpty()) { "Keranjang kasir masih kosong." }
+
+            val now = System.currentTimeMillis()
+            val todayKey = Formatters.todayDateKey()
+            val docRef = if (existingDraftId.isNullOrBlank()) {
+                db.collection("sales_orders").document()
+            } else {
+                db.collection("sales_orders").document(existingDraftId)
+            }
+            val receipt = existingReceiptNumber?.takeIf { it.isNotBlank() } ?: generateReceiptNumber(now)
+            val itemsJson = SalesOrder.encodeOrderItems(items)
+
+            val payload = hashMapOf<String, Any>(
+                "warungId" to WARUNG_ID,
+                "receiptNumber" to receipt,
+                "status" to OrderStatus.DRAFT.value,
+                "orderType" to orderType.value,
+                "tableNumber" to tableNumber.trim().take(20),
+                "platformName" to platformName.trim().take(40),
+                "platformFee" to platformFee.coerceAtLeast(0L),
+                "feeInputMode" to feeInputMode.value,
+                "feeInputValue" to feeInputValue.coerceAtLeast(0L),
+                "pickupDateKey" to pickupDateKey.trim(),
+                "downPayment" to downPayment.coerceAtLeast(0L),
+                "itemsJson" to itemsJson,
+                "subtotal" to subtotal.coerceAtLeast(0L),
+                "discountMode" to discountMode.value,
+                "discountValue" to discountValue.coerceAtLeast(0L),
+                "discountAmount" to discountAmount.coerceAtLeast(0L),
+                "finalTotal" to finalTotal.coerceAtLeast(0L),
+                "paidAmount" to 0L,
+                "changeAmount" to 0L,
+                "paymentMethod" to PaymentMethod.TUNAI.label,
+                "paymentsJson" to "[]",
+                "linkedTransactionIdsJson" to "[]",
+                "note" to note.trim().take(200),
+                "cashierUid" to uid,
+                "cashierEmail" to email,
+                "cashierName" to name,
+                "cashierRole" to actorRole.value,
+                "dateKey" to todayKey,
+                "orderAtMillis" to now,
+                "updatedAtMillis" to now,
+                "cancelledByName" to "",
+                "cancelReason" to "",
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existingDraftId.isNullOrBlank()) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                docRef.set(payload).await()
+            } else {
+                docRef.update(payload).await()
+            }
+
+            repository.logActivity(
+                action = "KASIR_DRAFT",
+                detail = "Simpan sementara pesanan $receipt (${Formatters.formatRupiah(finalTotal)})",
+                actorRole = actorRole
+            )
+
+            Result.success(
+                SalesOrder(
+                    id = docRef.id,
+                    warungId = WARUNG_ID,
+                    receiptNumber = receipt,
+                    status = OrderStatus.DRAFT.value,
+                    orderType = orderType.value,
+                    tableNumber = tableNumber.trim().take(20),
+                    platformName = platformName.trim().take(40),
+                    platformFee = platformFee.coerceAtLeast(0L),
+                    feeInputMode = feeInputMode.value,
+                    feeInputValue = feeInputValue.coerceAtLeast(0L),
+                    pickupDateKey = pickupDateKey.trim(),
+                    downPayment = downPayment.coerceAtLeast(0L),
+                    itemsJson = itemsJson,
+                    subtotal = subtotal.coerceAtLeast(0L),
+                    discountMode = discountMode.value,
+                    discountValue = discountValue.coerceAtLeast(0L),
+                    discountAmount = discountAmount.coerceAtLeast(0L),
+                    finalTotal = finalTotal.coerceAtLeast(0L),
+                    paidAmount = 0L,
+                    changeAmount = 0L,
+                    paymentMethod = PaymentMethod.TUNAI.label,
+                    note = note.trim().take(200),
+                    cashierUid = uid,
+                    cashierEmail = email,
+                    cashierName = name,
+                    cashierRole = actorRole.value,
+                    dateKey = todayKey,
+                    orderAtMillis = now,
+                    updatedAtMillis = now
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun completeOrderPayment(
+        existingDraftId: String?,
+        existingReceiptNumber: String?,
+        orderType: OrderType,
+        tableNumber: String,
+        platformName: String,
+        platformFee: Long,
+        feeInputMode: FeeInputMode,
+        feeInputValue: Long,
+        pickupDateKey: String,
+        downPayment: Long,
+        items: List<OrderItemLine>,
+        subtotal: Long,
+        discountMode: DiscountMode,
+        discountValue: Long,
+        discountAmount: Long,
+        finalTotal: Long,
+        cashTenderedOrPaid: Long,
+        changeAmount: Long,
+        paymentSummaryLabel: String,
+        walletSplits: List<OrderPaymentSplit>,
+        note: String,
+        menusSnapshot: List<MenuItem>,
+        actorRole: UserRole
+    ): Result<SalesOrder> {
+        return try {
+            val uid = requireUserId()
+            val email = requireVerifiedEmail()
+            val name = currentDisplayName()
+            require(items.isNotEmpty()) { "Keranjang kasir masih kosong." }
+            val nonZeroSplits = walletSplits.filter { it.amount > 0L }
+            require(nonZeroSplits.isNotEmpty()) { "Nominal pembayaran harus lebih dari Rp 0." }
+
+            val now = System.currentTimeMillis()
+            val todayKey = Formatters.todayDateKey()
+            val receipt = existingReceiptNumber?.takeIf { it.isNotBlank() } ?: generateReceiptNumber(now)
+
+            // Tentukan kategori pemasukan otomatis sesuai jenis pesanan & isi keranjang
+            val txCategory = when (orderType) {
+                OrderType.MAKOL -> "Makol"
+                OrderType.PRE_ORDER -> "Pesanan"
+                OrderType.MAKAN_DI_TEMPAT, OrderType.BAWA_PULANG -> {
+                    val allDrinks = items.all { it.category.equals("Minuman", ignoreCase = true) }
+                    if (allDrinks) "Minuman" else "Makanan"
+                }
+            }
+
+            val itemsSummary = items.take(3).joinToString(", ") { "${it.qty}x ${it.menuName}" } +
+                if (items.size > 3) " +${items.size - 3} menu" else ""
+            val contextTag = when (orderType) {
+                OrderType.MAKAN_DI_TEMPAT -> if (tableNumber.isNotBlank()) "Meja $tableNumber" else "Makan di Tempat"
+                OrderType.BAWA_PULANG -> "Bawa Pulang"
+                OrderType.MAKOL -> platformName.ifBlank { "Makol" }
+                OrderType.PRE_ORDER -> "PO ${Formatters.formatDateIndonesian(pickupDateKey)}"
+            }
+            val baseNote = "Kasir $receipt ($contextTag): $itemsSummary" +
+                if (note.isNotBlank()) " • $note" else ""
+
+            val linkedTxIds = mutableListOf<String>()
+            val totalSplitsNet = nonZeroSplits.sumOf { it.amount }
+            nonZeroSplits.forEachIndexed { idx, split ->
+                val isFirstSplit = idx == 0
+                val txGross = if (orderType == OrderType.MAKOL && isFirstSplit) {
+                    (split.amount + platformFee).coerceAtLeast(split.amount)
+                } else {
+                    split.amount
+                }
+                val txFee = if (orderType == OrderType.MAKOL && isFirstSplit) platformFee else 0L
+                val txFeeMode = if (orderType == OrderType.MAKOL && isFirstSplit) feeInputMode else FeeInputMode.NONE
+                val txFeeVal = if (orderType == OrderType.MAKOL && isFirstSplit) feeInputValue else 0L
+
+                val txResult = repository.addTransaction(
+                    type = TransactionType.PEMASUKAN,
+                    entryKind = EntryKind.OPERASIONAL,
+                    amount = split.amount,
+                    grossAmount = txGross,
+                    platformFee = txFee,
+                    platformName = if (orderType == OrderType.MAKOL) platformName else "",
+                    feeInputMode = txFeeMode,
+                    feeInputValue = txFeeVal,
+                    category = txCategory,
+                    paymentMethod = split.paymentMethodEnum,
+                    note = baseNote.take(200),
+                    dateKey = todayKey,
+                    transactionAtMillis = now,
+                    actorRole = actorRole,
+                    emitNotification = false
+                )
+                txResult.getOrThrow().let { createdTx ->
+                    linkedTxIds.add(createdTx.id)
+                }
+            }
+
+            // Simpan / perbarui dokumen sales_orders
+            val orderRef = if (existingDraftId.isNullOrBlank()) {
+                db.collection("sales_orders").document()
+            } else {
+                db.collection("sales_orders").document(existingDraftId)
+            }
+            val itemsJson = SalesOrder.encodeOrderItems(items)
+            val paymentsJson = SalesOrder.encodePaymentSplits(nonZeroSplits)
+            val linkedJson = SalesOrder.encodeStringList(linkedTxIds)
+            val cleanPaid = if (orderType == OrderType.PRE_ORDER) {
+                totalSplitsNet
+            } else {
+                cashTenderedOrPaid.coerceAtLeast(totalSplitsNet)
+            }
+
+            val payload = hashMapOf<String, Any>(
+                "warungId" to WARUNG_ID,
+                "receiptNumber" to receipt,
+                "status" to OrderStatus.PAID.value,
+                "orderType" to orderType.value,
+                "tableNumber" to tableNumber.trim().take(20),
+                "platformName" to platformName.trim().take(40),
+                "platformFee" to platformFee.coerceAtLeast(0L),
+                "feeInputMode" to feeInputMode.value,
+                "feeInputValue" to feeInputValue.coerceAtLeast(0L),
+                "pickupDateKey" to pickupDateKey.trim(),
+                "downPayment" to downPayment.coerceAtLeast(0L),
+                "itemsJson" to itemsJson,
+                "subtotal" to subtotal.coerceAtLeast(0L),
+                "discountMode" to discountMode.value,
+                "discountValue" to discountValue.coerceAtLeast(0L),
+                "discountAmount" to discountAmount.coerceAtLeast(0L),
+                "finalTotal" to finalTotal.coerceAtLeast(0L),
+                "paidAmount" to cleanPaid,
+                "changeAmount" to changeAmount.coerceAtLeast(0L),
+                "paymentMethod" to paymentSummaryLabel.take(60),
+                "paymentsJson" to paymentsJson,
+                "linkedTransactionIdsJson" to linkedJson,
+                "note" to note.trim().take(200),
+                "cashierUid" to uid,
+                "cashierEmail" to email,
+                "cashierName" to name,
+                "cashierRole" to actorRole.value,
+                "dateKey" to todayKey,
+                "orderAtMillis" to now,
+                "updatedAtMillis" to now,
+                "cancelledByName" to "",
+                "cancelReason" to "",
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existingDraftId.isNullOrBlank()) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                orderRef.set(payload).await()
+            } else {
+                orderRef.update(payload).await()
+            }
+
+            // Kurangi stok menu yang mengaktifkan pelacakan stok
+            adjustMenuStockForItems(items = items, menusSnapshot = menusSnapshot, isRestoring = false)
+
+            // Kirim 1 notifikasi ringkas penjualan kasir
+            val timeDot = Formatters.formatTimeDotFromMillis(now)
+            val detailBracket = if (orderType == OrderType.MAKOL && platformName.isNotBlank()) {
+                "$platformName • Kasir $receipt"
+            } else {
+                "$paymentSummaryLabel • $contextTag"
+            }
+            repository.emitNotificationPublic(
+                kind = NotificationKind.NEW_TX,
+                title = "Penjualan Kasir Baru",
+                prefixText = "Pemasukan $txCategory",
+                amount = totalSplitsNet,
+                suffixText = "($detailBracket) oleh $name, $timeDot",
+                targetKind = NotificationTargetKind.TRANSACTION,
+                targetId = linkedTxIds.firstOrNull().orEmpty(),
+                actorRole = actorRole
+            )
+
+            repository.logActivity(
+                action = "KASIR_BAYAR",
+                detail = "Penjualan $receipt ($contextTag) ${Formatters.formatRupiah(totalSplitsNet)} via $paymentSummaryLabel",
+                actorRole = actorRole
+            )
+
+            Result.success(
+                SalesOrder(
+                    id = orderRef.id,
+                    warungId = WARUNG_ID,
+                    receiptNumber = receipt,
+                    status = OrderStatus.PAID.value,
+                    orderType = orderType.value,
+                    tableNumber = tableNumber.trim().take(20),
+                    platformName = platformName.trim().take(40),
+                    platformFee = platformFee.coerceAtLeast(0L),
+                    feeInputMode = feeInputMode.value,
+                    feeInputValue = feeInputValue.coerceAtLeast(0L),
+                    pickupDateKey = pickupDateKey.trim(),
+                    downPayment = downPayment.coerceAtLeast(0L),
+                    itemsJson = itemsJson,
+                    subtotal = subtotal.coerceAtLeast(0L),
+                    discountMode = discountMode.value,
+                    discountValue = discountValue.coerceAtLeast(0L),
+                    discountAmount = discountAmount.coerceAtLeast(0L),
+                    finalTotal = finalTotal.coerceAtLeast(0L),
+                    paidAmount = cleanPaid,
+                    changeAmount = changeAmount.coerceAtLeast(0L),
+                    paymentMethod = paymentSummaryLabel.take(60),
+                    paymentsJson = paymentsJson,
+                    linkedTransactionIdsJson = linkedJson,
+                    note = note.trim().take(200),
+                    cashierUid = uid,
+                    cashierEmail = email,
+                    cashierName = name,
+                    cashierRole = actorRole.value,
+                    dateKey = todayKey,
+                    orderAtMillis = now,
+                    updatedAtMillis = now
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun cancelOrReturnOrder(
+        order: SalesOrder,
+        targetStatus: OrderStatus,
+        reason: String,
+        menusSnapshot: List<MenuItem>,
+        actorRole: UserRole
+    ): Result<Unit> {
+        return try {
+            requireUserId()
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat membatalkan/meretur pesanan."
+            }
+            require(targetStatus == OrderStatus.CANCELLED || targetStatus == OrderStatus.RETURNED) {
+                "Status pembatalan tidak valid."
+            }
+            val now = System.currentTimeMillis()
+            val actorName = currentDisplayName()
+            val cleanReason = reason.trim().take(120).ifBlank { targetStatus.label }
+
+            db.collection("sales_orders").document(order.id).update(
+                mapOf(
+                    "status" to targetStatus.value,
+                    "cancelledByName" to actorName,
+                    "cancelReason" to cleanReason,
+                    "updatedAtMillis" to now,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            val linkedIds = order.parseLinkedTxIds()
+            linkedIds.forEach { txId ->
+                repository.softDeleteTransaction(
+                    transactionId = txId,
+                    summary = "${targetStatus.label} pesanan ${order.receiptNumber}",
+                    category = "Kasir",
+                    amount = order.paidAmount,
+                    paymentMethod = order.paymentMethod,
+                    actorRole = actorRole,
+                    emitNotification = false
+                )
+            }
+
+            if (order.orderStatusEnum == OrderStatus.PAID) {
+                adjustMenuStockForItems(
+                    items = order.parseItems(),
+                    menusSnapshot = menusSnapshot,
+                    isRestoring = true
+                )
+                val timeDot = Formatters.formatTimeDotFromMillis(now)
+                repository.emitNotificationPublic(
+                    kind = NotificationKind.DELETE_TX,
+                    title = "Pesanan ${targetStatus.label}",
+                    prefixText = "${targetStatus.label} ${order.receiptNumber}",
+                    amount = order.finalTotal,
+                    suffixText = "($cleanReason) oleh $actorName, $timeDot",
+                    targetKind = NotificationTargetKind.TRANSACTION,
+                    targetId = linkedIds.firstOrNull().orEmpty(),
+                    actorRole = actorRole
+                )
+            }
+
+            repository.logActivity(
+                action = if (targetStatus == OrderStatus.RETURNED) "RETUR_KASIR" else "BATAL_KASIR",
+                detail = "${targetStatus.label} ${order.receiptNumber} (${Formatters.formatRupiah(order.finalTotal)}) - $cleanReason",
+                actorRole = actorRole
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun adjustMenuStockForItems(
+        items: List<OrderItemLine>,
+        menusSnapshot: List<MenuItem>,
+        isRestoring: Boolean
+    ) {
+        val qtyByMenu = items.groupBy { it.menuId }.mapValues { (_, list) -> list.sumOf { it.qty } }
+        qtyByMenu.forEach { (menuId, totalQty) ->
+            if (menuId.isBlank() || totalQty <= 0) return@forEach
+            val localMenu = menusSnapshot.firstOrNull { it.id == menuId } ?: return@forEach
+            if (!localMenu.trackStock) return@forEach
+            try {
+                val ref = db.collection("menus").document(menuId)
+                val snap = ref.get().await()
+                val currentStock = snap.getLong("stockQty")?.toInt() ?: localMenu.stockQty
+                val updatedStock = if (isRestoring) {
+                    currentStock + totalQty
+                } else {
+                    (currentStock - totalQty).coerceAtLeast(0)
+                }
+                val updatedAvailable = if (updatedStock <= 0) false else (isRestoring || localMenu.available)
+                ref.update(
+                    mapOf(
+                        "stockQty" to updatedStock,
+                        "available" to updatedAvailable,
+                        "updatedAtMillis" to System.currentTimeMillis(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } catch (_: Exception) {
+                // Pembaruan stok tidak memblokir checkout utama
+            }
+        }
+    }
+}

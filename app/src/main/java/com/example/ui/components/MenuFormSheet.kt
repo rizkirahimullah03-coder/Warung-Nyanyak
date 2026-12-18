@@ -1,0 +1,732 @@
+package com.example.ui.components
+
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Fastfood
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.model.MenuItem
+import com.example.model.MenuOptionChoice
+import com.example.model.MenuOptionGroup
+import com.example.ui.theme.LocalWarungColors
+import com.example.ui.theme.PutihBersih
+import com.example.util.Formatters
+import com.example.util.ReceiptImageHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MenuFormSheet(
+    editingMenu: MenuItem?,
+    initialCostPrice: Long,
+    visibleCategories: List<String>,
+    isSaving: Boolean,
+    onAddCategory: (String, (String) -> Unit) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (
+        existingId: String?,
+        name: String,
+        category: String,
+        sellPrice: Long,
+        costPrice: Long,
+        available: Boolean,
+        favorite: Boolean,
+        bestSeller: Boolean,
+        trackStock: Boolean,
+        stockQty: Int,
+        lowStockThreshold: Int,
+        photoBase64: String,
+        variantsJson: String
+    ) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val palette = LocalWarungColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var name by remember(editingMenu) { mutableStateOf(editingMenu?.name.orEmpty()) }
+    var selectedCategory by remember(editingMenu, visibleCategories) {
+        mutableStateOf(
+            editingMenu?.category?.takeIf { it.isNotBlank() }
+                ?: visibleCategories.firstOrNull()
+                ?: "Makanan"
+        )
+    }
+    var sellPriceInput by remember(editingMenu) {
+        mutableStateOf(editingMenu?.sellPrice?.takeIf { it > 0L }?.toString().orEmpty())
+    }
+    var costPriceInput by remember(editingMenu, initialCostPrice) {
+        mutableStateOf(initialCostPrice.takeIf { it > 0L }?.toString().orEmpty())
+    }
+    var available by remember(editingMenu) { mutableStateOf(editingMenu?.available ?: true) }
+    var favorite by remember(editingMenu) { mutableStateOf(editingMenu?.favorite ?: false) }
+    var bestSeller by remember(editingMenu) { mutableStateOf(editingMenu?.bestSeller ?: false) }
+    var trackStock by remember(editingMenu) { mutableStateOf(editingMenu?.trackStock ?: false) }
+    var stockQtyInput by remember(editingMenu) {
+        mutableStateOf((editingMenu?.stockQty ?: 20).toString())
+    }
+    var lowThresholdInput by remember(editingMenu) {
+        mutableStateOf((editingMenu?.lowStockThreshold ?: 5).toString())
+    }
+    var photoBase64 by remember(editingMenu) { mutableStateOf(editingMenu?.photoBase64.orEmpty()) }
+    var isProcessingPhoto by remember { mutableStateOf(false) }
+
+    val variantGroups = remember(editingMenu) {
+        mutableStateListOf<MenuOptionGroup>().apply {
+            editingMenu?.parseVariantGroups()?.let { addAll(it) }
+        }
+    }
+
+    var showNewCategoryDialog by remember { mutableStateOf(false) }
+    var newCategoryName by remember { mutableStateOf("") }
+
+    var editingChoiceTargetIndex by remember { mutableStateOf<Int?>(null) }
+    var newChoiceLabel by remember { mutableStateOf("") }
+    var newChoicePriceInput by remember { mutableStateOf("") }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            isProcessingPhoto = true
+            scope.launch {
+                try {
+                    val encoded = withContext(Dispatchers.IO) {
+                        ReceiptImageHelper.compressUriToBase64(context, uri, maxBase64Length = 140_000)
+                    }
+                    photoBase64 = encoded
+                } catch (e: Exception) {
+                    Toast.makeText(context, e.message ?: "Gagal memproses foto", Toast.LENGTH_LONG).show()
+                } finally {
+                    isProcessingPhoto = false
+                }
+            }
+        }
+    }
+
+    val sellPrice = sellPriceInput.toLongOrNull() ?: 0L
+    val costPrice = costPriceInput.toLongOrNull() ?: 0L
+    val marginPerPortion = sellPrice - costPrice
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (editingMenu == null) "Tambah Menu Produk" else "Ubah Menu Produk",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "Tutup")
+                }
+            }
+
+            // Foto Menu via Android Photo Picker
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val decodedPhoto = remember(photoBase64) {
+                    ReceiptImageHelper.decodeBase64ToImageBitmap(photoBase64)
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                ) {
+                    if (decodedPhoto != null) {
+                        Image(
+                            bitmap = decodedPhoto,
+                            contentDescription = "Foto Menu",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = Icons.Default.Fastfood,
+                                contentDescription = "Belum ada foto menu",
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !isProcessingPhoto,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isProcessingPhoto) "Memproses..." else if (photoBase64.isBlank()) "Pilih Foto Menu" else "Ganti Foto Menu")
+                    }
+                    if (photoBase64.isNotBlank()) {
+                        TextButton(onClick = { photoBase64 = "" }) {
+                            Text("Hapus Foto", color = palette.expense)
+                        }
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = { if (it.length <= 60) name = it },
+                label = { Text("Nama Menu") },
+                placeholder = { Text("Contoh: Nasi Goreng Nyanyak") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("menu_name_input")
+            )
+
+            // Kategori Menu + Kategori Baru
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Kategori Menu", style = MaterialTheme.typography.titleSmall)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val allChoices = remember(visibleCategories, selectedCategory) {
+                        (visibleCategories + selectedCategory).distinct().filter { it.isNotBlank() }
+                    }
+                    allChoices.forEach { cat ->
+                        val selected = selectedCategory == cat
+                        FilterChip(
+                            selected = selected,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(cat) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = PutihBersih
+                            )
+                        )
+                    }
+                    FilterChip(
+                        selected = false,
+                        onClick = { showNewCategoryDialog = true },
+                        leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Kategori Baru") }
+                    )
+                }
+            }
+
+            // Harga Jual & Harga Modal (Rahasia CEO & Owner)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = sellPriceInput,
+                    onValueChange = { raw -> sellPriceInput = raw.filter { it.isDigit() }.take(9) },
+                    label = { Text("Harga Jual (Rp)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("menu_sell_price_input")
+                )
+                OutlinedTextField(
+                    value = costPriceInput,
+                    onValueChange = { raw -> costPriceInput = raw.filter { it.isDigit() }.take(9) },
+                    label = { Text("Harga Modal (Rp)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("menu_cost_price_input")
+                )
+            }
+
+            Surface(
+                color = if (marginPerPortion >= 0) palette.incomeContainer else palette.expenseContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Estimasi Laba Kotor / Porsi",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        text = Formatters.formatRupiah(marginPerPortion),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (marginPerPortion >= 0) palette.income else palette.expense
+                    )
+                }
+            }
+
+            // Status Ketersediaan, Favorit & Terlaris
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Status Tersedia", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = if (available) "Menu tampil siap dijual di Kasir" else "Ditandai Habis sementara",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = available, onCheckedChange = { available = it })
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = favorite,
+                    onClick = { favorite = !favorite },
+                    leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Menu Favorit") }
+                )
+                FilterChip(
+                    selected = bestSeller,
+                    onClick = { bestSeller = !bestSeller },
+                    leadingIcon = { Icon(Icons.Default.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Terlaris") }
+                )
+            }
+
+            // Stok Opsional
+            HorizontalDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Pantau Stok (Opsional)", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "Kurangi stok otomatis saat terjual & beri peringatan menipis",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = trackStock, onCheckedChange = { trackStock = it })
+            }
+
+            if (trackStock) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = stockQtyInput,
+                        onValueChange = { raw -> stockQtyInput = raw.filter { it.isDigit() }.take(5) },
+                        label = { Text("Sisa Stok") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = lowThresholdInput,
+                        onValueChange = { raw -> lowThresholdInput = raw.filter { it.isDigit() }.take(4) },
+                        label = { Text("Batas Menipis") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Varian & Tambahan per Menu
+            HorizontalDivider()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Varian & Tambahan (Opsional)", style = MaterialTheme.typography.titleSmall)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            variantGroups.add(
+                                MenuOptionGroup(
+                                    title = "Porsi",
+                                    multiSelect = false,
+                                    options = listOf(
+                                        MenuOptionChoice("Biasa", 0L),
+                                        MenuOptionChoice("Jumbo", 5000L)
+                                    )
+                                )
+                            )
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) { Text("+ Porsi") }
+                    OutlinedButton(
+                        onClick = {
+                            variantGroups.add(
+                                MenuOptionGroup(
+                                    title = "Level Pedas",
+                                    multiSelect = false,
+                                    options = listOf(
+                                        MenuOptionChoice("Tidak Pedas", 0L),
+                                        MenuOptionChoice("Sedang", 0L),
+                                        MenuOptionChoice("Pedas", 0L),
+                                        MenuOptionChoice("Ekstra Pedas", 2000L)
+                                    )
+                                )
+                            )
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) { Text("+ Level Pedas") }
+                    OutlinedButton(
+                        onClick = {
+                            variantGroups.add(
+                                MenuOptionGroup(
+                                    title = "Suhu",
+                                    multiSelect = false,
+                                    options = listOf(
+                                        MenuOptionChoice("Es / Dingin", 0L),
+                                        MenuOptionChoice("Panas / Hangat", 0L)
+                                    )
+                                )
+                            )
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) { Text("+ Es/Panas") }
+                    OutlinedButton(
+                        onClick = {
+                            variantGroups.add(
+                                MenuOptionGroup(
+                                    title = "Tambahan Topping",
+                                    multiSelect = true,
+                                    options = listOf(
+                                        MenuOptionChoice("Telur Ceplok", 4000L),
+                                        MenuOptionChoice("Kerupuk", 2000L)
+                                    )
+                                )
+                            )
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) { Text("+ Tambahan") }
+                }
+
+                variantGroups.forEachIndexed { groupIdx, group ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = group.title,
+                                    onValueChange = { title ->
+                                        variantGroups[groupIdx] = group.copy(title = title.take(30))
+                                    },
+                                    label = { Text("Nama Grup Varian") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { variantGroups.removeAt(groupIdx) }) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Hapus grup varian",
+                                        tint = palette.expense
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (group.multiSelect) "Boleh pilih banyak (Tambahan)" else "Pilih satu (Varian)",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                                Switch(
+                                    checked = group.multiSelect,
+                                    onCheckedChange = { multi ->
+                                        variantGroups[groupIdx] = group.copy(multiSelect = multi)
+                                    }
+                                )
+                            }
+
+                            group.options.forEachIndexed { optIdx, choice ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (choice.extraPrice > 0L) {
+                                            "${choice.label} (+${Formatters.formatRupiah(choice.extraPrice)})"
+                                        } else {
+                                            "${choice.label} (Gratis)"
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            val updated = group.options.toMutableList().apply { removeAt(optIdx) }
+                                            variantGroups[groupIdx] = group.copy(options = updated)
+                                        }
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Hapus opsi ${choice.label}",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            TextButton(
+                                onClick = {
+                                    newChoiceLabel = ""
+                                    newChoicePriceInput = ""
+                                    editingChoiceTargetIndex = groupIdx
+                                }
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Tambah Pilihan di ${group.title}")
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+                onClick = {
+                    if (name.isBlank()) {
+                        Toast.makeText(context, "Nama menu wajib diisi.", Toast.LENGTH_SHORT).show()
+                        return@Button
+                    }
+                    onSave(
+                        editingMenu?.id,
+                        name.trim(),
+                        selectedCategory,
+                        sellPrice,
+                        costPrice,
+                        available,
+                        favorite,
+                        bestSeller,
+                        trackStock,
+                        stockQtyInput.toIntOrNull() ?: 0,
+                        lowThresholdInput.toIntOrNull() ?: 5,
+                        photoBase64,
+                        MenuItem.encodeVariantGroups(variantGroups)
+                    )
+                },
+                enabled = !isSaving && !isProcessingPhoto,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = PutihBersih
+                ),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .testTag("save_menu_button")
+            ) {
+                Text(
+                    text = if (isSaving) "Menyimpan..." else if (editingMenu == null) "Simpan Menu" else "Perbarui Menu",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+    }
+
+    if (showNewCategoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showNewCategoryDialog = false },
+            title = { Text("Kategori Menu Baru") },
+            text = {
+                OutlinedTextField(
+                    value = newCategoryName,
+                    onValueChange = { if (it.length <= 40) newCategoryName = it },
+                    label = { Text("Nama Kategori") },
+                    placeholder = { Text("Misal: Camilan / Sambal") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cleaned = newCategoryName.trim()
+                        if (cleaned.isNotBlank()) {
+                            onAddCategory(cleaned) { added ->
+                                selectedCategory = added
+                            }
+                            newCategoryName = ""
+                            showNewCategoryDialog = false
+                        }
+                    }
+                ) { Text("Tambah") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewCategoryDialog = false }) { Text("Batal") }
+            }
+        )
+    }
+
+    editingChoiceTargetIndex?.let { gIdx ->
+        AlertDialog(
+            onDismissRequest = { editingChoiceTargetIndex = null },
+            title = { Text("Tambah Pilihan Varian") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newChoiceLabel,
+                        onValueChange = { if (it.length <= 35) newChoiceLabel = it },
+                        label = { Text("Nama Pilihan") },
+                        placeholder = { Text("Misal: Keju / Jumbo") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newChoicePriceInput,
+                        onValueChange = { raw -> newChoicePriceInput = raw.filter { it.isDigit() }.take(8) },
+                        label = { Text("Tambahan Harga (Rp, 0 jika gratis)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val lbl = newChoiceLabel.trim()
+                        if (lbl.isNotBlank() && gIdx in variantGroups.indices) {
+                            val group = variantGroups[gIdx]
+                            val extra = newChoicePriceInput.toLongOrNull() ?: 0L
+                            variantGroups[gIdx] = group.copy(
+                                options = group.options + MenuOptionChoice(label = lbl, extraPrice = extra)
+                            )
+                            editingChoiceTargetIndex = null
+                        }
+                    }
+                ) { Text("Tambahkan") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingChoiceTargetIndex = null }) { Text("Batal") }
+            }
+        )
+    }
+}

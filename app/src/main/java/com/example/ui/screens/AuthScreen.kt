@@ -63,7 +63,6 @@ import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOut
-import com.example.ui.components.WnMonogramLogo
 import com.example.ui.theme.EmasAksen
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
@@ -125,28 +124,22 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    shadowElevation = 10.dp,
+                    border = BorderStroke(2.dp, EmasAksen.copy(alpha = 0.7f)),
+                    color = PutihBersih,
+                    modifier = Modifier.size(92.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(26.dp),
-                        shadowElevation = 10.dp,
-                        border = BorderStroke(2.dp, EmasAksen.copy(alpha = 0.7f)),
-                        color = PutihBersih,
-                        modifier = Modifier.size(92.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_warung_logo_nyanyak),
-                            contentDescription = "Logo Kas Warung Nyanyak",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(6.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                        )
-                    }
-                    WnMonogramLogo(size = 56.dp)
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_warung_logo_nyanyak),
+                        contentDescription = "Logo Kas Warung Nyanyak",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
