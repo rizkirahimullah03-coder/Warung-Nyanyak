@@ -9,12 +9,14 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.example.model.ActivityLogEntry
 import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
+import com.example.model.MakolPlatform
 import com.example.model.TransactionType
 import com.example.model.WarungCategory
-import com.example.model.WarungConfig
 import com.example.model.WarungTransaction
+import com.example.model.WarungUser
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -57,6 +59,7 @@ object ReportExporter {
             .filter { it.transactionType == TransactionType.PENGELUARAN }
             .sumOf { it.amount }
         val labaBersih = totalPemasukan - totalPengeluaran
+        val makolTx = transactions.filter { it.isMakol }
 
         val pdf = PdfDocument()
         val pageWidth = 595
@@ -64,16 +67,20 @@ object ReportExporter {
         val margin = 36f
         val contentWidth = pageWidth - margin * 2
 
-        val redPaint = Paint().apply {
-            color = Color.parseColor("#C62828")
+        val maroonPaint = Paint().apply {
+            color = Color.parseColor("#800020")
             style = Paint.Style.FILL
         }
-        val lightRedPaint = Paint().apply {
-            color = Color.parseColor("#FFF5F5")
+        val goldLinePaint = Paint().apply {
+            color = Color.parseColor("#C99E2C")
+            strokeWidth = 2.5f
+        }
+        val lightPaint = Paint().apply {
+            color = Color.parseColor("#FAF6F7")
             style = Paint.Style.FILL
         }
         val borderPaint = Paint().apply {
-            color = Color.parseColor("#E5C7C7")
+            color = Color.parseColor("#E8DDDD")
             strokeWidth = 1f
             style = Paint.Style.STROKE
         }
@@ -84,67 +91,61 @@ object ReportExporter {
             isAntiAlias = true
         }
         val whiteSubPaint = Paint().apply {
-            color = Color.parseColor("#FFE4E4")
+            color = Color.parseColor("#FBE9EC")
             textSize = 11f
             isAntiAlias = true
         }
         val headingPaint = Paint().apply {
-            color = Color.parseColor("#1F1414")
+            color = Color.parseColor("#1A1113")
             textSize = 13f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }
         val labelPaint = Paint().apply {
-            color = Color.parseColor("#6B5353")
+            color = Color.parseColor("#6B595D")
             textSize = 10f
             isAntiAlias = true
         }
         val valuePaint = Paint().apply {
-            color = Color.parseColor("#1F1414")
+            color = Color.parseColor("#1A1113")
             textSize = 13f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }
-        val incomePaint = Paint(valuePaint).apply {
-            color = Color.parseColor("#15803D")
-        }
-        val expensePaint = Paint(valuePaint).apply {
-            color = Color.parseColor("#C62828")
-        }
+        val incomePaint = Paint(valuePaint).apply { color = Color.parseColor("#15803D") }
+        val expensePaint = Paint(valuePaint).apply { color = Color.parseColor("#B91C1C") }
         val tableHeaderPaint = Paint().apply {
             color = Color.WHITE
-            textSize = 9.5f
+            textSize = 9f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }
         val cellPaint = Paint().apply {
-            color = Color.parseColor("#1F1414")
-            textSize = 9f
+            color = Color.parseColor("#1A1113")
+            textSize = 8.5f
             isAntiAlias = true
         }
-        val cellRightPaint = Paint(cellPaint).apply {
-            textAlign = Paint.Align.RIGHT
-        }
+        val cellRightPaint = Paint(cellPaint).apply { textAlign = Paint.Align.RIGHT }
 
         var pageNumber = 1
         var page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
         var canvas = page.canvas
 
-        canvas.drawRect(0f, 0f, pageWidth.toFloat(), 86f, redPaint)
+        canvas.drawRect(0f, 0f, pageWidth.toFloat(), 86f, maroonPaint)
+        canvas.drawLine(0f, 86f, pageWidth.toFloat(), 86f, goldLinePaint)
         canvas.drawText("KAS WARUNG NYANYAK", margin, 36f, whiteTitlePaint)
         canvas.drawText("Laporan Keuangan - $periodTitle ($periodSubtitle)", margin, 56f, whiteSubPaint)
         val printedAt = SimpleDateFormat("dd MMM yyyy HH:mm", Locale.forLanguageTag("id-ID")).format(Date())
         canvas.drawText("Dicetak: $printedAt", margin, 72f, whiteSubPaint)
 
         var y = 106f
-
         val boxGap = 10f
         val boxWidth = (contentWidth - boxGap * 2) / 3f
         val boxHeight = 56f
 
         fun drawSummaryBox(index: Int, title: String, amountText: String, amountColorPaint: Paint) {
             val left = margin + index * (boxWidth + boxGap)
-            canvas.drawRoundRect(left, y, left + boxWidth, y + boxHeight, 8f, 8f, lightRedPaint)
+            canvas.drawRoundRect(left, y, left + boxWidth, y + boxHeight, 8f, 8f, lightPaint)
             canvas.drawRoundRect(left, y, left + boxWidth, y + boxHeight, 8f, 8f, borderPaint)
             canvas.drawText(title, left + 10f, y + 20f, labelPaint)
             canvas.drawText(amountText, left + 10f, y + 41f, amountColorPaint)
@@ -159,19 +160,39 @@ object ReportExporter {
             if (labaBersih >= 0) incomePaint else expensePaint
         )
 
-        y += boxHeight + 22f
+        y += boxHeight + 18f
+
+        if (makolTx.isNotEmpty()) {
+            canvas.drawText("Ringkasan Makol (Makan Online)", margin, y, headingPaint)
+            y += 10f
+            val grouped = makolTx.groupBy { it.platformName.ifBlank { "Lainnya" } }
+            grouped.forEach { (plat, list) ->
+                val kotor = list.sumOf { it.effectiveGrossAmount }
+                val pot = list.sumOf { it.platformFee }
+                val bersih = list.sumOf { it.amount }
+                canvas.drawText(
+                    "• $plat (${list.size}x): Kotor ${Formatters.formatRupiah(kotor)} | Potongan -${Formatters.formatRupiah(pot)} | Bersih ${Formatters.formatRupiah(bersih)}",
+                    margin + 6f,
+                    y + 12f,
+                    cellPaint
+                )
+                y += 16f
+            }
+            y += 8f
+        }
+
         canvas.drawText("Daftar Transaksi (${transactions.size} catatan)", margin, y, headingPaint)
         y += 12f
 
         fun drawTableHeader(c: Canvas, topY: Float): Float {
-            c.drawRect(margin, topY, margin + contentWidth, topY + 22f, redPaint)
+            c.drawRect(margin, topY, margin + contentWidth, topY + 22f, maroonPaint)
             c.drawText("Tanggal", margin + 6f, topY + 14f, tableHeaderPaint)
-            c.drawText("Jenis", margin + 74f, topY + 14f, tableHeaderPaint)
-            c.drawText("Kategori", margin + 130f, topY + 14f, tableHeaderPaint)
+            c.drawText("Jenis", margin + 68f, topY + 14f, tableHeaderPaint)
+            c.drawText("Kategori / Platform", margin + 114f, topY + 14f, tableHeaderPaint)
             c.drawText("Bayar", margin + 216f, topY + 14f, tableHeaderPaint)
-            c.drawText("Catatan / Pencatat", margin + 272f, topY + 14f, tableHeaderPaint)
+            c.drawText("Catatan / Pencatat", margin + 286f, topY + 14f, tableHeaderPaint)
             val rightHeader = Paint(tableHeaderPaint).apply { textAlign = Paint.Align.RIGHT }
-            c.drawText("Nominal", margin + contentWidth - 6f, topY + 14f, rightHeader)
+            c.drawText("Nominal Bersih", margin + contentWidth - 6f, topY + 14f, rightHeader)
             return topY + 22f
         }
 
@@ -193,7 +214,7 @@ object ReportExporter {
                 }
 
                 if (index % 2 == 1) {
-                    canvas.drawRect(margin, y, margin + contentWidth, y + rowHeight, lightRedPaint)
+                    canvas.drawRect(margin, y, margin + contentWidth, y + rowHeight, lightPaint)
                 }
                 canvas.drawLine(margin, y + rowHeight, margin + contentWidth, y + rowHeight, borderPaint)
 
@@ -201,20 +222,22 @@ object ReportExporter {
                 canvas.drawText(Formatters.formatDateIndonesian(tx.dateKey), margin + 6f, textY, cellPaint)
                 canvas.drawText(
                     if (tx.transactionType == TransactionType.PEMASUKAN) "Masuk" else "Keluar",
-                    margin + 74f,
+                    margin + 68f,
                     textY,
                     cellPaint
                 )
-                canvas.drawText(tx.category.take(14), margin + 130f, textY, cellPaint)
-                canvas.drawText(tx.paymentMethod.take(10), margin + 216f, textY, cellPaint)
-                val noteDisplay = "${tx.note.ifBlank { "-" }.take(18)} (${tx.recorderDisplayName.take(10)})"
-                canvas.drawText(noteDisplay, margin + 272f, textY, cellPaint)
+                val catPlat = if (tx.platformName.isNotBlank()) "${tx.category} (${tx.platformName})" else tx.category
+                canvas.drawText(catPlat.take(18), margin + 114f, textY, cellPaint)
+                canvas.drawText(tx.paymentMethod.take(14), margin + 216f, textY, cellPaint)
+                val feeTag = if (tx.platformFee > 0L) " Pot:${Formatters.formatCompactRupiah(tx.platformFee)}" else ""
+                val noteDisplay = "${tx.note.ifBlank { "-" }.take(15)}$feeTag (${tx.recorderDisplayName.take(8)})"
+                canvas.drawText(noteDisplay.take(28), margin + 286f, textY, cellPaint)
 
                 val amountPaint = Paint(cellRightPaint).apply {
                     color = if (tx.transactionType == TransactionType.PEMASUKAN) {
                         Color.parseColor("#15803D")
                     } else {
-                        Color.parseColor("#C62828")
+                        Color.parseColor("#B91C1C")
                     }
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 }
@@ -224,9 +247,7 @@ object ReportExporter {
         }
 
         pdf.finishPage(page)
-        FileOutputStream(outFile).use { fos ->
-            pdf.writeTo(fos)
-        }
+        FileOutputStream(outFile).use { fos -> pdf.writeTo(fos) }
         pdf.close()
         return outFile
     }
@@ -247,23 +268,49 @@ object ReportExporter {
             .filter { it.transactionType == TransactionType.PENGELUARAN }
             .sumOf { it.amount }
         val labaBersih = totalPemasukan - totalPengeluaran
+        val makolTx = transactions.filter { it.isMakol }
 
-        val summaryRows = listOf(
+        val summaryRows = mutableListOf(
             listOf(CellValue.Text("LAPORAN KEUANGAN KAS WARUNG NYANYAK", bold = true)),
             listOf(CellValue.Text("Periode", bold = true), CellValue.Text("$periodTitle ($periodSubtitle)")),
             listOf(CellValue.Text("Jumlah Transaksi", bold = true), CellValue.Number(transactions.size.toLong())),
-            listOf(CellValue.Text("Total Pemasukan (Rp)", bold = true), CellValue.Number(totalPemasukan)),
+            listOf(CellValue.Text("Total Pemasukan Bersih (Rp)", bold = true), CellValue.Number(totalPemasukan)),
             listOf(CellValue.Text("Total Pengeluaran (Rp)", bold = true), CellValue.Number(totalPengeluaran)),
             listOf(CellValue.Text("Laba Bersih (Rp)", bold = true), CellValue.Number(labaBersih))
         )
+
+        if (makolTx.isNotEmpty()) {
+            summaryRows.add(listOf(CellValue.Text("")))
+            summaryRows.add(
+                listOf(
+                    CellValue.Text("RINGKASAN MAKOL PER PLATFORM", bold = true),
+                    CellValue.Text("Kotor (Rp)", bold = true),
+                    CellValue.Text("Potongan (Rp)", bold = true),
+                    CellValue.Text("Bersih (Rp)", bold = true)
+                )
+            )
+            makolTx.groupBy { it.platformName.ifBlank { "Lainnya" } }.forEach { (plat, list) ->
+                summaryRows.add(
+                    listOf(
+                        CellValue.Text(plat),
+                        CellValue.Number(list.sumOf { it.effectiveGrossAmount }),
+                        CellValue.Number(list.sumOf { it.platformFee }),
+                        CellValue.Number(list.sumOf { it.amount })
+                    )
+                )
+            }
+        }
 
         val detailHeader = listOf(
             CellValue.Text("No", bold = true),
             CellValue.Text("Tanggal", bold = true),
             CellValue.Text("Jenis", bold = true),
             CellValue.Text("Kategori", bold = true),
+            CellValue.Text("Platform", bold = true),
             CellValue.Text("Metode Bayar", bold = true),
-            CellValue.Text("Nominal (Rp)", bold = true),
+            CellValue.Text("Kotor (Rp)", bold = true),
+            CellValue.Text("Potongan (Rp)", bold = true),
+            CellValue.Text("Bersih (Rp)", bold = true),
             CellValue.Text("Catatan", bold = true),
             CellValue.Text("Pencatat", bold = true),
             CellValue.Text("Pengubah Terakhir", bold = true)
@@ -276,7 +323,10 @@ object ReportExporter {
                     CellValue.Text(tx.dateKey),
                     CellValue.Text(tx.transactionType.label),
                     CellValue.Text(tx.category),
+                    CellValue.Text(tx.platformName.ifBlank { "-" }),
                     CellValue.Text(tx.paymentMethod),
+                    CellValue.Number(tx.effectiveGrossAmount),
+                    CellValue.Number(tx.platformFee),
                     CellValue.Number(tx.amount),
                     CellValue.Text(tx.note.ifBlank { "-" }),
                     CellValue.Text(tx.recorderDisplayName),
@@ -291,11 +341,11 @@ object ReportExporter {
             writeZipEntry(zip, "xl/workbook.xml", WORKBOOK_XML)
             writeZipEntry(zip, "xl/_rels/workbook.xml.rels", WORKBOOK_RELS_XML)
             writeZipEntry(zip, "xl/styles.xml", STYLES_XML)
-            writeZipEntry(zip, "xl/worksheets/sheet1.xml", buildSheetXml(summaryRows, listOf(28, 34)))
+            writeZipEntry(zip, "xl/worksheets/sheet1.xml", buildSheetXml(summaryRows, listOf(30, 22, 18, 18)))
             writeZipEntry(
                 zip,
                 "xl/worksheets/sheet2.xml",
-                buildSheetXml(detailRows, listOf(6, 14, 15, 18, 15, 18, 30, 22, 22))
+                buildSheetXml(detailRows, listOf(6, 14, 15, 16, 14, 16, 16, 16, 16, 28, 20, 20))
             )
         }
 
@@ -304,11 +354,13 @@ object ReportExporter {
 
     fun exportBackupJson(
         context: Context,
-        config: WarungConfig,
+        users: List<WarungUser>,
+        platforms: List<MakolPlatform>,
         categories: List<WarungCategory>,
         transactions: List<WarungTransaction>,
         cashClosings: List<CashClosingRecord>,
-        debts: List<DebtRecord>
+        debts: List<DebtRecord>,
+        activityLogs: List<ActivityLogEntry>
     ): File {
         val fileName = "Cadangan_Kas_Warung_Nyanyak_${safeFileStamp()}.json"
         val outFile = File(exportsDir(context), fileName)
@@ -316,10 +368,24 @@ object ReportExporter {
         val root = JSONObject().apply {
             put("app", "Kas Warung Nyanyak")
             put("exportedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date()))
-            put("warungConfig", JSONObject().apply {
-                put("ownerEmail", config.ownerEmail)
-                put("allowedEmails", JSONArray(config.allowedEmails))
-                put("warungName", config.warungName)
+            put("users", JSONArray().apply {
+                users.forEach { u ->
+                    put(JSONObject().apply {
+                        put("email", u.email)
+                        put("role", u.role)
+                        put("displayName", u.displayName)
+                        put("active", u.active)
+                    })
+                }
+            })
+            put("platforms", JSONArray().apply {
+                platforms.forEach { p ->
+                    put(JSONObject().apply {
+                        put("id", p.id)
+                        put("name", p.name)
+                        put("hidden", p.hidden)
+                    })
+                }
             })
             put("categories", JSONArray().apply {
                 categories.forEach { c ->
@@ -339,22 +405,23 @@ object ReportExporter {
                         put("entryKind", t.entryKind)
                         put("type", t.type)
                         put("amount", t.amount)
+                        put("grossAmount", t.grossAmount)
+                        put("platformFee", t.platformFee)
+                        put("platformName", t.platformName)
                         put("category", t.category)
                         put("paymentMethod", t.paymentMethod)
                         put("targetPaymentMethod", t.targetPaymentMethod)
                         put("note", t.note)
-                        put("hasReceiptPhoto", t.receiptPhotoBase64.isNotBlank())
                         put("receiptPhotoBase64", t.receiptPhotoBase64)
                         put("dateKey", t.dateKey)
                         put("transactionAtMillis", t.transactionAtMillis)
                         put("createdByEmail", t.createdByEmail)
                         put("createdByName", t.createdByName)
+                        put("createdByRole", t.createdByRole)
                         put("updatedByEmail", t.updatedByEmail)
                         put("updatedByName", t.updatedByName)
                         put("updatedAtMillis", t.updatedAtMillis)
                         put("deletedAtMillis", t.deletedAtMillis)
-                        put("deletedByEmail", t.deletedByEmail)
-                        put("deletedByName", t.deletedByName)
                     })
                 }
             })
@@ -392,6 +459,19 @@ object ReportExporter {
                         put("paymentsJson", d.paymentsJson)
                         put("createdByName", d.createdByName)
                         put("createdAtMillis", d.createdAtMillis)
+                    })
+                }
+            })
+            put("activityLogs", JSONArray().apply {
+                activityLogs.forEach { log ->
+                    put(JSONObject().apply {
+                        put("id", log.id)
+                        put("action", log.action)
+                        put("detail", log.detail)
+                        put("actorEmail", log.actorEmail)
+                        put("actorName", log.actorName)
+                        put("actorRole", log.actorRole)
+                        put("timestampMillis", log.timestampMillis)
                     })
                 }
             })

@@ -8,15 +8,29 @@ const fs = require("node:fs");
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
-const OWNER_UID = "owner_uid_1";
-const OWNER_EMAIL = "rizkirahimullah03@gmail.com";
-const WIFE_UID = "wife_uid_2";
-const WIFE_EMAIL = "istri.nyanyak@gmail.com";
-const STRANGER_UID = "stranger_uid_3";
+const CEO_UID = "ceo_uid_1";
+const CEO_EMAIL = "rizkirahimullah03@gmail.com";
+const OWNER_UID = "owner_uid_2";
+const OWNER_EMAIL = "istri.owner@gmail.com";
+const STAF_UID = "staf_uid_3";
+const STAF_EMAIL = "kasir.staf@gmail.com";
+const STRANGER_UID = "stranger_uid_4";
 const STRANGER_EMAIL = "orang.asing@gmail.com";
 
 const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
+
+function jakartaToday() {
+  const jkt = new Date(Date.now() + 7 * 3600 * 1000);
+  return jkt.toISOString().slice(0, 10);
+}
+
+function ceoDb() {
+  return testEnv.authenticatedContext(CEO_UID, {
+    email: CEO_EMAIL,
+    email_verified: true,
+  }).firestore();
+}
 
 function ownerDb() {
   return testEnv.authenticatedContext(OWNER_UID, {
@@ -25,9 +39,9 @@ function ownerDb() {
   }).firestore();
 }
 
-function wifeDb() {
-  return testEnv.authenticatedContext(WIFE_UID, {
-    email: WIFE_EMAIL,
+function stafDb() {
+  return testEnv.authenticatedContext(STAF_UID, {
+    email: STAF_EMAIL,
     email_verified: true,
   }).firestore();
 }
@@ -39,14 +53,34 @@ function strangerDb() {
   }).firestore();
 }
 
-async function seedConfig(emails = [OWNER_EMAIL, WIFE_EMAIL]) {
+async function seedUsers() {
   await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
     const past = new Date(Date.now() - 10000);
-    await context.firestore().collection("warung_config").doc("main").set({
-      ownerEmail: OWNER_EMAIL,
-      allowedEmails: emails,
-      warungName: "Warung Nyanyak",
-      updatedByUid: OWNER_UID,
+    await db.collection("users").doc(CEO_EMAIL).set({
+      email: CEO_EMAIL,
+      role: "CEO",
+      displayName: "Rizki CEO",
+      active: true,
+      addedByEmail: CEO_EMAIL,
+      createdAt: past,
+      updatedAt: past,
+    });
+    await db.collection("users").doc(OWNER_EMAIL).set({
+      email: OWNER_EMAIL,
+      role: "OWNER",
+      displayName: "Istri Owner",
+      active: true,
+      addedByEmail: CEO_EMAIL,
+      createdAt: past,
+      updatedAt: past,
+    });
+    await db.collection("users").doc(STAF_EMAIL).set({
+      email: STAF_EMAIL,
+      role: "STAF",
+      displayName: "Kasir Staf",
+      active: true,
+      addedByEmail: CEO_EMAIL,
       createdAt: past,
       updatedAt: past,
     });
@@ -77,93 +111,100 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated and stranger users are denied across all collections", async () => {
-  await seedConfig();
+test("Unauthenticated and unregistered users are denied everywhere", async () => {
+  await seedUsers();
   const unauth = testEnv.unauthenticatedContext().firestore();
-  await assertFails(unauth.collection("warung_config").doc("main").get());
-  await assertFails(unauth.collection("transactions").where("allowedEmails", "array-contains", OWNER_EMAIL).get());
-  await assertFails(unauth.collection("categories").where("allowedEmails", "array-contains", OWNER_EMAIL).get());
-  await assertFails(unauth.collection("cash_closings").where("allowedEmails", "array-contains", OWNER_EMAIL).get());
-  await assertFails(unauth.collection("debts").where("allowedEmails", "array-contains", OWNER_EMAIL).get());
+  await assertFails(unauth.collection("users").get());
+  await assertFails(unauth.collection("transactions").get());
+  await assertFails(unauth.collection("activity_logs").get());
 
   const stranger = strangerDb();
-  await assertFails(stranger.collection("warung_config").doc("main").get());
-  await assertFails(stranger.collection("transactions").where("allowedEmails", "array-contains", OWNER_EMAIL).get());
-  await assertFails(stranger.collection("debts").where("allowedEmails", "array-contains", OWNER_EMAIL).get());
+  await assertFails(stranger.collection("users").doc(CEO_EMAIL).get());
+  await assertFails(stranger.collection("transactions").get());
+  await assertFails(stranger.collection("categories").get());
+  await assertFails(stranger.collection("debts").get());
 });
 
-test("Owner config strictly enforces max 2 emails (owner and wife)", async () => {
+test("Only CEO can manage user roles, view activity logs, and permanently delete", async () => {
+  await seedUsers();
   const past = new Date(Date.now() - 5000);
+  const ceo = ceoDb();
   const owner = ownerDb();
-  await assertSucceeds(
-    owner.collection("warung_config").doc("main").set({
-      ownerEmail: OWNER_EMAIL,
-      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL],
-      warungName: "Warung Nyanyak",
-      updatedByUid: OWNER_UID,
-      createdAt: past,
-      updatedAt: past,
-    })
-  );
+  const staf = stafDb();
 
-  // Adding a 3rd email must be rejected
+  // Owner & Staf cannot manage users or list users
+  await assertFails(owner.collection("users").get());
+  await assertFails(staf.collection("users").get());
   await assertFails(
-    owner.collection("warung_config").doc("main").update({
-      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL, STRANGER_EMAIL],
-      updatedByUid: OWNER_UID,
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-});
-
-test("Categories, transactions with audit/soft-delete/restore, cash_closings, and debts work for owner & wife", async () => {
-  await seedConfig();
-  const past = new Date(Date.now() - 5000);
-  const owner = ownerDb();
-  const wife = wifeDb();
-
-  // Custom category
-  await assertSucceeds(
-    wife.collection("categories").doc("cat_custom_1").set({
-      warungId: "warung_nyanyak",
-      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL],
-      name: "Catering Kantor",
-      type: "PEMASUKAN",
-      hidden: false,
-      sortOrder: 10,
-      createdByUid: WIFE_UID,
-      createdByEmail: WIFE_EMAIL,
+    owner.collection("users").doc("baru@gmail.com").set({
+      email: "baru@gmail.com",
+      role: "STAF",
+      displayName: "Baru",
+      active: true,
+      addedByEmail: OWNER_EMAIL,
       createdAt: past,
       updatedAt: past,
     })
   );
+  // Owner & Staf cannot escalate their own role
+  await assertFails(owner.collection("users").doc(OWNER_EMAIL).update({ role: "CEO", updatedAt: past }));
+  await assertFails(staf.collection("users").doc(STAF_EMAIL).update({ role: "CEO", updatedAt: past }));
+
+  // CEO CAN create and update users
   await assertSucceeds(
-    owner.collection("categories").doc("cat_custom_1").update({
-      name: "Catering Harian",
-      hidden: true,
-      updatedAt: new Date(Date.now() - 1000),
+    ceo.collection("users").doc("staf2@gmail.com").set({
+      email: "staf2@gmail.com",
+      role: "STAF",
+      displayName: "Staf 2",
+      active: true,
+      addedByEmail: CEO_EMAIL,
+      createdAt: past,
+      updatedAt: past,
     })
   );
 
-  // Transaction with audit & receipt photo
+  // Staf & Owner can log activity; ONLY CEO can read activity_logs
   await assertSucceeds(
-    wife.collection("transactions").doc("tx_1").set({
+    staf.collection("activity_logs").doc("log_1").set({
       warungId: "warung_nyanyak",
-      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL],
-      createdByUid: WIFE_UID,
-      createdByEmail: WIFE_EMAIL,
+      action: "LOGIN",
+      detail: "Staf masuk",
+      actorEmail: STAF_EMAIL,
+      actorName: "Kasir Staf",
+      actorRole: "STAF",
+      timestampMillis: Date.now() - 1000,
+      createdAt: past,
+    })
+  );
+  await assertFails(owner.collection("activity_logs").get());
+  await assertFails(staf.collection("activity_logs").get());
+  await assertSucceeds(ceo.collection("activity_logs").get());
+
+  // Seed transaction for deletion test
+  const today = jakartaToday();
+  await assertSucceeds(
+    owner.collection("transactions").doc("tx_del_1").set({
+      warungId: "warung_nyanyak",
+      createdByUid: OWNER_UID,
+      createdByEmail: OWNER_EMAIL,
       createdByName: "Istri",
-      updatedByEmail: WIFE_EMAIL,
+      createdByRole: "OWNER",
+      updatedByEmail: OWNER_EMAIL,
       updatedByName: "Istri",
       entryKind: "OPERASIONAL",
       type: "PEMASUKAN",
-      amount: 120000,
-      category: "Catering Harian",
-      paymentMethod: "QRIS",
+      amount: 34000,
+      grossAmount: 40000,
+      platformFee: 6000,
+      platformName: "GoFood",
+      feeInputMode: "PERSEN",
+      feeInputValue: 15,
+      category: "Makol",
+      paymentMethod: "Saldo Platform",
       targetPaymentMethod: "",
-      note: "4 box ayam bakar",
-      receiptPhotoBase64: "abc123",
-      dateKey: "2026-12-17",
+      note: "Ayam bakar Makol",
+      receiptPhotoBase64: "",
+      dateKey: today,
       transactionAtMillis: Date.now() - 2000,
       updatedAtMillis: Date.now() - 2000,
       deletedAtMillis: 0,
@@ -174,81 +215,308 @@ test("Categories, transactions with audit/soft-delete/restore, cash_closings, an
     })
   );
 
-  // Soft delete & restore by owner
+  // Owner CANNOT permanent delete, CAN soft delete
+  await assertFails(owner.collection("transactions").doc("tx_del_1").delete());
   await assertSucceeds(
-    owner.collection("transactions").doc("tx_1").update({
+    owner.collection("transactions").doc("tx_del_1").update({
       deletedAtMillis: Date.now(),
       deletedByEmail: OWNER_EMAIL,
-      deletedByName: "Rizki",
-      updatedByEmail: OWNER_EMAIL,
-      updatedByName: "Rizki",
-      updatedAtMillis: Date.now(),
-      updatedAt: new Date(Date.now() - 500),
+      deletedByName: "Istri",
+      updatedAt: past,
     })
   );
+  // CEO CAN permanent delete
+  await assertSucceeds(ceo.collection("transactions").doc("tx_del_1").delete());
+});
+
+test("Staf is locked to today operational transactions & today cash closings only", async () => {
+  await seedUsers();
+  const past = new Date(Date.now() - 5000);
+  const today = jakartaToday();
+  const ceo = ceoDb();
+  const staf = stafDb();
+
+  // Seed yesterday + today operational transactions
   await assertSucceeds(
-    owner.collection("transactions").doc("tx_1").update({
+    ceo.collection("transactions").doc("tx_yesterday").set({
+      warungId: "warung_nyanyak",
+      createdByUid: CEO_UID,
+      createdByEmail: CEO_EMAIL,
+      createdByName: "Rizki",
+      createdByRole: "CEO",
+      updatedByEmail: CEO_EMAIL,
+      updatedByName: "Rizki",
+      entryKind: "OPERASIONAL",
+      type: "PEMASUKAN",
+      amount: 100000,
+      grossAmount: 100000,
+      platformFee: 0,
+      platformName: "",
+      feeInputMode: "",
+      feeInputValue: 0,
+      category: "Makanan",
+      paymentMethod: "Tunai",
+      targetPaymentMethod: "",
+      note: "Kemarin",
+      receiptPhotoBase64: "",
+      dateKey: "2025-01-01",
+      transactionAtMillis: Date.now() - 86400000,
+      updatedAtMillis: Date.now() - 86400000,
       deletedAtMillis: 0,
       deletedByEmail: "",
       deletedByName: "",
-      updatedByEmail: OWNER_EMAIL,
-      updatedByName: "Rizki",
-      updatedAtMillis: Date.now(),
-      updatedAt: new Date(Date.now() - 200),
-    })
-  );
-
-  // Cash closing
-  await assertSucceeds(
-    wife.collection("cash_closings").doc("close_1").set({
-      warungId: "warung_nyanyak",
-      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL],
-      dateKey: "2026-12-17",
-      openingCash: 200000,
-      cashInToday: 500000,
-      cashOutToday: 150000,
-      expectedCash: 550000,
-      actualCash: 545000,
-      difference: -5000,
-      note: "Selisih receh",
-      createdByUid: WIFE_UID,
-      createdByEmail: WIFE_EMAIL,
-      createdByName: "Istri",
-      recordedAtMillis: Date.now() - 1000,
       createdAt: past,
       updatedAt: past,
     })
   );
 
-  // Debt / Kasbon + installment update
+  // Staf CANNOT read full transactions or yesterday's transactions
+  await assertFails(staf.collection("transactions").get());
+  await assertFails(staf.collection("transactions").doc("tx_yesterday").get());
+
+  // Staf CAN add today's operational transaction
   await assertSucceeds(
-    owner.collection("debts").doc("debt_1").set({
+    staf.collection("transactions").doc("tx_today_staf").set({
       warungId: "warung_nyanyak",
-      allowedEmails: [OWNER_EMAIL, WIFE_EMAIL],
-      kind: "PIUTANG_PELANGGAN",
-      personName: "Pak Budi",
-      phone: "08123456789",
-      totalAmount: 100000,
-      paidAmount: 0,
-      dueDateKey: "2026-12-25",
-      note: "Nasi kotak acara",
-      settled: false,
-      disburseWallet: "",
-      paymentsJson: "[]",
-      createdByUid: OWNER_UID,
-      createdByEmail: OWNER_EMAIL,
-      createdByName: "Rizki",
+      createdByUid: STAF_UID,
+      createdByEmail: STAF_EMAIL,
+      createdByName: "Kasir Staf",
+      createdByRole: "STAF",
+      updatedByEmail: STAF_EMAIL,
+      updatedByName: "Kasir Staf",
+      entryKind: "OPERASIONAL",
+      type: "PEMASUKAN",
+      amount: 42500,
+      grossAmount: 50000,
+      platformFee: 7500,
+      platformName: "GrabFood",
+      feeInputMode: "PERSEN",
+      feeInputValue: 15,
+      category: "Makol",
+      paymentMethod: "Saldo Platform",
+      targetPaymentMethod: "",
+      note: "Order Grab",
+      receiptPhotoBase64: "",
+      dateKey: today,
+      transactionAtMillis: Date.now() - 1000,
+      updatedAtMillis: Date.now() - 1000,
+      deletedAtMillis: 0,
+      deletedByEmail: "",
+      deletedByName: "",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Staf CAN query today's active operational transactions
+  await assertSucceeds(
+    staf.collection("transactions")
+      .where("dateKey", "==", today)
+      .where("deletedAtMillis", "==", 0)
+      .where("entryKind", "==", "OPERASIONAL")
+      .get()
+  );
+
+  // Staf CANNOT write backdated transactions or Pindah Dana
+  await assertFails(
+    staf.collection("transactions").doc("tx_backdate").set({
+      warungId: "warung_nyanyak",
+      createdByUid: STAF_UID,
+      createdByEmail: STAF_EMAIL,
+      createdByName: "Kasir Staf",
+      createdByRole: "STAF",
+      updatedByEmail: STAF_EMAIL,
+      updatedByName: "Kasir Staf",
+      entryKind: "OPERASIONAL",
+      type: "PEMASUKAN",
+      amount: 10000,
+      grossAmount: 10000,
+      platformFee: 0,
+      platformName: "",
+      feeInputMode: "",
+      feeInputValue: 0,
+      category: "Makanan",
+      paymentMethod: "Tunai",
+      targetPaymentMethod: "",
+      note: "Backdate",
+      receiptPhotoBase64: "",
+      dateKey: "2025-01-01",
+      transactionAtMillis: Date.now() - 86400000,
+      updatedAtMillis: Date.now() - 86400000,
+      deletedAtMillis: 0,
+      deletedByEmail: "",
+      deletedByName: "",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Staf CANNOT edit or delete transactions, categories, or debts
+  await assertFails(staf.collection("transactions").doc("tx_today_staf").update({ amount: 1000, updatedAt: past }));
+  await assertFails(staf.collection("transactions").doc("tx_today_staf").delete());
+  await assertFails(staf.collection("debts").get());
+  await assertFails(
+    staf.collection("categories").doc("cat_hack").set({
+      warungId: "warung_nyanyak",
+      name: "Hack",
+      type: "PEMASUKAN",
+      hidden: false,
+      sortOrder: 1,
+      createdByUid: STAF_UID,
+      createdByEmail: STAF_EMAIL,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Staf CAN save & read today's cash closing
+  await assertSucceeds(
+    staf.collection("cash_closings").doc("close_today").set({
+      warungId: "warung_nyanyak",
+      dateKey: today,
+      openingCash: 100000,
+      cashInToday: 50000,
+      cashOutToday: 10000,
+      expectedCash: 140000,
+      actualCash: 140000,
+      difference: 0,
+      note: "Tutup kas shift malam",
+      createdByUid: STAF_UID,
+      createdByEmail: STAF_EMAIL,
+      createdByName: "Kasir Staf",
+      recordedAtMillis: Date.now() - 500,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(staf.collection("cash_closings").where("dateKey", "==", today).get());
+  await assertFails(staf.collection("cash_closings").get());
+});
+
+test("Notifications, notification_prefs, and fcm_tokens are locked to CEO and Owner; Staf cannot read them", async () => {
+  await seedUsers();
+  const past = new Date(Date.now() - 4000);
+  const ceo = ceoDb();
+  const owner = ownerDb();
+  const staf = stafDb();
+  const stranger = strangerDb();
+
+  // Staf CAN create NEW_TX or CASH_CLOSING_DIFF notification when saving operational entry
+  await assertSucceeds(
+    staf.collection("notifications").doc("notif_staf_tx_1").set({
+      warungId: "warung_nyanyak",
+      kind: "NEW_TX",
+      title: "Pemasukan Baru",
+      prefixText: "Pemasukan Makol",
+      amount: 150000,
+      suffixText: "(GoFood) oleh Kasir Staf, 12.30",
+      targetKind: "TRANSACTION",
+      targetId: "tx_today_staf",
+      actorEmail: STAF_EMAIL,
+      actorName: "Kasir Staf",
+      actorRole: "STAF",
+      readByEmails: [],
       createdAtMillis: Date.now() - 1000,
       createdAt: past,
       updatedAt: past,
     })
   );
-  await assertSucceeds(
-    wife.collection("debts").doc("debt_1").update({
-      paidAmount: 100000,
-      settled: true,
-      paymentsJson: "[{\"amount\":100000}]",
-      updatedAt: new Date(Date.now() - 200),
+
+  // Staf CANNOT create EDIT_TX / DELETE_TX notifications or impersonate another email
+  await assertFails(
+    staf.collection("notifications").doc("notif_staf_bad").set({
+      warungId: "warung_nyanyak",
+      kind: "DELETE_TX",
+      title: "Transaksi Dihapus",
+      prefixText: "Hapus",
+      amount: 50000,
+      suffixText: "oleh Kasir Staf, 12.35",
+      targetKind: "TRANSACTION",
+      targetId: "tx_1",
+      actorEmail: STAF_EMAIL,
+      actorName: "Kasir Staf",
+      actorRole: "STAF",
+      readByEmails: [],
+      createdAtMillis: Date.now(),
+      createdAt: past,
+      updatedAt: past,
     })
   );
+
+  // Staf and Stranger CANNOT read, list, update, or delete notifications
+  await assertFails(staf.collection("notifications").get());
+  await assertFails(staf.collection("notifications").doc("notif_staf_tx_1").get());
+  await assertFails(
+    staf.collection("notifications").doc("notif_staf_tx_1").update({
+      readByEmails: [STAF_EMAIL],
+      updatedAt: past,
+    })
+  );
+  await assertFails(stranger.collection("notifications").get());
+
+  // CEO and Owner CAN list/read and mark notifications as read
+  await assertSucceeds(ceo.collection("notifications").get());
+  await assertSucceeds(owner.collection("notifications").get());
+  await assertSucceeds(
+    owner.collection("notifications").doc("notif_staf_tx_1").update({
+      readByEmails: [OWNER_EMAIL],
+      updatedAt: past,
+    })
+  );
+
+  // Only CEO can permanently delete notifications
+  await assertFails(owner.collection("notifications").doc("notif_staf_tx_1").delete());
+  await assertSucceeds(ceo.collection("notifications").doc("notif_staf_tx_1").delete());
+
+  // Notification preferences: CEO & Owner can manage only their own doc; Staf is denied
+  await assertSucceeds(
+    owner.collection("notification_prefs").doc(OWNER_EMAIL).set({
+      email: OWNER_EMAIL,
+      enableNewTx: true,
+      enableEditDeleteTx: true,
+      enableDebtDue: true,
+      enableCashClosingDiff: true,
+      soundEnabled: false,
+      updatedAtMillis: Date.now(),
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(owner.collection("notification_prefs").doc(OWNER_EMAIL).get());
+  await assertFails(owner.collection("notification_prefs").doc(CEO_EMAIL).get());
+  await assertFails(
+    staf.collection("notification_prefs").doc(STAF_EMAIL).set({
+      email: STAF_EMAIL,
+      enableNewTx: true,
+      enableEditDeleteTx: true,
+      enableDebtDue: true,
+      enableCashClosingDiff: true,
+      soundEnabled: true,
+      updatedAtMillis: Date.now(),
+      updatedAt: past,
+    })
+  );
+
+  // FCM tokens: CEO & Owner can register; Staf is denied
+  await assertSucceeds(
+    owner.collection("fcm_tokens").doc("tok_owner_1").set({
+      warungId: "warung_nyanyak",
+      token: "fcm_token_sample_owner_1234567890",
+      email: OWNER_EMAIL,
+      role: "OWNER",
+      updatedAtMillis: Date.now(),
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    staf.collection("fcm_tokens").doc("tok_staf_1").set({
+      warungId: "warung_nyanyak",
+      token: "fcm_token_sample_staf_1234567890",
+      email: STAF_EMAIL,
+      role: "STAF",
+      updatedAtMillis: Date.now(),
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(owner.collection("fcm_tokens").doc("tok_owner_1").delete());
 });
+

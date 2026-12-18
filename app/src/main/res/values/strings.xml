@@ -1,9 +1,9 @@
 <resources>
     <string name="app_name">Kas Warung Nyanyak</string>
     <string name="nav_beranda">Beranda</string>
-    <string name="nav_riwayat">Riwayat</string>
-    <string name="nav_kelola">Kelola</string>
+    <string name="nav_transaksi">Transaksi</string>
     <string name="nav_laporan">Laporan</string>
+    <string name="nav_lainnya">Lainnya</string>
     <string name="masuk_google">Masuk dengan Google</string>
     <string name="keluar">Keluar</string>
     <string name="tambah_pemasukan">+ Pemasukan</string>

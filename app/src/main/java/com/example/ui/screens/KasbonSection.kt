@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,18 +60,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.model.DebtKind
 import com.example.model.DebtRecord
 import com.example.model.PaymentMethod
-import com.example.ui.theme.HijauPemasukan
-import com.example.ui.theme.HijauPemasukanLatar
-import com.example.ui.theme.MerahLembut
-import com.example.ui.theme.MerahUtama
+import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.util.Formatters
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun KasbonSection(
     debts: List<DebtRecord>,
@@ -92,10 +92,11 @@ fun KasbonSection(
         note: String,
         onSuccess: () -> Unit
     ) -> Unit,
-    onDeleteDebt: (String) -> Unit,
+    onDeleteDebt: (DebtRecord) -> Unit,
     onPrintDebt: (DebtRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalWarungColors.current
     var kindFilter by remember { mutableStateOf<DebtKind?>(null) }
     var showSettled by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -130,7 +131,7 @@ fun KasbonSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    color = HijauPemasukanLatar,
+                    color = palette.incomeContainer,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -139,12 +140,14 @@ fun KasbonSection(
                         Text(
                             text = Formatters.formatRupiah(totalPiutangBelum),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = HijauPemasukan
+                            color = palette.income,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
                 Surface(
-                    color = MerahLembut,
+                    color = palette.expenseContainer,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -153,7 +156,9 @@ fun KasbonSection(
                         Text(
                             text = Formatters.formatRupiah(totalUtangBelum),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MerahUtama
+                            color = palette.expense,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -164,7 +169,7 @@ fun KasbonSection(
             Button(
                 onClick = { showAddDialog = true },
                 shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MerahUtama),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
@@ -172,7 +177,7 @@ fun KasbonSection(
             ) {
                 Icon(Icons.Default.Add, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("+ Catat Kasbon / Utang", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                Text("Catat Kasbon / Utang", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
             }
         }
 
@@ -189,7 +194,7 @@ fun KasbonSection(
                         onClick = { showSettled = false },
                         label = { Text("Belum Lunas") },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MerahUtama,
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
                             selectedLabelColor = PutihBersih
                         )
                     )
@@ -198,7 +203,7 @@ fun KasbonSection(
                         onClick = { showSettled = true },
                         label = { Text("Sudah Lunas") },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = HijauPemasukan,
+                            selectedContainerColor = palette.income,
                             selectedLabelColor = PutihBersih
                         )
                     )
@@ -226,7 +231,7 @@ fun KasbonSection(
         if (filteredDebts.isEmpty()) {
             item {
                 Surface(
-                    color = PutihBersih,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth()
@@ -279,15 +284,16 @@ fun KasbonSection(
     deletingDebt?.let { debt ->
         AlertDialog(
             onDismissRequest = { deletingDebt = null },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Hapus Catatan Ini?") },
             text = { Text("Hapus catatan ${debt.debtKind.label} atas nama ${debt.personName}?") },
             confirmButton = {
                 Button(
                     onClick = {
-                        onDeleteDebt(debt.id)
+                        onDeleteDebt(debt)
                         deletingDebt = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MerahUtama)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) { Text("Hapus") }
             },
             dismissButton = {
@@ -304,6 +310,7 @@ private fun DebtItemCard(
     onPrintClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
+    val palette = LocalWarungColors.current
     val progress = if (debt.totalAmount > 0L) {
         (debt.paidAmount.toFloat() / debt.totalAmount.toFloat()).coerceIn(0f, 1f)
     } else 0f
@@ -313,7 +320,7 @@ private fun DebtItemCard(
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = PutihBersih),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -339,19 +346,19 @@ private fun DebtItemCard(
                         )
                     }
                     Surface(
-                        color = if (debt.settled) HijauPemasukanLatar else MerahLembut,
+                        color = if (debt.settled) palette.incomeContainer else palette.expenseContainer,
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
                             text = if (debt.settled) "LUNAS" else "BELUM LUNAS",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (debt.settled) HijauPemasukan else MerahUtama,
+                            color = if (debt.settled) palette.income else palette.expense,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
                 IconButton(onClick = onPrintClick) {
-                    Icon(Icons.Default.Print, contentDescription = "Cetak nota kasbon", tint = MerahUtama)
+                    Icon(Icons.Default.Print, contentDescription = "Cetak nota kasbon", tint = MaterialTheme.colorScheme.primary)
                 }
                 IconButton(onClick = onDeleteClick) {
                     Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus kasbon", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -373,7 +380,7 @@ private fun DebtItemCard(
                 Text(
                     text = "Jatuh tempo: ${Formatters.formatDateIndonesian(debt.dueDateKey)}${if (isOverdue) " (Lewat tempo!)" else ""}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (isOverdue) MerahUtama else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isOverdue) palette.expense else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -389,14 +396,14 @@ private fun DebtItemCard(
                 }
                 Column {
                     Text("Dibayar", style = MaterialTheme.typography.labelSmall)
-                    Text(Formatters.formatRupiah(debt.paidAmount), style = MaterialTheme.typography.titleSmall, color = HijauPemasukan)
+                    Text(Formatters.formatRupiah(debt.paidAmount), style = MaterialTheme.typography.titleSmall, color = palette.income)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("Sisa", style = MaterialTheme.typography.labelSmall)
                     Text(
                         Formatters.formatRupiah(debt.remainingAmount),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = if (debt.settled) HijauPemasukan else MerahUtama
+                        color = if (debt.settled) palette.income else palette.expense
                     )
                 }
             }
@@ -404,7 +411,7 @@ private fun DebtItemCard(
             Spacer(modifier = Modifier.height(8.dp))
             LinearProgressIndicator(
                 progress = { progress },
-                color = if (debt.settled) HijauPemasukan else MerahUtama,
+                color = if (debt.settled) palette.income else MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -438,8 +445,8 @@ private fun DebtItemCard(
                 OutlinedButton(
                     onClick = onPayClick,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, HijauPemasukan),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = HijauPemasukan),
+                    border = BorderStroke(1.dp, palette.income),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.income),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -453,7 +460,7 @@ private fun DebtItemCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AddDebtDialog(
     isSaving: Boolean,
@@ -481,7 +488,7 @@ private fun AddDebtDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PutihBersih,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("Catat Kasbon / Utang", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)) },
         text = {
             Column(
@@ -503,7 +510,7 @@ private fun AddDebtDialog(
                             onClick = { kind = k },
                             label = { Text(k.label) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MerahUtama,
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = PutihBersih
                             )
                         )
@@ -571,8 +578,11 @@ private fun AddDebtDialog(
                         Switch(checked = moveCashNow, onCheckedChange = { moveCashNow = it })
                     }
                     if (moveCashNow) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PaymentMethod.entries.forEach { m ->
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(PaymentMethod.TUNAI, PaymentMethod.QRIS, PaymentMethod.TRANSFER).forEach { m ->
                                 FilterChip(
                                     selected = wallet == m,
                                     onClick = { wallet = m },
@@ -599,7 +609,7 @@ private fun AddDebtDialog(
                     }
                 },
                 enabled = !isSaving && personName.isNotBlank() && (amountDigits.toLongOrNull() ?: 0L) > 0L,
-                colors = ButtonDefaults.buttonColors(containerColor = MerahUtama)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) { Text("Simpan") }
         },
         dismissButton = {
@@ -626,6 +636,7 @@ private fun AddDebtDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DebtPaymentDialog(
     debt: DebtRecord,
@@ -633,6 +644,7 @@ private fun DebtPaymentDialog(
     onConfirm: (amount: Long, method: PaymentMethod, note: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalWarungColors.current
     val remaining = debt.remainingAmount
     var amountDigits by remember { mutableStateOf(remaining.toString()) }
     var method by remember { mutableStateOf(PaymentMethod.TUNAI) }
@@ -640,7 +652,7 @@ private fun DebtPaymentDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PutihBersih,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("Catat Cicilan / Pelunasan") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -654,8 +666,11 @@ private fun DebtPaymentDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PaymentMethod.entries.forEach { m ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(PaymentMethod.TUNAI, PaymentMethod.QRIS, PaymentMethod.TRANSFER).forEach { m ->
                         FilterChip(
                             selected = method == m,
                             onClick = { method = m },
@@ -677,7 +692,7 @@ private fun DebtPaymentDialog(
             Button(
                 onClick = { if (amt in 1L..remaining) onConfirm(amt, method, note) },
                 enabled = !isSaving && amt in 1L..remaining,
-                colors = ButtonDefaults.buttonColors(containerColor = HijauPemasukan)
+                colors = ButtonDefaults.buttonColors(containerColor = palette.income)
             ) { Text("Simpan Pembayaran") }
         },
         dismissButton = {

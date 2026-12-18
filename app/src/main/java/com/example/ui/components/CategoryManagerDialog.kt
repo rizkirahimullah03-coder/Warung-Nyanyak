@@ -45,9 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.TransactionType
 import com.example.model.WarungCategory
-import com.example.ui.theme.HijauPemasukan
-import com.example.ui.theme.MerahLembut
-import com.example.ui.theme.MerahUtama
+import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 
 @Composable
@@ -59,6 +57,7 @@ fun CategoryManagerDialog(
     onUpdateCategory: (categoryId: String, newName: String, hidden: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalWarungColors.current
     var selectedType by remember { mutableStateOf(initialType) }
     var newName by remember { mutableStateOf("") }
     var editingCat by remember { mutableStateOf<WarungCategory?>(null) }
@@ -70,7 +69,7 @@ fun CategoryManagerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PutihBersih,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -101,7 +100,7 @@ fun CategoryManagerDialog(
                             onClick = { selectedType = type },
                             shape = SegmentedButtonDefaults.itemShape(idx, TransactionType.entries.size),
                             colors = SegmentedButtonDefaults.colors(
-                                activeContainerColor = if (type == TransactionType.PEMASUKAN) HijauPemasukan else MerahUtama,
+                                activeContainerColor = if (type == TransactionType.PEMASUKAN) palette.income else MaterialTheme.colorScheme.primary,
                                 activeContentColor = PutihBersih
                             )
                         ) {
@@ -148,7 +147,7 @@ fun CategoryManagerDialog(
                 } else {
                     filtered.forEach { cat ->
                         Surface(
-                            color = if (cat.hidden) MaterialTheme.colorScheme.surfaceVariant else PutihBersih,
+                            color = if (cat.hidden) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             modifier = Modifier.fillMaxWidth()
@@ -171,7 +170,7 @@ fun CategoryManagerDialog(
                                         Text(
                                             text = "Disembunyikan saat input",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MerahUtama
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                 }
@@ -197,7 +196,7 @@ fun CategoryManagerDialog(
                                     Icon(
                                         imageVector = if (cat.hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                                         contentDescription = if (cat.hidden) "Tampilkan ${cat.name}" else "Sembunyikan ${cat.name}",
-                                        tint = if (cat.hidden) MerahUtama else HijauPemasukan,
+                                        tint = if (cat.hidden) MaterialTheme.colorScheme.primary else palette.income,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -208,15 +207,14 @@ fun CategoryManagerDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss) {
-                Text("Selesai")
-            }
+            Button(onClick = onDismiss) { Text("Selesai") }
         }
     )
 
     editingCat?.let { target ->
         AlertDialog(
             onDismissRequest = { editingCat = null },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Ubah Nama Kategori") },
             text = {
                 OutlinedTextField(
@@ -236,14 +234,10 @@ fun CategoryManagerDialog(
                         }
                     },
                     enabled = editNameInput.isNotBlank() && !isSaving
-                ) {
-                    Text("Simpan")
-                }
+                ) { Text("Simpan") }
             },
             dismissButton = {
-                TextButton(onClick = { editingCat = null }) {
-                    Text("Batal")
-                }
+                TextButton(onClick = { editingCat = null }) { Text("Batal") }
             }
         )
     }
@@ -259,7 +253,7 @@ fun QuickAddCategoryDialog(
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PutihBersih,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Text(
                 text = "Tambah Kategori ${type.label}",
@@ -269,7 +263,7 @@ fun QuickAddCategoryDialog(
         text = {
             Column {
                 Text(
-                    text = "Kategori baru akan langsung tersimpan untuk Anda dan pasangan.",
+                    text = "Kategori baru akan langsung tersimpan dan muncul untuk semua akun warung.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -292,7 +286,7 @@ fun QuickAddCategoryDialog(
                     }
                 },
                 enabled = name.isNotBlank() && !isSaving,
-                colors = ButtonDefaults.buttonColors(containerColor = MerahUtama)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -300,9 +294,7 @@ fun QuickAddCategoryDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal")
-            }
+            TextButton(onClick = onDismiss) { Text("Batal") }
         }
     )
 }

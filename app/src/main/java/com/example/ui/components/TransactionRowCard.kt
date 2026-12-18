@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeliveryDining
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fastfood
 import androidx.compose.material.icons.filled.Groups
@@ -29,7 +31,6 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.ShoppingBasket
@@ -49,50 +50,53 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.EntryKind
 import com.example.model.TransactionType
 import com.example.model.WarungTransaction
-import com.example.ui.theme.HijauPemasukan
-import com.example.ui.theme.HijauPemasukanLatar
-import com.example.ui.theme.MerahLembut
-import com.example.ui.theme.MerahPengeluaran
-import com.example.ui.theme.MerahPengeluaranLatar
-import com.example.ui.theme.MerahUtama
-import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.LocalWarungColors
 import com.example.util.Formatters
 
 @Composable
 fun TransactionRowCard(
     transaction: WarungTransaction,
-    showActions: Boolean,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    canEditOrDelete: Boolean,
+    canDeletePermanently: Boolean = false,
+    showPrintAction: Boolean = true,
+    onEdit: () -> Unit = {},
+    onDelete: () -> Unit = {},
     onPrint: (() -> Unit)? = null,
     onViewPhoto: (() -> Unit)? = null,
     onRestore: (() -> Unit)? = null,
     onDeletePermanent: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalWarungColors.current
     val isTransfer = transaction.entryKindEnum == EntryKind.PINDAH_DANA
     val isIncome = transaction.transactionType == TransactionType.PEMASUKAN
     val accentColor = when {
-        isTransfer -> MaterialTheme.colorScheme.tertiary
-        isIncome -> HijauPemasukan
-        else -> MerahPengeluaran
+        isTransfer -> palette.gold
+        isIncome -> palette.income
+        else -> palette.expense
     }
     val accentBg = when {
-        isTransfer -> MaterialTheme.colorScheme.tertiaryContainer
-        isIncome -> HijauPemasukanLatar
-        else -> MerahPengeluaranLatar
+        isTransfer -> palette.goldContainer
+        isIncome -> palette.incomeContainer
+        else -> palette.expenseContainer
     }
 
     Card(
-        onClick = { if (!transaction.softDeleted && transaction.entryKindEnum == EntryKind.OPERASIONAL) onEdit() },
+        onClick = {
+            if (canEditOrDelete && !transaction.softDeleted && transaction.entryKindEnum == EntryKind.OPERASIONAL) {
+                onEdit()
+            }
+        },
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = PutihBersih),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -102,7 +106,7 @@ fun TransactionRowCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(accentBg),
                     contentAlignment = Alignment.Center
@@ -111,7 +115,7 @@ fun TransactionRowCard(
                         imageVector = categoryIcon(transaction.category, transaction.entryKindEnum),
                         contentDescription = transaction.category,
                         tint = accentColor,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
 
@@ -123,7 +127,11 @@ fun TransactionRowCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = transaction.category,
+                            text = if (transaction.isMakol && transaction.platformName.isNotBlank()) {
+                                "${transaction.category} • ${transaction.platformName}"
+                            } else {
+                                transaction.category
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -131,19 +139,19 @@ fun TransactionRowCard(
                         )
                         if (transaction.entryKindEnum != EntryKind.OPERASIONAL) {
                             Surface(
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                color = palette.goldContainer,
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
                                     text = "Non-Laba",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    color = palette.gold,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -178,21 +186,31 @@ fun TransactionRowCard(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                val prefix = when {
-                    isTransfer -> ""
-                    isIncome -> "+"
-                    else -> "-"
+                Column(horizontalAlignment = Alignment.End) {
+                    val prefix = when {
+                        isTransfer -> ""
+                        isIncome -> "+"
+                        else -> "-"
+                    }
+                    Text(
+                        text = prefix + Formatters.formatRupiah(transaction.amount),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = accentColor,
+                        textAlign = TextAlign.End
+                    )
+                    if (transaction.isMakol && transaction.platformFee > 0L) {
+                        Text(
+                            text = "Kotor ${Formatters.formatCompactRupiah(transaction.effectiveGrossAmount)} • Pot -${Formatters.formatCompactRupiah(transaction.platformFee)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End
+                        )
+                    }
                 }
-                Text(
-                    text = prefix + Formatters.formatRupiah(transaction.amount),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = accentColor
-                )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
             if (transaction.note.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = transaction.note,
                     style = MaterialTheme.typography.bodyMedium,
@@ -200,10 +218,10 @@ fun TransactionRowCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(4.dp))
             }
 
-            // Audit pencatat & pengubah + foto nota
+            Spacer(modifier = Modifier.height(8.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -230,7 +248,7 @@ fun TransactionRowCard(
                         Text(
                             text = "Dihapus oleh ${transaction.deletedByName.ifBlank { transaction.deletedByEmail }} (${Formatters.formatDateTimeFromMillis(transaction.deletedAtMillis)})",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MerahUtama
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -240,83 +258,83 @@ fun TransactionRowCard(
                         onClick = onViewPhoto,
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        border = BorderStroke(1.dp, MerahUtama.copy(alpha = 0.4f))
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
                     ) {
                         Icon(
                             imageVector = Icons.Default.Image,
                             contentDescription = "Lihat Foto Nota",
-                            tint = MerahUtama,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Nota", style = MaterialTheme.typography.labelSmall, color = MerahUtama)
+                        Text("Nota", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
 
-            if (showActions) {
+            if (transaction.softDeleted && canEditOrDelete) {
                 Spacer(modifier = Modifier.height(6.dp))
-                if (transaction.softDeleted) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (onRestore != null) {
-                            OutlinedButton(
-                                onClick = onRestore,
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = HijauPemasukan),
-                                border = BorderStroke(1.dp, HijauPemasukan),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Pulihkan")
-                            }
-                        }
-                        if (onDeletePermanent != null) {
-                            OutlinedButton(
-                                onClick = onDeletePermanent,
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MerahUtama),
-                                border = BorderStroke(1.dp, MerahUtama),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Hapus Permanen")
-                            }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (onRestore != null) {
+                        OutlinedButton(
+                            onClick = onRestore,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.income),
+                            border = BorderStroke(1.dp, palette.income),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Pulihkan")
                         }
                     }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (onPrint != null) {
-                            IconButton(onClick = onPrint) {
-                                Icon(
-                                    imageVector = Icons.Default.Print,
-                                    contentDescription = "Cetak struk transaksi",
-                                    tint = MerahUtama
-                                )
-                            }
+                    if (canDeletePermanently && onDeletePermanent != null) {
+                        OutlinedButton(
+                            onClick = onDeletePermanent,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Hapus Permanen")
                         }
-                        if (transaction.entryKindEnum == EntryKind.OPERASIONAL) {
-                            IconButton(onClick = onEdit) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = "Ubah transaksi",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                    }
+                }
+            } else if (!transaction.softDeleted && (showPrintAction || canEditOrDelete)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (showPrintAction && onPrint != null) {
+                        IconButton(onClick = onPrint) {
+                            Icon(
+                                imageVector = Icons.Default.Print,
+                                contentDescription = "Cetak struk transaksi",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
+                    }
+                    if (canEditOrDelete && transaction.entryKindEnum == EntryKind.OPERASIONAL) {
+                        IconButton(onClick = onEdit) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Ubah transaksi",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (canEditOrDelete) {
                         IconButton(onClick = onDelete) {
                             Icon(
                                 imageVector = Icons.Default.DeleteOutline,
                                 contentDescription = "Hapus transaksi",
-                                tint = MerahPengeluaran
+                                tint = palette.expense
                             )
                         }
                     }
@@ -329,16 +347,17 @@ fun TransactionRowCard(
 private fun categoryIcon(category: String, entryKind: EntryKind): ImageVector {
     if (entryKind == EntryKind.PINDAH_DANA) return Icons.Default.SwapHoriz
     if (entryKind == EntryKind.PRIBADI) return Icons.Default.AccountBalanceWallet
-    return when (category) {
-        "Makanan" -> Icons.Default.Fastfood
-        "Minuman" -> Icons.Default.LocalCafe
-        "Pesanan" -> Icons.Default.ShoppingBag
-        "Bahan Baku" -> Icons.Default.ShoppingBasket
-        "Gas" -> Icons.Default.LocalFireDepartment
-        "Gaji" -> Icons.Default.Groups
-        "Listrik & Air" -> Icons.Default.Bolt
-        "Sewa" -> Icons.Default.Home
-        "Kemasan" -> Icons.Default.Inventory2
-        else -> Icons.Default.ReceiptLong
+    return when {
+        category.equals("Makol", ignoreCase = true) -> Icons.Default.DeliveryDining
+        category == "Makanan" -> Icons.Default.Fastfood
+        category == "Minuman" -> Icons.Default.LocalCafe
+        category == "Pesanan" -> Icons.Default.ShoppingBag
+        category == "Bahan Baku" -> Icons.Default.ShoppingBasket
+        category == "Gas" -> Icons.Default.LocalFireDepartment
+        category == "Gaji" -> Icons.Default.Groups
+        category == "Listrik & Air" -> Icons.Default.Bolt
+        category == "Sewa" -> Icons.Default.Home
+        category == "Kemasan" -> Icons.Default.Inventory2
+        else -> Icons.AutoMirrored.Filled.ReceiptLong
     }
 }

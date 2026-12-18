@@ -1,0 +1,568 @@
+package com.example.ui.components
+
+import android.os.Build
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.model.NotificationKind
+import com.example.model.NotificationPreferences
+import com.example.model.WarungNotification
+import com.example.ui.theme.LocalWarungColors
+import com.example.util.Formatters
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NotificationCenterSheet(
+    notifications: List<WarungNotification>,
+    unreadCount: Int,
+    currentUserEmail: String,
+    balancesVisible: Boolean,
+    balanceCountdownSeconds: Int,
+    notificationPrefs: NotificationPreferences,
+    hasPushPermission: Boolean,
+    onToggleBalances: () -> Unit,
+    onMarkRead: (String) -> Unit,
+    onMarkAllRead: () -> Unit,
+    onOpenNotification: (WarungNotification) -> Unit,
+    onUpdatePrefs: (NotificationPreferences) -> Unit,
+    onRequestPushPermission: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showSettings by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 340.dp, max = 640.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showSettings) {
+                    IconButton(
+                        onClick = { showSettings = false },
+                        modifier = Modifier.testTag("notif_settings_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Kembali ke daftar notifikasi"
+                        )
+                    }
+                    Text(
+                        text = "Pengaturan Notifikasi",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Pemberitahuan",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (unreadCount > 0) "$unreadCount belum dibaca" else "Semua sudah dibaca",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    BalanceEyePill(
+                        isVisible = balancesVisible,
+                        countdownSeconds = balanceCountdownSeconds,
+                        onToggle = onToggleBalances,
+                        onLightBackground = true,
+                        modifier = Modifier.testTag("notif_toggle_nominal_button")
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    IconButton(
+                        onClick = { showSettings = true },
+                        modifier = Modifier.testTag("notif_settings_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Pengaturan notifikasi"
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("notif_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Tutup pemberitahuan"
+                    )
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+            if (showSettings) {
+                NotificationSettingsContent(
+                    prefs = notificationPrefs,
+                    hasPushPermission = hasPushPermission,
+                    onUpdatePrefs = onUpdatePrefs,
+                    onRequestPushPermission = onRequestPushPermission
+                )
+            } else {
+                if (unreadCount > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = onMarkAllRead,
+                            modifier = Modifier.testTag("mark_all_notifications_read_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DoneAll,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Tandai semua dibaca")
+                        }
+                    }
+                }
+
+                if (notifications.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .padding(vertical = 36.dp, horizontal = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(64.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.NotificationsNone,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = "Belum ada pemberitahuan",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Setiap pemasukan, pengeluaran, perubahan transaksi, kasbon jatuh tempo, dan selisih tutup kas akan tampil di sini.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(notifications, key = { it.id }) { notif ->
+                            val isRead = notif.isReadBy(currentUserEmail)
+                            NotificationCardItem(
+                                notification = notif,
+                                isRead = isRead,
+                                nominalVisible = balancesVisible,
+                                onToggleNominal = onToggleBalances,
+                                onMarkRead = { onMarkRead(notif.id) },
+                                onOpen = { onOpenNotification(notif) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationCardItem(
+    notification: WarungNotification,
+    isRead: Boolean,
+    nominalVisible: Boolean,
+    onToggleNominal: () -> Unit,
+    onMarkRead: () -> Unit,
+    onOpen: () -> Unit
+) {
+    val palette = LocalWarungColors.current
+    val kind = notification.kindEnum
+    val isIncomeLike = notification.prefixText.startsWith("Pemasukan", ignoreCase = true) ||
+        kind == NotificationKind.RESTORE_TX
+
+    val (icon, tint, iconBg) = when (kind) {
+        NotificationKind.NEW_TX -> if (isIncomeLike) {
+            Triple(Icons.Default.AddCircle, palette.income, palette.incomeContainer)
+        } else {
+            Triple(Icons.Default.AddCircle, palette.expense, palette.expenseContainer)
+        }
+        NotificationKind.EDIT_TX -> Triple(Icons.Default.Edit, palette.gold, palette.goldContainer)
+        NotificationKind.DELETE_TX -> Triple(Icons.Default.DeleteOutline, palette.expense, palette.expenseContainer)
+        NotificationKind.RESTORE_TX -> Triple(Icons.Default.Restore, palette.income, palette.incomeContainer)
+        NotificationKind.DEBT_DUE -> Triple(Icons.Default.EventBusy, palette.gold, palette.goldContainer)
+        NotificationKind.CASH_CLOSING_DIFF -> Triple(Icons.Default.Calculate, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
+    }
+
+    Surface(
+        onClick = onOpen,
+        shape = RoundedCornerShape(16.dp),
+        color = if (isRead) {
+            MaterialTheme.colorScheme.surface
+        } else {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+        },
+        border = BorderStroke(
+            width = if (isRead) 1.dp else 1.2.dp,
+            color = if (isRead) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("notification_card_${notification.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = iconBg,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = notification.title,
+                        tint = tint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = notification.title.ifBlank { kind.label },
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!isRead) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = notification.formattedBody(showNominal = nominalVisible),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (isRead) FontWeight.Normal else FontWeight.Medium
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // Chip ketuk nominal agar user bisa buka/sembunyikan Rp langsung dari notifikasi
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onToggleNominal)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (nominalVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = if (nominalVisible) "Sembunyikan nominal" else "Lihat nominal",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (nominalVisible) Formatters.formatRupiahNoSpace(notification.amount) else "Rp •••••",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    if (!isRead) {
+                        TextButton(
+                            onClick = onMarkRead,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("mark_notif_read_${notification.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = "Tandai dibaca",
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Tandai dibaca", style = MaterialTheme.typography.labelSmall)
+                        }
+                    } else {
+                        Text(
+                            text = Formatters.formatDateTimeFromMillis(notification.createdAtMillis),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationSettingsContent(
+    prefs: NotificationPreferences,
+    hasPushPermission: Boolean,
+    onUpdatePrefs: (NotificationPreferences) -> Unit,
+    onRequestPushPermission: () -> Unit
+) {
+    val scrollState = rememberScrollState()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(scrollState),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Jenis Pemberitahuan",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.primary
+        )
+
+        SettingSwitchRow(
+            title = "Pemasukan & Pengeluaran Baru",
+            subtitle = "Notifikasi real-time setiap ada transaksi kas masuk/keluar.",
+            checked = prefs.enableNewTx,
+            testTag = "switch_notif_new_tx",
+            onCheckedChange = { onUpdatePrefs(prefs.copy(enableNewTx = it)) }
+        )
+
+        SettingSwitchRow(
+            title = "Transaksi Diubah / Dihapus",
+            subtitle = "Beritahu saat transaksi diedit, dipindahkan ke sampah, atau dipulihkan.",
+            checked = prefs.enableEditDeleteTx,
+            testTag = "switch_notif_edit_delete",
+            onCheckedChange = { onUpdatePrefs(prefs.copy(enableEditDeleteTx = it)) }
+        )
+
+        SettingSwitchRow(
+            title = "Kasbon & Utang Jatuh Tempo",
+            subtitle = "Pengingat harian untuk piutang, utang, dan kasbon yang jatuh tempo.",
+            checked = prefs.enableDebtDue,
+            testTag = "switch_notif_debt_due",
+            onCheckedChange = { onUpdatePrefs(prefs.copy(enableDebtDue = it)) }
+        )
+
+        SettingSwitchRow(
+            title = "Selisih Tutup Kas",
+            subtitle = "Peringatan jika uang fisik laci tidak sama dengan catatan sistem.",
+            checked = prefs.enableCashClosingDiff,
+            testTag = "switch_notif_cash_diff",
+            onCheckedChange = { onUpdatePrefs(prefs.copy(enableCashClosingDiff = it)) }
+        )
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+        Text(
+            text = "Suara & Push Notification (FCM)",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.primary
+        )
+
+        SettingSwitchRow(
+            title = "Bunyi Notifikasi",
+            subtitle = if (prefs.soundEnabled) "Nada notifikasi aktif saat pemberitahuan masuk." else "Notifikasi masuk secara senyap.",
+            checked = prefs.soundEnabled,
+            testTag = "switch_notif_sound",
+            onCheckedChange = { onUpdatePrefs(prefs.copy(soundEnabled = it)) }
+        )
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (hasPushPermission) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                        contentDescription = null,
+                        tint = if (hasPushPermission) LocalWarungColors.current.income else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (hasPushPermission) "Izin Notifikasi Push Aktif" else "Izin Notifikasi Push Belum Aktif",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Nominal pada notifikasi push tetap disembunyikan (Rp •••••) sampai diketuk di aplikasi. Untuk mengirim push saat semua perangkat tertutup, aktifkan pemicu Cloud Function FCM di Firebase Console.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!hasPushPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = onRequestPushPermission,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("request_push_permission_button")
+                    ) {
+                        Text("Izinkan Notifikasi Android")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    testTag: String,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Surface(
+        onClick = { onCheckedChange(!checked) },
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange
+            )
+        }
+    }
+}

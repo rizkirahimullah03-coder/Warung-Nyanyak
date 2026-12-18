@@ -1,35 +1,47 @@
 package com.example.viewmodel
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.WarungRepository
+import com.example.messaging.NotificationHelper
 import com.example.model.AccessStatus
+import com.example.model.ActivityLogEntry
 import com.example.model.CashClosingRecord
 import com.example.model.DebtKind
 import com.example.model.DebtRecord
 import com.example.model.EntryKind
-import com.example.model.MAX_ALLOWED_EMAILS
-import com.example.model.OWNER_EMAIL
+import com.example.model.FIRST_CEO_EMAIL
+import com.example.model.FeeInputMode
+import com.example.model.MakolPlatform
+import com.example.model.NotificationPreferences
 import com.example.model.PaymentMethod
 import com.example.model.TransactionType
 import com.example.model.UiState
+import com.example.model.UserRole
 import com.example.model.WarungCategories
 import com.example.model.WarungCategory
-import com.example.model.WarungConfig
+import com.example.model.WarungNotification
 import com.example.model.WarungTransaction
+import com.example.model.WarungUser
 import com.example.util.Formatters
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -45,6 +57,7 @@ enum class HistoryTypeFilter(val label: String) {
     SEMUA("Semua"),
     PEMASUKAN("Pemasukan"),
     PENGELUARAN("Pengeluaran"),
+    MAKOL("Makol"),
     NON_LABA("Pindah & Pribadi"),
     SAMPAH("Terhapus")
 }
@@ -61,16 +74,26 @@ data class CategoryBreakdown(
     val percentage: Float
 )
 
+data class MakolPlatformBreakdown(
+    val platformName: String,
+    val count: Int,
+    val grossTotal: Long,
+    val feeTotal: Long,
+    val netTotal: Long
+)
+
 data class WalletBalances(
     val tunai: Long = 0L,
     val qris: Long = 0L,
-    val rekening: Long = 0L
+    val rekening: Long = 0L,
+    val saldoPlatform: Long = 0L
 ) {
-    val total: Long get() = tunai + qris + rekening
+    val total: Long get() = tunai + qris + rekening + saldoPlatform
 }
 
 data class DashboardSummary(
     val wallets: WalletBalances,
+    val todayWallets: WalletBalances,
     val pemasukanHariIni: Long,
     val pengeluaranHariIni: Long,
     val labaHariIni: Long,
@@ -81,16 +104,34 @@ data class DashboardSummary(
 @OptIn(ExperimentalCoroutinesApi::class)
 class WarungViewModel(
     private val repository: WarungRepository,
+    appContext: Context,
     val currentUserId: String,
     val currentUserEmail: String,
     val currentUserName: String
 ) : ViewModel() {
 
+    private val applicationContext = appContext.applicationContext
     private val normalizedEmail = currentUserEmail.trim().lowercase()
-    private val isOwner = normalizedEmail == OWNER_EMAIL
+    private val isFirstCeo = normalizedEmail == FIRST_CEO_EMAIL
+    private val prefs = applicationContext.getSharedPreferences("kas_warung_prefs", Context.MODE_PRIVATE)
 
     private val _retryTrigger = MutableStateFlow(0)
-    private var defaultCategoriesSeeded = false
+    private var defaultSeedStarted = false
+    private var loginAuditLogged = false
+    private var fcmSyncedForRole: UserRole? = null
+    private var lastSyncedDebtSignature: String = ""
+    private val sessionStartedAtMillis = System.currentTimeMillis()
+    private val handledNotifAlertIds = mutableSetOf<String>()
+    private var autoHideJob: Job? = null
+
+    private val _darkMode = MutableStateFlow(prefs.getBoolean("dark_mode", false))
+    val darkMode: StateFlow<Boolean> = _darkMode.asStateFlow()
+
+    private val _balancesVisible = MutableStateFlow(false)
+    val balancesVisible: StateFlow<Boolean> = _balancesVisible.asStateFlow()
+
+    private val _balanceCountdownSeconds = MutableStateFlow(0)
+    val balanceCountdownSeconds: StateFlow<Int> = _balanceCountdownSeconds.asStateFlow()
 
     private val _actionMessage = MutableStateFlow<String?>(null)
     val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
@@ -125,45 +166,47 @@ class WarungViewModel(
     val selectedYear: StateFlow<Int> = _selectedYear.asStateFlow()
 
     init {
-        if (isOwner) {
+        if (isFirstCeo) {
             viewModelScope.launch {
-                repository.ensureOwnerConfigIfNeeded()
+                repository.ensureFirstCeoUserIfNeeded()
             }
         }
     }
 
     val accessStatus: StateFlow<AccessStatus> = _retryTrigger
         .flatMapLatest {
-            repository.observeConfig()
-                .map { config ->
+            repository.observeCurrentUser(normalizedEmail)
+                .map { userDoc ->
                     when {
-                        config == null && isOwner -> {
-                            repository.ensureOwnerConfigIfNeeded()
-                            AccessStatus.Authorized(
-                                config = WarungConfig(allowedEmails = listOf(OWNER_EMAIL)),
-                                isOwner = true
+                        userDoc == null && isFirstCeo -> {
+                            repository.ensureFirstCeoUserIfNeeded()
+                            val bootstrapUser = WarungUser(
+                                id = FIRST_CEO_EMAIL,
+                                email = FIRST_CEO_EMAIL,
+                                role = UserRole.CEO.value,
+                                displayName = currentUserName.ifBlank { "CEO Utama" },
+                                active = true,
+                                addedByEmail = FIRST_CEO_EMAIL
                             )
+                            onAuthorizedBootstrap(UserRole.CEO)
+                            AccessStatus.Authorized(currentUser = bootstrapUser, role = UserRole.CEO)
                         }
-                        config == null -> {
+                        userDoc == null -> {
                             AccessStatus.Denied(
                                 email = normalizedEmail,
-                                message = "Email $normalizedEmail belum didaftarkan oleh pemilik warung ($OWNER_EMAIL)."
+                                message = "Email $normalizedEmail belum didaftarkan oleh CEO ($FIRST_CEO_EMAIL)."
                             )
                         }
-                        isOwner || normalizedEmail in config.allowedEmails.map { it.lowercase() } -> {
-                            if (!defaultCategoriesSeeded) {
-                                defaultCategoriesSeeded = true
-                                viewModelScope.launch {
-                                    repository.ensureDefaultCategoriesIfNeeded(config.allowedEmails)
-                                }
-                            }
-                            AccessStatus.Authorized(config = config, isOwner = isOwner)
+                        !userDoc.active && !isFirstCeo -> {
+                            AccessStatus.Denied(
+                                email = normalizedEmail,
+                                message = "Akun $normalizedEmail sedang dinonaktifkan oleh CEO."
+                            )
                         }
                         else -> {
-                            AccessStatus.Denied(
-                                email = normalizedEmail,
-                                message = "Email $normalizedEmail tidak memiliki izin akses Kas Warung Nyanyak."
-                            )
+                            val resolvedRole = userDoc.userRole
+                            onAuthorizedBootstrap(resolvedRole)
+                            AccessStatus.Authorized(currentUser = userDoc, role = resolvedRole)
                         }
                     }
                 }
@@ -176,12 +219,12 @@ class WarungViewModel(
                         emit(
                             AccessStatus.Denied(
                                 email = normalizedEmail,
-                                message = "Email $normalizedEmail belum didaftarkan. Hubungi $OWNER_EMAIL untuk mendaftarkan email ini."
+                                message = "Email $normalizedEmail belum terdaftar. Hubungi CEO ($FIRST_CEO_EMAIL) untuk didaftarkan sebagai CEO, Owner, atau Staf."
                             )
                         )
                     } else {
                         val rootError = firestoreError ?: error
-                        Log.w(TAG, "Gagal memeriksa akses warung", rootError)
+                        Log.w(TAG, "Gagal memeriksa izin akses", rootError)
                         emit(AccessStatus.Error(rootError.message ?: "Gagal memeriksa izin akses."))
                     }
                 }
@@ -192,13 +235,65 @@ class WarungViewModel(
             initialValue = AccessStatus.Checking
         )
 
+    private fun onAuthorizedBootstrap(role: UserRole) {
+        if (!defaultSeedStarted && (role == UserRole.CEO || role == UserRole.OWNER)) {
+            defaultSeedStarted = true
+            viewModelScope.launch {
+                repository.ensureDefaultCategoriesAndPlatformsIfNeeded()
+            }
+        }
+        if (fcmSyncedForRole != role) {
+            fcmSyncedForRole = role
+            syncFcmForRole(role)
+        }
+        if (!loginAuditLogged) {
+            loginAuditLogged = true
+            viewModelScope.launch {
+                repository.logActivity(
+                    action = "LOGIN",
+                    detail = "Masuk ke aplikasi sebagai ${role.label}",
+                    actorRole = role
+                )
+            }
+        }
+    }
+
+    private fun syncFcmForRole(role: UserRole) {
+        try {
+            val messaging = FirebaseMessaging.getInstance()
+            if (role == UserRole.CEO || role == UserRole.OWNER) {
+                NotificationHelper.ensureChannels(applicationContext)
+                messaging.subscribeToTopic(FCM_ALERTS_TOPIC)
+                messaging.token.addOnSuccessListener { token ->
+                    if (!token.isNullOrBlank()) {
+                        NotificationHelper.saveLastToken(applicationContext, token)
+                        viewModelScope.launch {
+                            repository.upsertFcmToken(token, role)
+                        }
+                    }
+                }
+            } else {
+                messaging.unsubscribeFromTopic(FCM_ALERTS_TOPIC)
+                val existingToken = NotificationHelper.getLastToken(applicationContext)
+                NotificationHelper.clearSessionRole(applicationContext)
+                if (existingToken.isNotBlank()) {
+                    viewModelScope.launch {
+                        repository.deleteFcmToken(existingToken)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // FCM mungkin belum tersedia di lingkungan test/tanpa Play Services
+        }
+    }
+
     val transactionsState: StateFlow<UiState<List<WarungTransaction>>> = accessStatus
         .flatMapLatest { status ->
             if (status is AccessStatus.Authorized) {
-                repository.observeTransactions(normalizedEmail)
+                repository.observeTransactions(status.role, Formatters.todayDateKey())
                     .map<List<WarungTransaction>, UiState<List<WarungTransaction>>> { UiState.Success(it) }
                     .catch { error ->
-                        emitFirestoreError("Gagal memuat data transaksi.", error)
+                        emitFirestoreError("Gagal memuat catatan transaksi.", error)
                     }
             } else {
                 flowOf(UiState.Loading)
@@ -213,9 +308,27 @@ class WarungViewModel(
     val categoriesState: StateFlow<List<WarungCategory>> = accessStatus
         .flatMapLatest { status ->
             if (status is AccessStatus.Authorized) {
-                repository.observeCategories(normalizedEmail)
+                repository.observeCategories()
                     .catch { error ->
                         Log.w(TAG, "Gagal memuat kategori", error)
+                        emit(emptyList())
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    val platformsState: StateFlow<List<MakolPlatform>> = accessStatus
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized) {
+                repository.observePlatforms()
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat platform Makol", error)
                         emit(emptyList())
                     }
             } else {
@@ -231,7 +344,7 @@ class WarungViewModel(
     val cashClosingsState: StateFlow<List<CashClosingRecord>> = accessStatus
         .flatMapLatest { status ->
             if (status is AccessStatus.Authorized) {
-                repository.observeCashClosings(normalizedEmail)
+                repository.observeCashClosings(status.role, Formatters.todayDateKey())
                     .catch { error ->
                         Log.w(TAG, "Gagal memuat riwayat tutup kas", error)
                         emit(emptyList())
@@ -248,10 +361,10 @@ class WarungViewModel(
 
     val debtsState: StateFlow<List<DebtRecord>> = accessStatus
         .flatMapLatest { status ->
-            if (status is AccessStatus.Authorized) {
-                repository.observeDebts(normalizedEmail)
+            if (status is AccessStatus.Authorized && status.role.canManageDebtsAndTransfers) {
+                repository.observeDebts()
                     .catch { error ->
-                        Log.w(TAG, "Gagal memuat data kasbon", error)
+                        Log.w(TAG, "Gagal memuat kasbon", error)
                         emit(emptyList())
                     }
             } else {
@@ -263,6 +376,139 @@ class WarungViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = emptyList()
         )
+
+    val usersState: StateFlow<List<WarungUser>> = accessStatus
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized && status.role.canManageUsers) {
+                repository.observeAllUsers()
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat daftar akun", error)
+                        emit(emptyList())
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    val activityLogsState: StateFlow<List<ActivityLogEntry>> = accessStatus
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized && status.role.canViewActivityLogs) {
+                repository.observeActivityLogs()
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat log aktivitas", error)
+                        emit(emptyList())
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    val notificationPrefsState: StateFlow<NotificationPreferences> = accessStatus
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized && (status.role == UserRole.CEO || status.role == UserRole.OWNER)) {
+                repository.observeNotificationPrefs()
+                    .onEach { notifPrefs ->
+                        NotificationHelper.syncPreferences(
+                            context = applicationContext,
+                            role = status.role,
+                            email = normalizedEmail,
+                            prefs = notifPrefs
+                        )
+                    }
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat preferensi notifikasi", error)
+                        emit(NotificationPreferences(id = normalizedEmail, email = normalizedEmail))
+                    }
+            } else {
+                if (status is AccessStatus.Authorized) {
+                    NotificationHelper.clearSessionRole(applicationContext)
+                }
+                flowOf(NotificationPreferences(id = normalizedEmail, email = normalizedEmail))
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = NotificationPreferences(id = normalizedEmail, email = normalizedEmail)
+        )
+
+    private val rawNotificationsFlow = accessStatus
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized && (status.role == UserRole.CEO || status.role == UserRole.OWNER)) {
+                repository.observeNotifications(status.role)
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat notifikasi", error)
+                        emit(emptyList())
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+
+    val notificationsState: StateFlow<List<WarungNotification>> = combine(
+        rawNotificationsFlow,
+        notificationPrefsState,
+        accessStatus
+    ) { notifications, notifPrefs, status ->
+        val authStatus = status as? AccessStatus.Authorized
+        if (authStatus == null || (authStatus.role != UserRole.CEO && authStatus.role != UserRole.OWNER)) {
+            emptyList()
+        } else {
+            val filtered = notifications.filter { notifPrefs.isEnabledFor(it.kindEnum) }
+            // Putar bunyi & tampilkan notifikasi untuk pemberitahuan baru yang masuk selama sesi berjalan
+            val freshAlerts = filtered.filter { notif ->
+                notif.id.isNotBlank() &&
+                    handledNotifAlertIds.add(notif.id) &&
+                    notif.createdAtMillis >= (sessionStartedAtMillis - 2000L) &&
+                    !notif.isReadBy(normalizedEmail)
+            }
+            val externalFresh = freshAlerts.filter { !it.actorEmail.equals(normalizedEmail, ignoreCase = true) }
+            if (externalFresh.isNotEmpty() && notifPrefs.soundEnabled) {
+                NotificationHelper.playInAppChime(applicationContext)
+            }
+            filtered
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = emptyList()
+    )
+
+    val unreadNotificationCount: StateFlow<Int> = notificationsState
+        .map { list -> list.count { !it.isReadBy(normalizedEmail) } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = 0
+        )
+
+    init {
+        viewModelScope.launch {
+            debtsState.collect { debts ->
+                val role = (accessStatus.value as? AccessStatus.Authorized)?.role ?: return@collect
+                if (role == UserRole.CEO || role == UserRole.OWNER) {
+                    val todayKey = Formatters.todayDateKey()
+                    val dueSig = debts
+                        .filter { !it.settled && it.dueDateKey.isNotBlank() && it.dueDateKey <= todayKey }
+                        .joinToString("|") { "${it.id}:${it.dueDateKey}:$todayKey" }
+                    if (dueSig.isNotBlank() && dueSig != lastSyncedDebtSignature) {
+                        lastSyncedDebtSignature = dueSig
+                        repository.syncDueDebtNotifications(debts, role)
+                    }
+                }
+            }
+        }
+    }
 
     private suspend fun <T> kotlinx.coroutines.flow.FlowCollector<UiState<T>>.emitFirestoreError(
         fallbackMessage: String,
@@ -277,15 +523,44 @@ class WarungViewModel(
         emit(UiState.Error(rootError.message ?: fallbackMessage))
     }
 
-    private fun currentAllowedEmails(): List<String> {
-        return (accessStatus.value as? AccessStatus.Authorized)?.config?.allowedEmails
-            ?: listOf(OWNER_EMAIL)
+    private fun currentRole(): UserRole {
+        return (accessStatus.value as? AccessStatus.Authorized)?.role
+            ?: if (isFirstCeo) UserRole.CEO else UserRole.STAF
+    }
+
+    fun toggleDarkMode(enabled: Boolean) {
+        _darkMode.value = enabled
+        prefs.edit().putBoolean("dark_mode", enabled).apply()
+    }
+
+    fun toggleBalancesVisible() {
+        if (_balancesVisible.value) {
+            hideBalancesNow()
+        } else {
+            _balancesVisible.value = true
+            autoHideJob?.cancel()
+            autoHideJob = viewModelScope.launch {
+                for (sec in 10 downTo 1) {
+                    _balanceCountdownSeconds.value = sec
+                    delay(1000L)
+                }
+                _balancesVisible.value = false
+                _balanceCountdownSeconds.value = 0
+            }
+        }
+    }
+
+    fun hideBalancesNow() {
+        autoHideJob?.cancel()
+        autoHideJob = null
+        _balancesVisible.value = false
+        _balanceCountdownSeconds.value = 0
     }
 
     fun retryAccessCheck() {
         viewModelScope.launch {
-            if (isOwner) {
-                repository.ensureOwnerConfigIfNeeded()
+            if (isFirstCeo) {
+                repository.ensureFirstCeoUserIfNeeded()
             }
             _retryTrigger.value += 1
         }
@@ -349,6 +624,52 @@ class WarungViewModel(
         return matching.ifEmpty { WarungCategories.forType(type) }
     }
 
+    fun visiblePlatforms(platforms: List<MakolPlatform>): List<String> {
+        val matching = platforms.filter { !it.hidden && it.name.isNotBlank() }.map { it.name }.distinct()
+        return matching.ifEmpty { WarungCategories.defaultPlatforms }
+    }
+
+    fun addPlatform(name: String, onAdded: (String) -> Unit = {}) {
+        val cleaned = name.trim().take(40)
+        if (cleaned.isBlank()) {
+            _actionMessage.value = "Nama platform tidak boleh kosong."
+            return
+        }
+        if (platformsState.value.any { it.name.equals(cleaned, ignoreCase = true) }) {
+            _actionMessage.value = "Platform \"$cleaned\" sudah ada."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.addPlatform(cleaned, currentRole())
+            _isSaving.value = false
+            result.onSuccess { created ->
+                _actionMessage.value = "Platform \"$created\" ditambahkan"
+                onAdded(created)
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menambahkan platform"
+            }
+        }
+    }
+
+    fun updatePlatform(platformId: String, newName: String, hidden: Boolean) {
+        val cleaned = newName.trim().take(40)
+        if (cleaned.isBlank()) {
+            _actionMessage.value = "Nama platform tidak boleh kosong."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.updatePlatform(platformId, cleaned, hidden, currentRole())
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "Platform diperbarui"
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal memperbarui platform"
+            }
+        }
+    }
+
     fun addCategory(
         name: String,
         type: TransactionType,
@@ -359,16 +680,13 @@ class WarungViewModel(
             _actionMessage.value = "Nama kategori tidak boleh kosong."
             return
         }
-        val exists = categoriesState.value.any {
-            it.transactionType == type && it.name.equals(cleaned, ignoreCase = true)
-        }
-        if (exists) {
+        if (categoriesState.value.any { it.transactionType == type && it.name.equals(cleaned, ignoreCase = true) }) {
             _actionMessage.value = "Kategori \"$cleaned\" sudah ada."
             return
         }
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.addCategory(cleaned, type, currentAllowedEmails())
+            val result = repository.addCategory(cleaned, type, currentRole())
             _isSaving.value = false
             result.onSuccess {
                 _actionMessage.value = "Kategori \"$cleaned\" ditambahkan"
@@ -391,7 +709,7 @@ class WarungViewModel(
         }
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.updateCategory(categoryId, cleaned, hidden)
+            val result = repository.updateCategory(categoryId, cleaned, hidden, currentRole())
             _isSaving.value = false
             result.onSuccess {
                 _actionMessage.value = "Kategori diperbarui"
@@ -404,74 +722,109 @@ class WarungViewModel(
     fun saveTransaction(
         existingId: String?,
         type: TransactionType,
-        amount: Long,
+        netAmount: Long,
+        grossAmount: Long,
+        platformFee: Long,
+        platformName: String,
+        feeInputMode: FeeInputMode,
+        feeInputValue: Long,
         category: String,
         paymentMethod: PaymentMethod,
         note: String,
         receiptPhotoBase64: String,
         dateKey: String,
-        onSuccess: () -> Unit
+        onSuccess: (WarungTransaction?) -> Unit
     ) {
+        val role = currentRole()
+        val effectiveDateKey = if (role == UserRole.STAF) Formatters.todayDateKey() else dateKey
         viewModelScope.launch {
             _isSaving.value = true
-            val transactionMillis = Formatters.millisFromDateKey(dateKey)
-            val result = if (existingId.isNullOrBlank()) {
-                repository.addTransaction(
+            val transactionMillis = Formatters.millisFromDateKey(effectiveDateKey)
+            if (existingId.isNullOrBlank()) {
+                val result = repository.addTransaction(
                     type = type,
                     entryKind = EntryKind.OPERASIONAL,
-                    amount = amount,
+                    amount = netAmount,
+                    grossAmount = grossAmount,
+                    platformFee = platformFee,
+                    platformName = platformName,
+                    feeInputMode = feeInputMode,
+                    feeInputValue = feeInputValue,
                     category = category,
                     paymentMethod = paymentMethod,
                     note = note,
                     receiptPhotoBase64 = receiptPhotoBase64,
-                    dateKey = dateKey,
+                    dateKey = effectiveDateKey,
                     transactionAtMillis = transactionMillis,
-                    allowedEmails = currentAllowedEmails()
+                    actorRole = role
                 )
+                _isSaving.value = false
+                result.onSuccess { savedTx ->
+                    _actionMessage.value = if (role == UserRole.STAF) "Tersimpan" else "${type.label} berhasil disimpan"
+                    onSuccess(savedTx)
+                }.onFailure { err ->
+                    _actionMessage.value = err.message ?: "Gagal menyimpan transaksi"
+                }
             } else {
-                repository.updateTransaction(
+                val result = repository.updateTransaction(
                     transactionId = existingId,
                     type = type,
-                    amount = amount,
+                    amount = netAmount,
+                    grossAmount = grossAmount,
+                    platformFee = platformFee,
+                    platformName = platformName,
+                    feeInputMode = feeInputMode,
+                    feeInputValue = feeInputValue,
                     category = category,
                     paymentMethod = paymentMethod,
                     note = note,
                     receiptPhotoBase64 = receiptPhotoBase64,
-                    dateKey = dateKey,
-                    transactionAtMillis = transactionMillis
+                    dateKey = effectiveDateKey,
+                    transactionAtMillis = transactionMillis,
+                    actorRole = role
                 )
-            }
-            _isSaving.value = false
-            result.onSuccess {
-                _actionMessage.value = if (existingId.isNullOrBlank()) {
-                    "${type.label} berhasil disimpan"
-                } else {
-                    "Transaksi berhasil diperbarui"
+                _isSaving.value = false
+                result.onSuccess {
+                    _actionMessage.value = "Transaksi berhasil diperbarui"
+                    onSuccess(null)
+                }.onFailure { err ->
+                    _actionMessage.value = err.message ?: "Gagal memperbarui transaksi"
                 }
-                onSuccess()
-            }.onFailure { err ->
-                _actionMessage.value = err.message ?: "Gagal menyimpan transaksi"
             }
         }
     }
 
-    fun softDeleteTransaction(transactionId: String) {
+    fun softDeleteTransaction(tx: WarungTransaction) {
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.softDeleteTransaction(transactionId)
+            val result = repository.softDeleteTransaction(
+                transactionId = tx.id,
+                summary = "${tx.category} ${Formatters.formatRupiah(tx.amount)}",
+                category = tx.category,
+                amount = tx.amount,
+                paymentMethod = tx.paymentMethod,
+                actorRole = currentRole()
+            )
             _isSaving.value = false
             result.onSuccess {
-                _actionMessage.value = "Dipindahkan ke Sampah (bisa dipulihkan)"
+                _actionMessage.value = "Dipindahkan ke Terhapus (bisa dipulihkan)"
             }.onFailure { err ->
                 _actionMessage.value = err.message ?: "Gagal menghapus transaksi"
             }
         }
     }
 
-    fun restoreTransaction(transactionId: String) {
+    fun restoreTransaction(tx: WarungTransaction) {
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.restoreTransaction(transactionId)
+            val result = repository.restoreTransaction(
+                transactionId = tx.id,
+                summary = "${tx.category} ${Formatters.formatRupiah(tx.amount)}",
+                category = tx.category,
+                amount = tx.amount,
+                paymentMethod = tx.paymentMethod,
+                actorRole = currentRole()
+            )
             _isSaving.value = false
             result.onSuccess {
                 _actionMessage.value = "Transaksi berhasil dipulihkan"
@@ -481,10 +834,44 @@ class WarungViewModel(
         }
     }
 
-    fun deleteTransactionPermanently(transactionId: String) {
+    fun markNotificationRead(notificationId: String) {
+        if (notificationId.isBlank()) return
+        viewModelScope.launch {
+            repository.markNotificationRead(notificationId)
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        val unreadIds = notificationsState.value
+            .filter { !it.isReadBy(normalizedEmail) }
+            .map { it.id }
+        if (unreadIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.markAllNotificationsRead(unreadIds)
+                .onSuccess { _actionMessage.value = "Semua notifikasi ditandai dibaca" }
+        }
+    }
+
+    fun updateNotificationPrefs(updated: NotificationPreferences) {
+        val role = currentRole()
+        if (role != UserRole.CEO && role != UserRole.OWNER) return
+        NotificationHelper.syncPreferences(applicationContext, role, normalizedEmail, updated)
+        viewModelScope.launch {
+            repository.saveNotificationPrefs(updated)
+                .onFailure { err ->
+                    _actionMessage.value = err.message ?: "Gagal menyimpan pengaturan notifikasi"
+                }
+        }
+    }
+
+    fun deleteTransactionPermanently(tx: WarungTransaction) {
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.deleteTransactionPermanently(transactionId)
+            val result = repository.deleteTransactionPermanently(
+                transactionId = tx.id,
+                summary = "${tx.category} ${Formatters.formatRupiah(tx.amount)}",
+                actorRole = currentRole()
+            )
             _isSaving.value = false
             result.onSuccess {
                 _actionMessage.value = "Transaksi dihapus permanen"
@@ -503,22 +890,24 @@ class WarungViewModel(
         note: String,
         onSaved: (CashClosingRecord) -> Unit = {}
     ) {
+        val role = currentRole()
+        val effectiveDateKey = if (role == UserRole.STAF) Formatters.todayDateKey() else dateKey
         val expectedCash = openingCash + cashInToday - cashOutToday
         viewModelScope.launch {
             _isSaving.value = true
             val result = repository.saveCashClosing(
-                dateKey = dateKey,
+                dateKey = effectiveDateKey,
                 openingCash = openingCash,
                 cashInToday = cashInToday,
                 cashOutToday = cashOutToday,
                 expectedCash = expectedCash,
                 actualCash = actualCash,
                 note = note,
-                allowedEmails = currentAllowedEmails()
+                actorRole = role
             )
             _isSaving.value = false
             result.onSuccess { record ->
-                _actionMessage.value = "Riwayat Tutup Kas berhasil disimpan"
+                _actionMessage.value = if (role == UserRole.STAF) "Tersimpan" else "Riwayat Tutup Kas berhasil disimpan"
                 onSaved(record)
             }.onFailure { err ->
                 _actionMessage.value = err.message ?: "Gagal menyimpan tutup kas"
@@ -548,7 +937,7 @@ class WarungViewModel(
                 note = note,
                 moveCashNow = moveCashNow,
                 wallet = wallet,
-                allowedEmails = currentAllowedEmails()
+                actorRole = currentRole()
             )
             _isSaving.value = false
             result.onSuccess {
@@ -574,7 +963,7 @@ class WarungViewModel(
                 paymentAmount = paymentAmount,
                 paymentMethod = paymentMethod,
                 note = note,
-                allowedEmails = currentAllowedEmails()
+                actorRole = currentRole()
             )
             _isSaving.value = false
             result.onSuccess {
@@ -586,10 +975,14 @@ class WarungViewModel(
         }
     }
 
-    fun deleteDebtRecord(debtId: String) {
+    fun deleteDebtRecord(debt: DebtRecord) {
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.deleteDebtRecord(debtId)
+            val result = repository.deleteDebtRecord(
+                debtId = debt.id,
+                summary = "${debt.debtKind.label} ${debt.personName}",
+                actorRole = currentRole()
+            )
             _isSaving.value = false
             result.onSuccess {
                 _actionMessage.value = "Catatan kasbon dihapus"
@@ -614,19 +1007,24 @@ class WarungViewModel(
         viewModelScope.launch {
             _isSaving.value = true
             val millis = Formatters.millisFromDateKey(dateKey)
-            val combinedNote = "Dari ${from.walletTitle} ke ${to.walletTitle}" +
-                if (note.isNotBlank()) " • $note" else ""
+            val isPlatformPayout = from == PaymentMethod.SALDO_PLATFORM
+            val defaultLabel = if (isPlatformPayout) {
+                "Pencairan Saldo Platform ke ${to.walletTitle}"
+            } else {
+                "Dari ${from.walletTitle} ke ${to.walletTitle}"
+            }
+            val combinedNote = defaultLabel + if (note.isNotBlank()) " • $note" else ""
             val result = repository.addTransaction(
                 type = TransactionType.PENGELUARAN,
                 entryKind = EntryKind.PINDAH_DANA,
                 amount = amount,
-                category = "Pindah Dana",
+                category = if (isPlatformPayout) "Cairkan Platform" else "Pindah Dana",
                 paymentMethod = from,
                 targetPaymentMethod = to,
                 note = combinedNote.take(200),
                 dateKey = dateKey,
                 transactionAtMillis = millis,
-                allowedEmails = currentAllowedEmails()
+                actorRole = currentRole()
             )
             _isSaving.value = false
             result.onSuccess {
@@ -660,7 +1058,7 @@ class WarungViewModel(
                 note = note.ifBlank { label }.take(200),
                 dateKey = dateKey,
                 transactionAtMillis = millis,
-                allowedEmails = currentAllowedEmails()
+                actorRole = currentRole()
             )
             _isSaving.value = false
             result.onSuccess {
@@ -672,49 +1070,45 @@ class WarungViewModel(
         }
     }
 
-    fun addAllowedEmail(newEmail: String) {
-        val cleaned = newEmail.trim().lowercase()
-        if (!cleaned.contains("@") || !cleaned.contains(".") || cleaned.length < 5) {
-            _actionMessage.value = "Format email tidak valid."
-            return
-        }
-        val currentList = currentAllowedEmails()
-        if (cleaned in currentList.map { it.lowercase() }) {
-            _actionMessage.value = "Email sudah terdaftar."
-            return
-        }
-        if (currentList.size >= MAX_ALLOWED_EMAILS) {
-            _actionMessage.value = "Maksimal $MAX_ALLOWED_EMAILS email terdaftar (Anda dan Istri)."
-            return
-        }
+    fun saveUserRole(email: String, displayName: String, role: UserRole, active: Boolean = true) {
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.updateAllowedEmails(currentList + cleaned)
+            val result = repository.saveUserRole(
+                targetEmail = email,
+                displayName = displayName,
+                role = role,
+                active = active,
+                actorRole = currentRole()
+            )
             _isSaving.value = false
             result.onSuccess {
-                _actionMessage.value = "$cleaned berhasil didaftarkan"
+                _actionMessage.value = "Akun $email disimpan sebagai ${role.label}"
             }.onFailure { err ->
-                _actionMessage.value = err.message ?: "Gagal mendaftarkan email"
+                _actionMessage.value = err.message ?: "Gagal menyimpan akun & peran"
             }
         }
     }
 
-    fun removeAllowedEmail(emailToRemove: String) {
-        val target = emailToRemove.trim().lowercase()
-        if (target == OWNER_EMAIL) {
-            _actionMessage.value = "Email pemilik utama tidak bisa dihapus."
-            return
-        }
-        val updated = currentAllowedEmails().filterNot { it.lowercase() == target }
+    fun removeUser(email: String) {
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.updateAllowedEmails(updated)
+            val result = repository.removeUser(email, currentRole())
             _isSaving.value = false
             result.onSuccess {
-                _actionMessage.value = "Akses $target telah dicabut"
+                _actionMessage.value = "Akses $email telah dihapus"
             }.onFailure { err ->
-                _actionMessage.value = err.message ?: "Gagal menghapus akses email"
+                _actionMessage.value = err.message ?: "Gagal menghapus akun"
             }
+        }
+    }
+
+    fun logBackupDownload() {
+        viewModelScope.launch {
+            repository.logActivity(
+                action = "CADANGAN_DATA",
+                detail = "Mengunduh cadangan lengkap JSON",
+                actorRole = currentRole()
+            )
         }
     }
 
@@ -722,12 +1116,14 @@ class WarungViewModel(
         var tunai = 0L
         var qris = 0L
         var rekening = 0L
+        var saldoPlatform = 0L
 
         fun applyDelta(method: PaymentMethod, delta: Long) {
             when (method) {
                 PaymentMethod.TUNAI -> tunai += delta
                 PaymentMethod.QRIS -> qris += delta
                 PaymentMethod.TRANSFER -> rekening += delta
+                PaymentMethod.SALDO_PLATFORM -> saldoPlatform += delta
             }
         }
 
@@ -742,7 +1138,12 @@ class WarungViewModel(
                 applyDelta(tx.paymentMethodEnum, tx.amount * sign)
             }
         }
-        return WalletBalances(tunai = tunai, qris = qris, rekening = rekening)
+        return WalletBalances(
+            tunai = tunai,
+            qris = qris,
+            rekening = rekening,
+            saldoPlatform = saldoPlatform
+        )
     }
 
     fun computeTodayTunaiInOut(
@@ -767,9 +1168,10 @@ class WarungViewModel(
         val active = transactions.filter { !it.softDeleted }
         val wallets = computeWalletBalances(active)
         val todayKey = Formatters.todayDateKey()
-        val todayOperational = active.filter {
-            it.dateKey == todayKey && it.entryKindEnum == EntryKind.OPERASIONAL
-        }
+        val todayActive = active.filter { it.dateKey == todayKey }
+        val todayWallets = computeWalletBalances(todayActive)
+        val todayOperational = todayActive.filter { it.entryKindEnum == EntryKind.OPERASIONAL }
+
         val todayMasuk = todayOperational
             .filter { it.transactionType == TransactionType.PEMASUKAN }
             .sumOf { it.amount }
@@ -779,11 +1181,12 @@ class WarungViewModel(
 
         return DashboardSummary(
             wallets = wallets,
+            todayWallets = todayWallets,
             pemasukanHariIni = todayMasuk,
             pengeluaranHariIni = todayKeluar,
             labaHariIni = todayMasuk - todayKeluar,
             transaksiHariIniCount = todayOperational.size,
-            transaksiTerbaru = active.take(5)
+            transaksiTerbaru = active.take(6)
         )
     }
 
@@ -806,6 +1209,8 @@ class WarungViewModel(
                     tx.entryKindEnum == EntryKind.OPERASIONAL && tx.transactionType == TransactionType.PEMASUKAN
                 HistoryTypeFilter.PENGELUARAN ->
                     tx.entryKindEnum == EntryKind.OPERASIONAL && tx.transactionType == TransactionType.PENGELUARAN
+                HistoryTypeFilter.MAKOL ->
+                    tx.entryKindEnum == EntryKind.OPERASIONAL && tx.isMakol
                 HistoryTypeFilter.NON_LABA ->
                     tx.entryKindEnum != EntryKind.OPERASIONAL
             }
@@ -813,6 +1218,7 @@ class WarungViewModel(
             val matchesCategory = catF == null || tx.category == catF
             val matchesQuery = q.isEmpty() ||
                 tx.category.lowercase().contains(q) ||
+                tx.platformName.lowercase().contains(q) ||
                 tx.note.lowercase().contains(q) ||
                 tx.paymentMethod.lowercase().contains(q) ||
                 tx.recorderDisplayName.lowercase().contains(q) ||
@@ -823,22 +1229,14 @@ class WarungViewModel(
     }
 
     fun filterForReport(transactions: List<WarungTransaction>): List<WarungTransaction> {
-        // Hanya transaksi operasional (bukan pindah dana / pribadi / akrual kasbon) yang masuk laporan Laba Rugi
         val op = transactions.filter { !it.softDeleted && it.entryKindEnum == EntryKind.OPERASIONAL }
         return when (_reportPeriod.value) {
-            ReportPeriod.HARIAN -> {
-                val target = _selectedDateKey.value
-                op.filter { it.dateKey == target }
-            }
+            ReportPeriod.HARIAN -> op.filter { it.dateKey == _selectedDateKey.value }
             ReportPeriod.BULANAN -> {
                 val (y, m) = _selectedMonthYear.value
-                val prefix = Formatters.monthPrefix(y, m)
-                op.filter { it.dateKey.startsWith(prefix) }
+                op.filter { it.dateKey.startsWith(Formatters.monthPrefix(y, m)) }
             }
-            ReportPeriod.TAHUNAN -> {
-                val y = _selectedYear.value.toString()
-                op.filter { it.dateKey.startsWith("$y-") }
-            }
+            ReportPeriod.TAHUNAN -> op.filter { it.dateKey.startsWith("${_selectedYear.value}-") }
         }
     }
 
@@ -922,8 +1320,31 @@ class WarungViewModel(
             .sortedByDescending { it.total }
     }
 
+    fun buildMakolBreakdown(periodTransactions: List<WarungTransaction>): List<MakolPlatformBreakdown> {
+        val makolTx = periodTransactions.filter {
+            !it.softDeleted &&
+                it.entryKindEnum == EntryKind.OPERASIONAL &&
+                it.transactionType == TransactionType.PEMASUKAN &&
+                it.isMakol
+        }
+        if (makolTx.isEmpty()) return emptyList()
+        return makolTx
+            .groupBy { it.platformName.ifBlank { "Lainnya" } }
+            .map { (plat, list) ->
+                MakolPlatformBreakdown(
+                    platformName = plat,
+                    count = list.size,
+                    grossTotal = list.sumOf { it.effectiveGrossAmount },
+                    feeTotal = list.sumOf { it.platformFee },
+                    netTotal = list.sumOf { it.amount }
+                )
+            }
+            .sortedByDescending { it.netTotal }
+    }
+
     private companion object {
         const val TAG = "WarungVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
+        const val FCM_ALERTS_TOPIC = "warung_nyanyak_alerts"
     }
 }

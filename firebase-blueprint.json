@@ -1,18 +1,34 @@
 {
   "entities": {
-    "WarungConfig": {
-      "title": "WarungConfig",
-      "description": "Konfigurasi akses dua email yang diizinkan (pemilik dan istri) untuk Warung Nyanyak.",
+    "WarungUser": {
+      "title": "WarungUser",
+      "description": "Pengguna terdaftar dengan peran CEO, OWNER, atau STAF yang dikunci di Security Rules.",
       "type": "object",
       "properties": {
-        "ownerEmail": { "type": "string" },
-        "allowedEmails": { "type": "array", "description": "Maksimal 2 email Google (pemilik dan istri)." },
-        "warungName": { "type": "string" },
-        "updatedByUid": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["CEO", "OWNER", "STAF"] },
+        "displayName": { "type": "string" },
+        "active": { "type": "boolean" },
+        "addedByEmail": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["ownerEmail", "allowedEmails", "warungName", "updatedByUid", "createdAt", "updatedAt"]
+      "required": ["email", "role", "displayName", "active", "addedByEmail", "createdAt", "updatedAt"]
+    },
+    "MakolPlatform": {
+      "title": "MakolPlatform",
+      "description": "Platform pesan antar online untuk kategori Makol (GoFood, GrabFood, ShopeeFood, dll).",
+      "type": "object",
+      "properties": {
+        "warungId": { "type": "string" },
+        "name": { "type": "string" },
+        "hidden": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warungId", "name", "hidden", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
     },
     "Category": {
       "title": "Category",
@@ -20,7 +36,6 @@
       "type": "object",
       "properties": {
         "warungId": { "type": "string" },
-        "allowedEmails": { "type": "array" },
         "name": { "type": "string" },
         "type": { "type": "string", "enum": ["PEMASUKAN", "PENGELUARAN"] },
         "hidden": { "type": "boolean" },
@@ -30,26 +45,31 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["warungId", "allowedEmails", "name", "type", "hidden", "sortOrder", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+      "required": ["warungId", "name", "type", "hidden", "sortOrder", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
     },
     "Transaction": {
       "title": "Transaction",
-      "description": "Catatan kas operasional, pindah dana, uang pribadi, atau mutasi kasbon beserta foto nota dan riwayat pencatat/pengubah.",
+      "description": "Catatan kas operasional (termasuk Makol & potongan platform), pindah dana, uang pribadi, atau mutasi kasbon.",
       "type": "object",
       "properties": {
         "warungId": { "type": "string" },
-        "allowedEmails": { "type": "array" },
         "createdByUid": { "type": "string" },
         "createdByEmail": { "type": "string" },
         "createdByName": { "type": "string" },
+        "createdByRole": { "type": "string", "enum": ["CEO", "OWNER", "STAF"] },
         "updatedByEmail": { "type": "string" },
         "updatedByName": { "type": "string" },
         "entryKind": { "type": "string", "enum": ["OPERASIONAL", "PINDAH_DANA", "PRIBADI", "KASBON_MUTASI"] },
         "type": { "type": "string", "enum": ["PEMASUKAN", "PENGELUARAN"] },
         "amount": { "type": "integer" },
+        "grossAmount": { "type": "integer" },
+        "platformFee": { "type": "integer" },
+        "platformName": { "type": "string" },
+        "feeInputMode": { "type": "string", "enum": ["", "NOMINAL", "PERSEN"] },
+        "feeInputValue": { "type": "integer" },
         "category": { "type": "string" },
-        "paymentMethod": { "type": "string", "enum": ["Tunai", "QRIS", "Transfer"] },
-        "targetPaymentMethod": { "type": "string", "enum": ["", "Tunai", "QRIS", "Transfer"] },
+        "paymentMethod": { "type": "string", "enum": ["Tunai", "QRIS", "Transfer", "Saldo Platform"] },
+        "targetPaymentMethod": { "type": "string", "enum": ["", "Tunai", "QRIS", "Transfer", "Saldo Platform"] },
         "note": { "type": "string" },
         "receiptPhotoBase64": { "type": "string" },
         "dateKey": { "type": "string" },
@@ -61,7 +81,7 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["warungId", "allowedEmails", "createdByUid", "createdByEmail", "type", "amount", "category", "paymentMethod", "note", "dateKey", "transactionAtMillis", "createdAt", "updatedAt"]
+      "required": ["warungId", "createdByUid", "createdByEmail", "type", "amount", "category", "paymentMethod", "note", "dateKey", "transactionAtMillis", "createdAt", "updatedAt"]
     },
     "CashClosing": {
       "title": "CashClosing",
@@ -69,7 +89,6 @@
       "type": "object",
       "properties": {
         "warungId": { "type": "string" },
-        "allowedEmails": { "type": "array" },
         "dateKey": { "type": "string" },
         "openingCash": { "type": "integer" },
         "cashInToday": { "type": "integer" },
@@ -85,7 +104,7 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["warungId", "allowedEmails", "dateKey", "openingCash", "cashInToday", "cashOutToday", "expectedCash", "actualCash", "difference", "note", "createdByUid", "createdByEmail", "createdByName", "recordedAtMillis", "createdAt", "updatedAt"]
+      "required": ["warungId", "dateKey", "openingCash", "cashInToday", "cashOutToday", "expectedCash", "actualCash", "difference", "note", "createdByUid", "createdByEmail", "createdByName", "recordedAtMillis", "createdAt", "updatedAt"]
     },
     "DebtRecord": {
       "title": "DebtRecord",
@@ -93,7 +112,6 @@
       "type": "object",
       "properties": {
         "warungId": { "type": "string" },
-        "allowedEmails": { "type": "array" },
         "kind": { "type": "string", "enum": ["PIUTANG_PELANGGAN", "UTANG_PEMASOK", "KASBON_KARYAWAN"] },
         "personName": { "type": "string" },
         "phone": { "type": "string" },
@@ -111,13 +129,86 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["warungId", "allowedEmails", "kind", "personName", "phone", "totalAmount", "paidAmount", "dueDateKey", "note", "settled", "disburseWallet", "paymentsJson", "createdByUid", "createdByEmail", "createdByName", "createdAtMillis", "createdAt", "updatedAt"]
+      "required": ["warungId", "kind", "personName", "phone", "totalAmount", "paidAmount", "dueDateKey", "note", "settled", "disburseWallet", "paymentsJson", "createdByUid", "createdByEmail", "createdByName", "createdAtMillis", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Log aktivitas sistem (hanya dapat dilihat CEO).",
+      "type": "object",
+      "properties": {
+        "warungId": { "type": "string" },
+        "action": { "type": "string" },
+        "detail": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string", "enum": ["CEO", "OWNER", "STAF"] },
+        "timestampMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warungId", "action", "detail", "actorEmail", "actorName", "actorRole", "timestampMillis", "createdAt"]
+    },
+    "WarungNotification": {
+      "title": "WarungNotification",
+      "description": "Pemberitahuan real-time untuk CEO dan Owner (tersembunyi untuk Staf).",
+      "type": "object",
+      "properties": {
+        "warungId": { "type": "string" },
+        "kind": { "type": "string", "enum": ["NEW_TX", "EDIT_TX", "DELETE_TX", "RESTORE_TX", "DEBT_DUE", "CASH_CLOSING_DIFF"] },
+        "title": { "type": "string" },
+        "prefixText": { "type": "string" },
+        "amount": { "type": "integer" },
+        "suffixText": { "type": "string" },
+        "targetKind": { "type": "string", "enum": ["TRANSACTION", "DEBT", "CASH_CLOSING"] },
+        "targetId": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string", "enum": ["CEO", "OWNER", "STAF"] },
+        "readByEmails": { "type": "array", "items": { "type": "string" } },
+        "createdAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warungId", "kind", "title", "prefixText", "amount", "suffixText", "targetKind", "targetId", "actorEmail", "actorName", "actorRole", "readByEmails", "createdAtMillis", "createdAt", "updatedAt"]
+    },
+    "NotificationPreferences": {
+      "title": "NotificationPreferences",
+      "description": "Pengaturan jenis notifikasi dan bunyi per akun CEO/Owner.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "enableNewTx": { "type": "boolean" },
+        "enableEditDeleteTx": { "type": "boolean" },
+        "enableDebtDue": { "type": "boolean" },
+        "enableCashClosingDiff": { "type": "boolean" },
+        "soundEnabled": { "type": "boolean" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "enableNewTx", "enableEditDeleteTx", "enableDebtDue", "enableCashClosingDiff", "soundEnabled", "updatedAtMillis", "updatedAt"]
+    },
+    "FcmTokenRecord": {
+      "title": "FcmTokenRecord",
+      "description": "Token perangkat FCM milik CEO dan Owner untuk push notifikasi.",
+      "type": "object",
+      "properties": {
+        "warungId": { "type": "string" },
+        "token": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["CEO", "OWNER"] },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warungId", "token", "email", "role", "updatedAtMillis", "updatedAt"]
     }
   },
   "firestore": {
-    "/warung_config/{configId}": {
-      "schema": { "$ref": "#/entities/WarungConfig" },
-      "description": "Daftar maksimal 2 email yang diizinkan (pemilik dan istri)."
+    "/users/{userEmailId}": {
+      "schema": { "$ref": "#/entities/WarungUser" },
+      "description": "Akun terdaftar dan perannya (CEO, OWNER, STAF)."
+    },
+    "/platforms/{platformId}": {
+      "schema": { "$ref": "#/entities/MakolPlatform" },
+      "description": "Daftar platform Makan Online (Makol)."
     },
     "/categories/{categoryId}": {
       "schema": { "$ref": "#/entities/Category" },
@@ -125,7 +216,7 @@
     },
     "/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/Transaction" },
-      "description": "Transaksi kas, pindah dana, uang pribadi, mutasi kasbon, dan tempat sampah lunak."
+      "description": "Transaksi kas, Makol, pindah dana, uang pribadi, mutasi kasbon, dan sampah lunak."
     },
     "/cash_closings/{closingId}": {
       "schema": { "$ref": "#/entities/CashClosing" },
@@ -134,6 +225,22 @@
     "/debts/{debtId}": {
       "schema": { "$ref": "#/entities/DebtRecord" },
       "description": "Catatan kasbon, piutang pelanggan, dan utang pemasok."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Catatan aktivitas login, tambah, ubah, dan hapus."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/WarungNotification" },
+      "description": "Notifikasi real-time untuk CEO dan Owner."
+    },
+    "/notification_prefs/{userEmailId}": {
+      "schema": { "$ref": "#/entities/NotificationPreferences" },
+      "description": "Preferensi jenis notifikasi dan bunyi untuk CEO/Owner."
+    },
+    "/fcm_tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/FcmTokenRecord" },
+      "description": "Token Firebase Cloud Messaging perangkat CEO dan Owner."
     }
   }
 }

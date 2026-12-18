@@ -21,9 +21,6 @@ service cloud.firestore {
       return request.auth != null &&
              ('email' in request.auth.token) &&
              request.auth.token.email is string &&
-             request.auth.token.email.size() >= 3 &&
-             request.auth.token.email.size() <= 120 &&
-             ('email_verified' in request.auth.token) &&
              request.auth.token.email_verified == true;
     }
 
@@ -31,221 +28,205 @@ service cloud.firestore {
       return request.auth.token.email.lower();
     }
 
-    function isOwnerEmail() {
-      return isVerifiedUser() && userEmail() == 'rizkirahimullah03@gmail.com';
+    function activeRole() {
+      return !isVerifiedUser()
+        ? ''
+        : (userEmail() == 'rizkirahimullah03@gmail.com'
+            ? 'CEO'
+            : (exists(/databases/$(database)/documents/users/$(userEmail())) &&
+               get(/databases/$(database)/documents/users/$(userEmail())).data.active == true
+                ? get(/databases/$(database)/documents/users/$(userEmail())).data.role
+                : ''));
     }
 
-    function isValidAllowedEmails(emails) {
-      return emails is list &&
-             emails.size() >= 1 &&
-             emails.size() <= 2 &&
-             'rizkirahimullah03@gmail.com' in emails &&
-             emails[0] is string;
+    function isJakartaToday(dateKey) {
+      return dateKey == (
+        string((request.time + duration.value(7, 'h')).year()) + '-' +
+        ((request.time + duration.value(7, 'h')).month() < 10 ? '0' : '') +
+        string((request.time + duration.value(7, 'h')).month()) + '-' +
+        ((request.time + duration.value(7, 'h')).day() < 10 ? '0' : '') +
+        string((request.time + duration.value(7, 'h')).day())
+      );
     }
 
-    function isConfigAllowedUser() {
-      return exists(/databases/$(database)/documents/warung_config/main) &&
-             userEmail() in get(/databases/$(database)/documents/warung_config/main).data.allowedEmails;
+    function isValidUserDoc(data, emailId) {
+      return emailId is string &&
+             emailId.size() >= 5 &&
+             emailId.size() <= 120 &&
+             emailId.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+             data.email == emailId &&
+             data.role in ['CEO', 'OWNER', 'STAF'] &&
+             data.displayName is string &&
+             data.displayName.size() <= 80 &&
+             data.active is bool &&
+             data.addedByEmail is string;
     }
 
-    function isMember() {
-      return isOwnerEmail() || isConfigAllowedUser();
-    }
-
-    function isValidWarungConfig(data) {
-      return data.ownerEmail is string &&
-             data.ownerEmail == 'rizkirahimullah03@gmail.com' &&
-             isValidAllowedEmails(data.allowedEmails) &&
-             data.warungName is string &&
-             data.warungName.size() >= 1 &&
-             data.warungName.size() <= 60 &&
-             data.updatedByUid is string &&
-             data.updatedByUid.size() >= 1 &&
-             data.updatedByUid.size() <= 128;
-    }
-
-    function isValidCategory(data) {
-      return data.warungId is string &&
-             data.warungId == 'warung_nyanyak' &&
-             isValidAllowedEmails(data.allowedEmails) &&
+    function isValidPlatform(data) {
+      return data.warungId == 'warung_nyanyak' &&
              data.name is string &&
              data.name.size() >= 1 &&
              data.name.size() <= 40 &&
-             data.type is string &&
+             data.hidden is bool &&
+             data.createdByUid is string &&
+             data.createdByEmail is string;
+    }
+
+    function isValidCategory(data) {
+      return data.warungId == 'warung_nyanyak' &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 40 &&
              data.type in ['PEMASUKAN', 'PENGELUARAN'] &&
              data.hidden is bool &&
              data.sortOrder is int &&
-             data.sortOrder >= 0 &&
-             data.sortOrder <= 10000 &&
              data.createdByUid is string &&
-             data.createdByUid.size() >= 1 &&
-             data.createdByUid.size() <= 128 &&
-             data.createdByEmail is string &&
-             data.createdByEmail.size() >= 3 &&
-             data.createdByEmail.size() <= 120;
+             data.createdByEmail is string;
     }
 
     function isValidTransaction(data) {
-      return data.warungId is string &&
-             data.warungId == 'warung_nyanyak' &&
-             isValidAllowedEmails(data.allowedEmails) &&
+      return data.warungId == 'warung_nyanyak' &&
              data.createdByUid is string &&
-             data.createdByUid.size() >= 1 &&
-             data.createdByUid.size() <= 128 &&
              data.createdByEmail is string &&
-             data.createdByEmail.size() >= 3 &&
-             data.createdByEmail.size() <= 120 &&
-             (!('createdByName' in data) || (data.createdByName is string && data.createdByName.size() <= 80)) &&
-             (!('updatedByEmail' in data) || (data.updatedByEmail is string && data.updatedByEmail.size() <= 120)) &&
-             (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 80)) &&
-             (!('entryKind' in data) || (data.entryKind is string && data.entryKind in ['OPERASIONAL', 'PINDAH_DANA', 'PRIBADI', 'KASBON_MUTASI'])) &&
-             data.type is string &&
+             data.createdByRole in ['CEO', 'OWNER', 'STAF'] &&
+             data.entryKind in ['OPERASIONAL', 'PINDAH_DANA', 'PRIBADI', 'KASBON_MUTASI'] &&
              data.type in ['PEMASUKAN', 'PENGELUARAN'] &&
              data.amount is int &&
              data.amount > 0 &&
              data.amount <= 100000000000 &&
+             data.grossAmount is int &&
+             data.grossAmount >= 0 &&
+             data.platformFee is int &&
+             data.platformFee >= 0 &&
+             data.platformName is string &&
+             data.feeInputMode in ['', 'NOMINAL', 'PERSEN'] &&
+             data.feeInputValue is int &&
+             data.feeInputValue >= 0 &&
              data.category is string &&
              data.category.size() >= 1 &&
              data.category.size() <= 40 &&
-             data.paymentMethod is string &&
-             data.paymentMethod in ['Tunai', 'QRIS', 'Transfer'] &&
-             (!('targetPaymentMethod' in data) || (data.targetPaymentMethod is string && data.targetPaymentMethod in ['', 'Tunai', 'QRIS', 'Transfer'])) &&
+             data.paymentMethod in ['Tunai', 'QRIS', 'Transfer', 'Saldo Platform'] &&
+             data.targetPaymentMethod in ['', 'Tunai', 'QRIS', 'Transfer', 'Saldo Platform'] &&
              data.note is string &&
              data.note.size() <= 200 &&
-             (!('receiptPhotoBase64' in data) || (data.receiptPhotoBase64 is string && data.receiptPhotoBase64.size() <= 300000)) &&
+             data.receiptPhotoBase64 is string &&
+             data.receiptPhotoBase64.size() <= 300000 &&
              data.dateKey is string &&
-             data.dateKey.size() == 10 &&
              data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
              data.transactionAtMillis is int &&
              data.transactionAtMillis > 0 &&
-             (!('updatedAtMillis' in data) || (data.updatedAtMillis is int && data.updatedAtMillis >= 0)) &&
-             (!('deletedAtMillis' in data) || (data.deletedAtMillis is int && data.deletedAtMillis >= 0)) &&
-             (!('deletedByEmail' in data) || (data.deletedByEmail is string && data.deletedByEmail.size() <= 120)) &&
-             (!('deletedByName' in data) || (data.deletedByName is string && data.deletedByName.size() <= 80));
+             data.deletedAtMillis is int &&
+             data.deletedAtMillis >= 0;
     }
 
     function isValidCashClosing(data) {
-      return data.warungId is string &&
-             data.warungId == 'warung_nyanyak' &&
-             isValidAllowedEmails(data.allowedEmails) &&
+      return data.warungId == 'warung_nyanyak' &&
              data.dateKey is string &&
-             data.dateKey.size() == 10 &&
              data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
-             data.openingCash is int &&
-             data.openingCash >= 0 &&
-             data.openingCash <= 100000000000 &&
-             data.cashInToday is int &&
-             data.cashInToday >= 0 &&
-             data.cashOutToday is int &&
-             data.cashOutToday >= 0 &&
+             data.openingCash is int && data.openingCash >= 0 &&
+             data.cashInToday is int && data.cashInToday >= 0 &&
+             data.cashOutToday is int && data.cashOutToday >= 0 &&
              data.expectedCash is int &&
-             data.actualCash is int &&
-             data.actualCash >= 0 &&
-             data.actualCash <= 100000000000 &&
+             data.actualCash is int && data.actualCash >= 0 &&
              data.difference is int &&
-             data.note is string &&
-             data.note.size() <= 200 &&
+             data.note is string && data.note.size() <= 200 &&
              data.createdByUid is string &&
-             data.createdByUid.size() >= 1 &&
-             data.createdByUid.size() <= 128 &&
              data.createdByEmail is string &&
-             data.createdByEmail.size() >= 3 &&
-             data.createdByEmail.size() <= 120 &&
              data.createdByName is string &&
-             data.createdByName.size() <= 80 &&
-             data.recordedAtMillis is int &&
-             data.recordedAtMillis > 0;
+             data.recordedAtMillis is int && data.recordedAtMillis > 0;
     }
 
     function isValidDebt(data) {
-      return data.warungId is string &&
-             data.warungId == 'warung_nyanyak' &&
-             isValidAllowedEmails(data.allowedEmails) &&
-             data.kind is string &&
+      return data.warungId == 'warung_nyanyak' &&
              data.kind in ['PIUTANG_PELANGGAN', 'UTANG_PEMASOK', 'KASBON_KARYAWAN'] &&
-             data.personName is string &&
-             data.personName.size() >= 1 &&
-             data.personName.size() <= 80 &&
-             data.phone is string &&
-             data.phone.size() <= 30 &&
-             data.totalAmount is int &&
-             data.totalAmount > 0 &&
-             data.totalAmount <= 100000000000 &&
-             data.paidAmount is int &&
-             data.paidAmount >= 0 &&
-             data.paidAmount <= data.totalAmount &&
+             data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 80 &&
+             data.phone is string && data.phone.size() <= 30 &&
+             data.totalAmount is int && data.totalAmount > 0 &&
+             data.paidAmount is int && data.paidAmount >= 0 && data.paidAmount <= data.totalAmount &&
              data.dueDateKey is string &&
-             (data.dueDateKey == '' || (data.dueDateKey.size() == 10 && data.dueDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
-             data.note is string &&
-             data.note.size() <= 200 &&
+             data.note is string && data.note.size() <= 200 &&
              data.settled is bool &&
-             data.disburseWallet is string &&
-             data.disburseWallet in ['', 'Tunai', 'QRIS', 'Transfer'] &&
-             data.paymentsJson is string &&
-             data.paymentsJson.size() <= 50000 &&
+             data.disburseWallet in ['', 'Tunai', 'QRIS', 'Transfer', 'Saldo Platform'] &&
+             data.paymentsJson is string && data.paymentsJson.size() <= 50000 &&
              data.createdByUid is string &&
-             data.createdByUid.size() >= 1 &&
-             data.createdByUid.size() <= 128 &&
              data.createdByEmail is string &&
-             data.createdByEmail.size() >= 3 &&
-             data.createdByEmail.size() <= 120 &&
              data.createdByName is string &&
-             data.createdByName.size() <= 80 &&
-             data.createdAtMillis is int &&
-             data.createdAtMillis > 0;
+             data.createdAtMillis is int && data.createdAtMillis > 0;
     }
 
-    match /warung_config/{configId} {
-      allow get: if isVerifiedUser() &&
-                    configId == 'main' &&
-                    (isOwnerEmail() || userEmail() in existing().allowedEmails);
+    function isValidActivityLog(data) {
+      return data.warungId == 'warung_nyanyak' &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 50 &&
+             data.detail is string && data.detail.size() <= 300 &&
+             data.actorEmail == userEmail() &&
+             data.actorName is string && data.actorName.size() <= 80 &&
+             data.actorRole in ['CEO', 'OWNER', 'STAF'] &&
+             data.timestampMillis is int && data.timestampMillis > 0;
+    }
 
-      allow list: if false;
+    function isValidNotif(d) {
+      return d.warungId == 'warung_nyanyak' &&
+             d.kind in ['NEW_TX', 'EDIT_TX', 'DELETE_TX', 'RESTORE_TX', 'DEBT_DUE', 'CASH_CLOSING_DIFF'] &&
+             d.title is string && d.title.size() <= 80 &&
+             d.prefixText is string && d.prefixText.size() <= 120 &&
+             d.amount is int && d.amount >= 0 && d.amount <= 100000000000 &&
+             d.suffixText is string && d.suffixText.size() <= 160 &&
+             d.targetKind in ['TRANSACTION', 'DEBT', 'CASH_CLOSING'] &&
+             d.targetId is string && d.targetId.size() <= 128 &&
+             d.actorEmail is string &&
+             d.actorName is string &&
+             d.actorRole in ['CEO', 'OWNER', 'STAF'] &&
+             d.readByEmails is list &&
+             d.createdAtMillis is int && d.createdAtMillis > 0;
+    }
 
-      allow create: if isOwnerEmail() &&
-                       configId == 'main' &&
-                       isValidWarungConfig(incoming()) &&
-                       incoming().updatedByUid == request.auth.uid &&
-                       incoming().keys().hasAll(['ownerEmail', 'allowedEmails', 'warungName', 'updatedByUid', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerEmail', 'allowedEmails', 'warungName', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+    match /users/{userEmailId} {
+      allow get: if isVerifiedUser() && (userEmail() == userEmailId || activeRole() == 'CEO');
+      allow list: if activeRole() == 'CEO';
+      allow create: if activeRole() == 'CEO' &&
+                       isValidUserDoc(incoming(), userEmailId) &&
                        incoming().createdAt is timestamp &&
-                       incoming().createdAt <= request.time &&
-                       incoming().updatedAt is timestamp &&
-                       incoming().updatedAt <= request.time;
-
-      allow update: if isOwnerEmail() &&
-                       configId == 'main' &&
-                       isValidWarungConfig(incoming()) &&
-                       incoming().ownerEmail == existing().ownerEmail &&
+                       incoming().updatedAt is timestamp;
+      allow update: if activeRole() == 'CEO' &&
+                       isValidUserDoc(incoming(), userEmailId) &&
+                       incoming().email == existing().email &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().updatedByUid == request.auth.uid &&
-                       incoming().updatedAt is timestamp &&
-                       incoming().updatedAt <= request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['allowedEmails', 'warungName', 'updatedByUid', 'updatedAt']);
+                       (userEmailId != 'rizkirahimullah03@gmail.com' || (incoming().role == 'CEO' && incoming().active == true)) &&
+                       incoming().updatedAt is timestamp;
+      allow delete: if activeRole() == 'CEO' && userEmailId != 'rizkirahimullah03@gmail.com';
+    }
 
-      allow delete: if false;
+    match /platforms/{platformId} {
+      allow get, list: if activeRole() in ['CEO', 'OWNER', 'STAF'];
+      allow create: if activeRole() in ['CEO', 'OWNER'] &&
+                       isValidId(platformId) &&
+                       isValidPlatform(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().createdByEmail == userEmail() &&
+                       incoming().createdAt is timestamp &&
+                       incoming().updatedAt is timestamp;
+      allow update: if activeRole() in ['CEO', 'OWNER'] &&
+                       isValidId(platformId) &&
+                       isValidPlatform(incoming()) &&
+                       incoming().warungId == existing().warungId &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdByEmail == existing().createdByEmail &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'hidden', 'updatedAt']);
+      allow delete: if activeRole() == 'CEO' && isValidId(platformId);
     }
 
     match /categories/{categoryId} {
-      allow get: if isVerifiedUser() &&
-                    isValidId(categoryId) &&
-                    (isOwnerEmail() || userEmail() in existing().allowedEmails);
-
-      allow list: if isVerifiedUser() &&
-                    userEmail() in resource.data.allowedEmails;
-
-      allow create: if isVerifiedUser() &&
+      allow get, list: if activeRole() in ['CEO', 'OWNER', 'STAF'];
+      allow create: if activeRole() in ['CEO', 'OWNER'] &&
                        isValidId(categoryId) &&
                        isValidCategory(incoming()) &&
                        incoming().createdByUid == request.auth.uid &&
                        incoming().createdByEmail == userEmail() &&
                        incoming().createdAt is timestamp &&
-                       incoming().createdAt <= request.time &&
-                       incoming().updatedAt is timestamp &&
-                       incoming().updatedAt <= request.time &&
-                       (isOwnerEmail() || (isConfigAllowedUser() && userEmail() in incoming().allowedEmails));
-
-      allow update: if isVerifiedUser() &&
+                       incoming().updatedAt is timestamp;
+      allow update: if activeRole() in ['CEO', 'OWNER'] &&
                        isValidId(categoryId) &&
                        isValidCategory(incoming()) &&
                        incoming().warungId == existing().warungId &&
@@ -253,41 +234,35 @@ service cloud.firestore {
                        incoming().createdByEmail == existing().createdByEmail &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt is timestamp &&
-                       incoming().updatedAt <= request.time &&
-                       (
-                         (
-                           (isOwnerEmail() || (userEmail() in existing().allowedEmails && isConfigAllowedUser())) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'hidden', 'sortOrder', 'updatedAt'])
-                         ) ||
-                         (
-                           isOwnerEmail() &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['allowedEmails', 'updatedAt'])
-                         )
-                       );
-
-      allow delete: if false;
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'hidden', 'sortOrder', 'updatedAt']);
+      allow delete: if activeRole() == 'CEO' && isValidId(categoryId);
     }
 
     match /transactions/{transactionId} {
-      allow get: if isVerifiedUser() &&
-                    isValidId(transactionId) &&
-                    (isOwnerEmail() || userEmail() in existing().allowedEmails);
+      allow get, list: if activeRole() in ['CEO', 'OWNER'] ||
+                          (activeRole() == 'STAF' &&
+                           isJakartaToday(existing().dateKey) &&
+                           existing().deletedAtMillis == 0 &&
+                           existing().entryKind == 'OPERASIONAL');
 
-      allow list: if isVerifiedUser() &&
-                    userEmail() in resource.data.allowedEmails;
-
-      allow create: if isVerifiedUser() &&
-                       isValidId(transactionId) &&
+      allow create: if isValidId(transactionId) &&
                        isValidTransaction(incoming()) &&
                        incoming().createdByUid == request.auth.uid &&
                        incoming().createdByEmail == userEmail() &&
                        incoming().createdAt is timestamp &&
-                       incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp &&
-                       incoming().updatedAt <= request.time &&
-                       (isOwnerEmail() || (isConfigAllowedUser() && userEmail() in incoming().allowedEmails));
+                       (
+                         activeRole() in ['CEO', 'OWNER'] ||
+                         (
+                           activeRole() == 'STAF' &&
+                           incoming().entryKind == 'OPERASIONAL' &&
+                           isJakartaToday(incoming().dateKey) &&
+                           incoming().deletedAtMillis == 0 &&
+                           incoming().createdByRole == 'STAF'
+                         )
+                       );
 
-      allow update: if isVerifiedUser() &&
+      allow update: if activeRole() in ['CEO', 'OWNER'] &&
                        isValidId(transactionId) &&
                        isValidTransaction(incoming()) &&
                        incoming().warungId == existing().warungId &&
@@ -295,83 +270,46 @@ service cloud.firestore {
                        incoming().createdByEmail == existing().createdByEmail &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt is timestamp &&
-                       incoming().updatedAt <= request.time &&
-                       (
-                         (
-                           (isOwnerEmail() || (userEmail() in existing().allowedEmails && isConfigAllowedUser())) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'type', 'entryKind', 'amount', 'category', 'paymentMethod', 'targetPaymentMethod',
-                             'note', 'receiptPhotoBase64', 'dateKey', 'transactionAtMillis',
-                             'updatedByEmail', 'updatedByName', 'updatedAtMillis',
-                             'deletedAtMillis', 'deletedByEmail', 'deletedByName', 'updatedAt'
-                           ])
-                         ) ||
-                         (
-                           isOwnerEmail() &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['allowedEmails', 'updatedAt'])
-                         )
-                       );
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'type', 'entryKind', 'amount', 'grossAmount', 'platformFee', 'platformName',
+                         'feeInputMode', 'feeInputValue', 'category', 'paymentMethod', 'targetPaymentMethod',
+                         'note', 'receiptPhotoBase64', 'dateKey', 'transactionAtMillis',
+                         'updatedByEmail', 'updatedByName', 'updatedAtMillis',
+                         'deletedAtMillis', 'deletedByEmail', 'deletedByName', 'updatedAt'
+                       ]);
 
-      allow delete: if isVerifiedUser() &&
-                       isValidId(transactionId) &&
-                       (isOwnerEmail() || (userEmail() in existing().allowedEmails && isConfigAllowedUser()));
+      allow delete: if activeRole() == 'CEO' && isValidId(transactionId);
     }
 
     match /cash_closings/{closingId} {
-      allow get: if isVerifiedUser() &&
-                    isValidId(closingId) &&
-                    (isOwnerEmail() || userEmail() in existing().allowedEmails);
+      allow get, list: if activeRole() in ['CEO', 'OWNER'] ||
+                          (activeRole() == 'STAF' && isJakartaToday(existing().dateKey));
 
-      allow list: if isVerifiedUser() &&
-                    userEmail() in resource.data.allowedEmails;
-
-      allow create: if isVerifiedUser() &&
-                       isValidId(closingId) &&
+      allow create: if isValidId(closingId) &&
                        isValidCashClosing(incoming()) &&
                        incoming().createdByUid == request.auth.uid &&
                        incoming().createdByEmail == userEmail() &&
                        incoming().createdAt is timestamp &&
-                       incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp &&
-                       incoming().updatedAt <= request.time &&
-                       (isOwnerEmail() || (isConfigAllowedUser() && userEmail() in incoming().allowedEmails));
+                       (
+                         activeRole() in ['CEO', 'OWNER'] ||
+                         (activeRole() == 'STAF' && isJakartaToday(incoming().dateKey))
+                       );
 
-      allow update: if isOwnerEmail() &&
-                       isValidId(closingId) &&
-                       isValidCashClosing(incoming()) &&
-                       incoming().warungId == existing().warungId &&
-                       incoming().createdByUid == existing().createdByUid &&
-                       incoming().createdByEmail == existing().createdByEmail &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().updatedAt is timestamp &&
-                       incoming().updatedAt <= request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['allowedEmails', 'updatedAt']);
-
-      allow delete: if isVerifiedUser() &&
-                       isValidId(closingId) &&
-                       (isOwnerEmail() || (userEmail() in existing().allowedEmails && isConfigAllowedUser()));
+      allow update: if false;
+      allow delete: if activeRole() == 'CEO' && isValidId(closingId);
     }
 
     match /debts/{debtId} {
-      allow get: if isVerifiedUser() &&
-                    isValidId(debtId) &&
-                    (isOwnerEmail() || userEmail() in existing().allowedEmails);
-
-      allow list: if isVerifiedUser() &&
-                    userEmail() in resource.data.allowedEmails;
-
-      allow create: if isVerifiedUser() &&
+      allow get, list: if activeRole() in ['CEO', 'OWNER'];
+      allow create: if activeRole() in ['CEO', 'OWNER'] &&
                        isValidId(debtId) &&
                        isValidDebt(incoming()) &&
                        incoming().createdByUid == request.auth.uid &&
                        incoming().createdByEmail == userEmail() &&
                        incoming().createdAt is timestamp &&
-                       incoming().createdAt <= request.time &&
-                       incoming().updatedAt is timestamp &&
-                       incoming().updatedAt <= request.time &&
-                       (isOwnerEmail() || (isConfigAllowedUser() && userEmail() in incoming().allowedEmails));
-
-      allow update: if isVerifiedUser() &&
+                       incoming().updatedAt is timestamp;
+      allow update: if activeRole() in ['CEO', 'OWNER'] &&
                        isValidId(debtId) &&
                        isValidDebt(incoming()) &&
                        incoming().warungId == existing().warungId &&
@@ -379,21 +317,67 @@ service cloud.firestore {
                        incoming().createdByEmail == existing().createdByEmail &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt is timestamp &&
-                       incoming().updatedAt <= request.time &&
-                       (
-                         (
-                           (isOwnerEmail() || (userEmail() in existing().allowedEmails && isConfigAllowedUser())) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'settled', 'paymentsJson', 'dueDateKey', 'note', 'updatedAt'])
-                         ) ||
-                         (
-                           isOwnerEmail() &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['allowedEmails', 'updatedAt'])
-                         )
-                       );
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'paidAmount', 'settled', 'paymentsJson', 'dueDateKey', 'note', 'updatedAt'
+                       ]);
+      allow delete: if activeRole() == 'CEO' && isValidId(debtId);
+    }
 
-      allow delete: if isVerifiedUser() &&
-                       isValidId(debtId) &&
-                       (isOwnerEmail() || (userEmail() in existing().allowedEmails && isConfigAllowedUser()));
+    match /activity_logs/{logId} {
+      allow get, list: if activeRole() == 'CEO';
+      allow create: if activeRole() in ['CEO', 'OWNER', 'STAF'] &&
+                       isValidId(logId) &&
+                       isValidActivityLog(incoming()) &&
+                       incoming().createdAt is timestamp;
+      allow update, delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow get, list: if activeRole() in ['CEO', 'OWNER'];
+      allow create: if isValidId(notificationId) &&
+                       isValidNotif(incoming()) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().updatedAt is timestamp &&
+                       (
+                         activeRole() in ['CEO', 'OWNER'] ||
+                         (activeRole() == 'STAF' &&
+                          incoming().kind in ['NEW_TX', 'CASH_CLOSING_DIFF'] &&
+                          incoming().actorEmail == userEmail() &&
+                          incoming().actorRole == 'STAF')
+                       );
+      allow update: if activeRole() in ['CEO', 'OWNER'] &&
+                       isValidId(notificationId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['readByEmails', 'updatedAt']) &&
+                       incoming().readByEmails is list &&
+                       incoming().updatedAt is timestamp;
+      allow delete: if activeRole() == 'CEO' && isValidId(notificationId);
+    }
+
+    match /notification_prefs/{userEmailId} {
+      allow get: if activeRole() in ['CEO', 'OWNER'] && userEmailId == userEmail();
+      allow create, update: if activeRole() in ['CEO', 'OWNER'] &&
+                               userEmailId == userEmail() &&
+                               incoming().email == userEmail() &&
+                               incoming().enableNewTx is bool &&
+                               incoming().enableEditDeleteTx is bool &&
+                               incoming().enableDebtDue is bool &&
+                               incoming().enableCashClosingDiff is bool &&
+                               incoming().soundEnabled is bool &&
+                               incoming().updatedAt is timestamp;
+      allow list, delete: if false;
+    }
+
+    match /fcm_tokens/{tokenId} {
+      allow get, list: if activeRole() == 'CEO';
+      allow create, update: if activeRole() in ['CEO', 'OWNER'] &&
+                               isValidId(tokenId) &&
+                               incoming().warungId == 'warung_nyanyak' &&
+                               incoming().email == userEmail() &&
+                               incoming().role == activeRole() &&
+                               incoming().token is string &&
+                               incoming().token.size() >= 10 &&
+                               incoming().updatedAt is timestamp;
+      allow delete: if activeRole() in ['CEO', 'OWNER'] && existing().email == userEmail();
     }
   }
 }

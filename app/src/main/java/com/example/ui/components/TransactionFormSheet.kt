@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -36,10 +37,12 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeliveryDining
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
@@ -50,12 +53,16 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,42 +86,49 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.FeeInputMode
 import com.example.model.PaymentMethod
 import com.example.model.TransactionType
+import com.example.model.UserRole
 import com.example.model.WarungCategories
 import com.example.model.WarungCategory
 import com.example.model.WarungTransaction
-import com.example.ui.theme.HijauPemasukan
-import com.example.ui.theme.HijauPemasukanLatar
-import com.example.ui.theme.MerahLembut
-import com.example.ui.theme.MerahUtama
+import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.util.Formatters
 import com.example.util.ReceiptImageHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TransactionFormSheet(
+    userRole: UserRole,
     initialType: TransactionType,
     editingTransaction: WarungTransaction?,
     visibleIncomeCategories: List<String>,
     visibleExpenseCategories: List<String>,
+    visiblePlatforms: List<String>,
     allCategories: List<WarungCategory>,
     isSaving: Boolean,
     onAddCategory: (String, TransactionType, onAdded: (String) -> Unit) -> Unit,
     onUpdateCategory: (categoryId: String, newName: String, hidden: Boolean) -> Unit,
+    onAddPlatform: (String, onAdded: (String) -> Unit) -> Unit,
     onDismiss: () -> Unit,
     onSave: (
         existingId: String?,
         type: TransactionType,
-        amount: Long,
+        netAmount: Long,
+        grossAmount: Long,
+        platformFee: Long,
+        platformName: String,
+        feeInputMode: FeeInputMode,
+        feeInputValue: Long,
         category: String,
         paymentMethod: PaymentMethod,
         note: String,
@@ -126,19 +140,18 @@ fun TransactionFormSheet(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val palette = LocalWarungColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var selectedType by remember(editingTransaction, initialType) {
         mutableStateOf(editingTransaction?.transactionType ?: initialType)
     }
+
     var rawDigits by remember(editingTransaction) {
-        mutableStateOf(
-            if (editingTransaction != null && editingTransaction.amount > 0L) {
-                editingTransaction.amount.toString()
-            } else {
-                ""
-            }
-        )
+        val initialGross = editingTransaction?.let {
+            if (it.isMakol) it.effectiveGrossAmount else it.amount
+        } ?: 0L
+        mutableStateOf(if (initialGross > 0L) initialGross.toString() else "")
     }
 
     val currentCategories = remember(selectedType, visibleIncomeCategories, visibleExpenseCategories) {
@@ -161,6 +174,39 @@ fun TransactionFormSheet(
             ?: currentCategories.first()
         mutableStateOf(initial)
     }
+
+    val isMakolSelected = selectedType == TransactionType.PEMASUKAN &&
+        selectedCategory.equals("Makol", ignoreCase = true)
+
+    val availablePlatforms = remember(visiblePlatforms, editingTransaction) {
+        val base = visiblePlatforms.ifEmpty { WarungCategories.defaultPlatforms }
+        val existingPlat = editingTransaction?.platformName
+        if (!existingPlat.isNullOrBlank() && existingPlat !in base) base + existingPlat else base
+    }
+
+    var selectedPlatform by remember(editingTransaction) {
+        mutableStateOf(
+            editingTransaction?.platformName?.ifBlank { availablePlatforms.firstOrNull() ?: "GoFood" }
+                ?: availablePlatforms.firstOrNull()
+                ?: "GoFood"
+        )
+    }
+    var feeInputMode by remember(editingTransaction) {
+        mutableStateOf(
+            editingTransaction?.feeModeEnum?.takeIf { it != FeeInputMode.NONE }
+                ?: FeeInputMode.PERSEN
+        )
+    }
+    var feeDigits by remember(editingTransaction) {
+        mutableStateOf(
+            if (editingTransaction != null && editingTransaction.feeInputValue > 0L) {
+                editingTransaction.feeInputValue.toString()
+            } else {
+                ""
+            }
+        )
+    }
+
     var selectedPayment by remember(editingTransaction) {
         mutableStateOf(editingTransaction?.paymentMethodEnum ?: PaymentMethod.TUNAI)
     }
@@ -173,13 +219,31 @@ fun TransactionFormSheet(
     var isProcessingPhoto by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var dateKey by remember(editingTransaction) {
-        mutableStateOf(editingTransaction?.dateKey?.ifBlank { Formatters.todayDateKey() } ?: Formatters.todayDateKey())
+        mutableStateOf(
+            if (userRole == UserRole.STAF) Formatters.todayDateKey()
+            else editingTransaction?.dateKey?.ifBlank { Formatters.todayDateKey() } ?: Formatters.todayDateKey()
+        )
     }
     var showDatePicker by remember { mutableStateOf(false) }
     var showQuickAddCategory by remember { mutableStateOf(false) }
     var showCategoryManager by remember { mutableStateOf(false) }
+    var showQuickAddPlatform by remember { mutableStateOf(false) }
     var showPhotoPreview by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
+
+    val grossAmount = rawDigits.toLongOrNull() ?: 0L
+    val feeValue = feeDigits.toLongOrNull() ?: 0L
+    val computedPlatformFee = if (!isMakolSelected) {
+        0L
+    } else when (feeInputMode) {
+        FeeInputMode.NONE -> 0L
+        FeeInputMode.NOMINAL -> feeValue.coerceIn(0L, grossAmount)
+        FeeInputMode.PERSEN -> {
+            val pct = feeValue.coerceIn(0L, 100L)
+            ((grossAmount * pct) / 100.0).roundToLong().coerceIn(0L, grossAmount)
+        }
+    }
+    val computedNetAmount = (grossAmount - computedPlatformFee).coerceAtLeast(0L)
 
     fun handlePickedUri(uri: Uri) {
         isProcessingPhoto = true
@@ -207,9 +271,7 @@ fun TransactionFormSheet(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
         val uri = pendingCameraUri
-        if (success && uri != null) {
-            handlePickedUri(uri)
-        }
+        if (success && uri != null) handlePickedUri(uri)
     }
 
     val decodedPreview = remember(receiptPhotoBase64) {
@@ -219,7 +281,7 @@ fun TransactionFormSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = PutihBersih
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
@@ -271,7 +333,7 @@ fun TransactionFormSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Pilihan Jenis Transaksi
+            // Pilihan Pemasukan / Pengeluaran
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -279,8 +341,8 @@ fun TransactionFormSheet(
                 TransactionType.entries.forEach { type ->
                     val selected = selectedType == type
                     val bgColor = when {
-                        selected && type == TransactionType.PEMASUKAN -> HijauPemasukan
-                        selected && type == TransactionType.PENGELUARAN -> MerahUtama
+                        selected && type == TransactionType.PEMASUKAN -> palette.income
+                        selected && type == TransactionType.PENGELUARAN -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.surfaceVariant
                     }
                     val contentColor = if (selected) PutihBersih else MaterialTheme.colorScheme.onSurface
@@ -293,6 +355,9 @@ fun TransactionFormSheet(
                                 visibleExpenseCategories.ifEmpty { WarungCategories.pengeluaran }
                             }
                             if (selectedCategory !in nextList) selectedCategory = nextList.first()
+                            if (type == TransactionType.PENGELUARAN && selectedPayment == PaymentMethod.SALDO_PLATFORM) {
+                                selectedPayment = PaymentMethod.TUNAI
+                            }
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = bgColor,
@@ -317,15 +382,16 @@ fun TransactionFormSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Tanggal Transaksi (Otomatis Hari Ini)
+            // Tanggal (Staf dikunci Hari Ini)
             Text(
-                text = "Tanggal",
+                text = if (userRole == UserRole.STAF) "Tanggal (Otomatis Hari Ini)" else "Tanggal",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedButton(
-                onClick = { showDatePicker = true },
+                onClick = { if (userRole != UserRole.STAF) showDatePicker = true },
+                enabled = userRole != UserRole.STAF,
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
@@ -337,7 +403,7 @@ fun TransactionFormSheet(
                 Icon(
                     imageVector = Icons.Default.CalendarToday,
                     contentDescription = null,
-                    tint = MerahUtama,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -352,9 +418,9 @@ fun TransactionFormSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Nominal Rupiah Besar + Tombol Cepat
+            // Nominal Rupiah
             Text(
-                text = "Nominal (Rupiah)",
+                text = if (isMakolSelected) "Pemasukan Kotor (Rupiah)" else "Nominal (Rupiah)",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -370,14 +436,12 @@ fun TransactionFormSheet(
                     Text(
                         text = "Rp ",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = if (selectedType == TransactionType.PEMASUKAN) HijauPemasukan else MerahUtama
+                        color = if (selectedType == TransactionType.PEMASUKAN) palette.income else MaterialTheme.colorScheme.primary
                     )
                 },
-                placeholder = {
-                    Text("0", style = MaterialTheme.typography.headlineMedium)
-                },
+                placeholder = { Text("0", style = MaterialTheme.typography.headlineMedium) },
                 textStyle = MaterialTheme.typography.headlineLarge.copy(
-                    fontSize = 28.sp,
+                    fontSize = 26.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 singleLine = true,
@@ -410,14 +474,14 @@ fun TransactionFormSheet(
                             validationError = null
                         },
                         shape = RoundedCornerShape(12.dp),
-                        color = MerahLembut,
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelLarge,
-                            color = MerahUtama,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                         )
                     }
                 }
@@ -431,7 +495,7 @@ fun TransactionFormSheet(
                             text = "Hapus",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                         )
                     }
                 }
@@ -439,7 +503,7 @@ fun TransactionFormSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Kategori + "+ Kategori Baru" + "Kelola"
+            // Kategori
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -450,13 +514,15 @@ fun TransactionFormSheet(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                TextButton(
-                    onClick = { showCategoryManager = true },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Kelola Kategori", style = MaterialTheme.typography.labelMedium)
+                if (userRole.canManageCategoriesAndPlatforms) {
+                    TextButton(
+                        onClick = { showCategoryManager = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Kelola Kategori", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(4.dp))
@@ -468,103 +534,246 @@ fun TransactionFormSheet(
                     val isSelected = selectedCategory == category
                     FilterChip(
                         selected = isSelected,
-                        onClick = { selectedCategory = category },
+                        onClick = {
+                            selectedCategory = category
+                            if (category.equals("Makol", ignoreCase = true) &&
+                                selectedType == TransactionType.PEMASUKAN &&
+                                editingTransaction == null
+                            ) {
+                                selectedPayment = PaymentMethod.SALDO_PLATFORM
+                            }
+                        },
                         label = {
                             Text(
                                 text = category,
                                 style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(vertical = 6.dp)
+                                modifier = Modifier.padding(vertical = 4.dp)
                             )
                         },
                         leadingIcon = if (isSelected) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
                         } else null,
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = if (selectedType == TransactionType.PEMASUKAN) HijauPemasukanLatar else MerahLembut,
-                            selectedLabelColor = if (selectedType == TransactionType.PEMASUKAN) HijauPemasukan else MerahUtama,
-                            selectedLeadingIconColor = if (selectedType == TransactionType.PEMASUKAN) HijauPemasukan else MerahUtama
+                            selectedContainerColor = if (selectedType == TransactionType.PEMASUKAN) palette.incomeContainer else MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = if (selectedType == TransactionType.PEMASUKAN) palette.income else MaterialTheme.colorScheme.primary,
+                            selectedLeadingIconColor = if (selectedType == TransactionType.PEMASUKAN) palette.income else MaterialTheme.colorScheme.primary
                         )
                     )
                 }
-                AssistChip(
-                    onClick = { showQuickAddCategory = true },
-                    label = {
+                if (userRole.canManageCategoriesAndPlatforms) {
+                    AssistChip(
+                        onClick = { showQuickAddCategory = true },
+                        label = {
+                            Text(
+                                text = "+ Kategori Baru",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                        modifier = Modifier.testTag("add_new_category_chip")
+                    )
+                }
+            }
+
+            // Bagian Khusus MAKOL (Makan Online)
+            AnimatedVisibility(visible = isMakolSelected) {
+                Surface(
+                    color = palette.goldContainer,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.DeliveryDining,
+                                contentDescription = null,
+                                tint = palette.gold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Detail Makol (Makan Online)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
                         Text(
-                            text = "+ Kategori Baru",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MerahUtama,
-                            modifier = Modifier.padding(vertical = 6.dp)
+                            text = "Platform",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            tint = MerahUtama,
-                            modifier = Modifier.size(18.dp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            availablePlatforms.forEach { plat ->
+                                val selected = selectedPlatform.equals(plat, ignoreCase = true)
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { selectedPlatform = plat },
+                                    label = { Text(plat) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = PutihBersih
+                                    )
+                                )
+                            }
+                            if (userRole.canManageCategoriesAndPlatforms) {
+                                AssistChip(
+                                    onClick = { showQuickAddPlatform = true },
+                                    label = { Text("+ Platform", color = MaterialTheme.colorScheme.primary) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Add,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Potongan Platform",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    },
-                    colors = AssistChipDefaults.assistChipColors(containerColor = MerahLembut),
-                    border = BorderStroke(1.dp, MerahUtama.copy(alpha = 0.45f)),
-                    modifier = Modifier.testTag("add_new_category_chip")
-                )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            val modes = listOf(FeeInputMode.PERSEN, FeeInputMode.NOMINAL)
+                            modes.forEachIndexed { index, mode ->
+                                SegmentedButton(
+                                    selected = feeInputMode == mode,
+                                    onClick = {
+                                        feeInputMode = mode
+                                        feeDigits = ""
+                                    },
+                                    shape = SegmentedButtonDefaults.itemShape(index, modes.size),
+                                    colors = SegmentedButtonDefaults.colors(
+                                        activeContainerColor = MaterialTheme.colorScheme.primary,
+                                        activeContentColor = PutihBersih
+                                    )
+                                ) {
+                                    Text(mode.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = feeDigits,
+                            onValueChange = { input ->
+                                val digits = input.filter { it.isDigit() }
+                                feeDigits = if (feeInputMode == FeeInputMode.PERSEN) {
+                                    digits.take(3)
+                                } else {
+                                    digits.take(11)
+                                }
+                            },
+                            label = {
+                                Text(if (feeInputMode == FeeInputMode.PERSEN) "Persentase Potongan (%)" else "Nominal Potongan (Rp)")
+                            },
+                            prefix = if (feeInputMode == FeeInputMode.NOMINAL) {
+                                { Text("Rp ") }
+                            } else null,
+                            suffix = if (feeInputMode == FeeInputMode.PERSEN) {
+                                { Text("%") }
+                            } else null,
+                            placeholder = { Text("0") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("makol_fee_input")
+                        )
+
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                MakolPreviewRow("Pemasukan Kotor", Formatters.formatRupiah(grossAmount), MaterialTheme.colorScheme.onSurface)
+                                MakolPreviewRow("Potongan ($selectedPlatform)", "-${Formatters.formatRupiah(computedPlatformFee)}", palette.expense)
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                                MakolPreviewRow("Pemasukan Bersih", Formatters.formatRupiah(computedNetAmount), palette.income, bold = true)
+                            }
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Metode Pembayaran
+            // Metode Pembayaran (Grid 2x2 agar tidak pernah terpotong!)
             Text(
                 text = "Metode Bayar",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PaymentMethod.entries.forEach { method ->
-                    val selected = selectedPayment == method
-                    val icon = when (method) {
-                        PaymentMethod.TUNAI -> Icons.Default.Payments
-                        PaymentMethod.QRIS -> Icons.Default.QrCode2
-                        PaymentMethod.TRANSFER -> Icons.Default.AccountBalance
-                    }
-                    OutlinedButton(
-                        onClick = { selectedPayment = method },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(
-                            width = if (selected) 2.dp else 1.dp,
-                            color = if (selected) MerahUtama else MaterialTheme.colorScheme.outline
-                        ),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (selected) MerahLembut else PutihBersih,
-                            contentColor = if (selected) MerahUtama else MaterialTheme.colorScheme.onSurface
-                        ),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 64.dp)
+            val methodRows = PaymentMethod.entries.chunked(2)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                methodRows.forEach { rowMethods ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = method.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                softWrap = false,
-                                textAlign = TextAlign.Center
-                            )
+                        rowMethods.forEach { method ->
+                            val selected = selectedPayment == method
+                            val icon = when (method) {
+                                PaymentMethod.TUNAI -> Icons.Default.Payments
+                                PaymentMethod.QRIS -> Icons.Default.QrCode2
+                                PaymentMethod.TRANSFER -> Icons.Default.AccountBalance
+                                PaymentMethod.SALDO_PLATFORM -> Icons.Default.DeliveryDining
+                            }
+                            OutlinedButton(
+                                onClick = { selectedPayment = method },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                ),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                    contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 54.dp)
+                            ) {
+                                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = method.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -602,7 +811,7 @@ fun TransactionFormSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Foto Nota (Opsional)
+            // Foto Nota
             Text(
                 text = "Foto Nota (Opsional)",
                 style = MaterialTheme.typography.labelLarge,
@@ -659,7 +868,7 @@ fun TransactionFormSheet(
             if (isProcessingPhoto) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MerahUtama)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Mengompres foto nota...", style = MaterialTheme.typography.bodyMedium)
                 }
@@ -680,7 +889,7 @@ fun TransactionFormSheet(
                             contentDescription = "Foto nota transaksi",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(68.dp)
+                                .size(64.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { showPhotoPreview = true }
                         )
@@ -694,7 +903,7 @@ fun TransactionFormSheet(
                             )
                         }
                         IconButton(onClick = { receiptPhotoBase64 = "" }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Hapus foto nota", tint = MerahUtama)
+                            Icon(Icons.Default.Delete, contentDescription = "Hapus foto nota", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -711,18 +920,23 @@ fun TransactionFormSheet(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            val saveButtonColor = if (selectedType == TransactionType.PEMASUKAN) HijauPemasukan else MerahUtama
+            val saveButtonColor = if (selectedType == TransactionType.PEMASUKAN) palette.income else MaterialTheme.colorScheme.primary
             Button(
                 onClick = {
-                    val amount = rawDigits.toLongOrNull() ?: 0L
-                    if (amount <= 0L) {
-                        validationError = "Masukkan nominal lebih dari Rp 0"
+                    val netToSave = if (isMakolSelected) computedNetAmount else grossAmount
+                    if (grossAmount <= 0L || netToSave <= 0L) {
+                        validationError = "Nominal bersih harus lebih dari Rp 0"
                         return@Button
                     }
                     onSave(
                         editingTransaction?.id,
                         selectedType,
-                        amount,
+                        netToSave,
+                        grossAmount,
+                        computedPlatformFee,
+                        if (isMakolSelected) selectedPlatform else "",
+                        if (isMakolSelected) feeInputMode else FeeInputMode.NONE,
+                        if (isMakolSelected) feeValue else 0L,
                         selectedCategory,
                         selectedPayment,
                         note,
@@ -739,15 +953,11 @@ fun TransactionFormSheet(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 60.dp)
+                    .heightIn(min = 58.dp)
                     .testTag("save_transaction_button")
             ) {
                 if (isSaving) {
-                    CircularProgressIndicator(
-                        color = PutihBersih,
-                        modifier = Modifier.size(24.dp),
-                        strokeWidth = 3.dp
-                    )
+                    CircularProgressIndicator(color = PutihBersih, modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text("Menyimpan...", style = MaterialTheme.typography.titleMedium)
                 } else {
@@ -800,6 +1010,40 @@ fun TransactionFormSheet(
         )
     }
 
+    if (showQuickAddPlatform) {
+        var newPlat by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showQuickAddPlatform = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Tambah Platform Makol") },
+            text = {
+                OutlinedTextField(
+                    value = newPlat,
+                    onValueChange = { newPlat = it.take(40) },
+                    placeholder = { Text("Contoh: MaximFood, GrabMart, ShopeeFood") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (newPlat.isNotBlank()) {
+                            onAddPlatform(newPlat.trim()) { created ->
+                                selectedPlatform = created
+                            }
+                            showQuickAddPlatform = false
+                        }
+                    },
+                    enabled = newPlat.isNotBlank() && !isSaving
+                ) { Text("Tambah") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQuickAddPlatform = false }) { Text("Batal") }
+            }
+        )
+    }
+
     if (showCategoryManager) {
         CategoryManagerDialog(
             initialType = selectedType,
@@ -821,14 +1065,40 @@ fun TransactionFormSheet(
 }
 
 @Composable
+private fun MakolPreviewRow(
+    label: String,
+    value: String,
+    color: androidx.compose.ui.graphics.Color,
+    bold: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold
+            ),
+            color = color
+        )
+    }
+}
+
+@Composable
 fun ReceiptPhotoDialog(
     imageBitmap: androidx.compose.ui.graphics.ImageBitmap,
     title: String,
     onDismiss: () -> Unit
 ) {
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PutihBersih,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -844,9 +1114,7 @@ fun ReceiptPhotoDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss) {
-                Text("Tutup")
-            }
+            Button(onClick = onDismiss) { Text("Tutup") }
         }
     )
 }

@@ -2,21 +2,28 @@ package com.example.data
 
 import android.content.Context
 import com.example.R
+import com.example.model.ActivityLogEntry
 import com.example.model.CashClosingRecord
 import com.example.model.DebtKind
 import com.example.model.DebtPaymentEntry
 import com.example.model.DebtRecord
 import com.example.model.EntryKind
-import com.example.model.MAX_ALLOWED_EMAILS
-import com.example.model.OWNER_EMAIL
+import com.example.model.FIRST_CEO_EMAIL
+import com.example.model.FeeInputMode
+import com.example.model.MakolPlatform
+import com.example.model.NotificationKind
+import com.example.model.NotificationPreferences
+import com.example.model.NotificationTargetKind
 import com.example.model.PaymentMethod
 import com.example.model.TransactionType
-import com.example.model.WARUNG_CONFIG_DOC_ID
+import com.example.model.UserRole
 import com.example.model.WARUNG_ID
 import com.example.model.WarungCategories
 import com.example.model.WarungCategory
-import com.example.model.WarungConfig
+import com.example.model.WarungNotification
 import com.example.model.WarungTransaction
+import com.example.model.WarungUser
+import com.example.util.Formatters
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -32,9 +39,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
+import kotlin.math.abs
 
 class WarungRepository(
     private val db: FirebaseFirestore,
@@ -79,25 +88,27 @@ class WarungRepository(
         } ?: "Pengguna"
     }
 
-    suspend fun ensureOwnerConfigIfNeeded(): Result<Unit> {
-        val docPath = "warung_config/$WARUNG_CONFIG_DOC_ID"
+    suspend fun ensureFirstCeoUserIfNeeded(): Result<Unit> {
+        val docPath = "users/$FIRST_CEO_EMAIL"
         return try {
-            val uid = requireUserId()
+            requireUserId()
             val email = requireVerifiedEmail()
-            if (email != OWNER_EMAIL) return Result.success(Unit)
+            if (email != FIRST_CEO_EMAIL) return Result.success(Unit)
 
-            val docRef = db.collection("warung_config").document(WARUNG_CONFIG_DOC_ID)
+            val docRef = db.collection("users").document(FIRST_CEO_EMAIL)
             val snapshot = docRef.get().await()
             if (!snapshot.exists()) {
-                val payload = mapOf(
-                    "ownerEmail" to OWNER_EMAIL,
-                    "allowedEmails" to listOf(OWNER_EMAIL),
-                    "warungName" to "Warung Nyanyak",
-                    "updatedByUid" to uid,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.set(payload).await()
+                docRef.set(
+                    mapOf(
+                        "email" to FIRST_CEO_EMAIL,
+                        "role" to UserRole.CEO.value,
+                        "displayName" to currentDisplayName(),
+                        "active" to true,
+                        "addedByEmail" to FIRST_CEO_EMAIL,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -108,56 +119,83 @@ class WarungRepository(
         }
     }
 
-    suspend fun ensureDefaultCategoriesIfNeeded(allowedEmails: List<String>): Result<Unit> {
+    suspend fun ensureDefaultCategoriesAndPlatformsIfNeeded(): Result<Unit> {
         return try {
             val uid = requireUserId()
             val email = requireVerifiedEmail()
-            val existing = db.collection("categories")
-                .whereArrayContains("allowedEmails", email)
-                .get()
-                .await()
-            if (!existing.isEmpty) return Result.success(Unit)
+            val catSnapshot = db.collection("categories").get().await()
+            val existingNames = catSnapshot.documents.mapNotNull { it.getString("name")?.lowercase() }.toSet()
 
-            val sanitizedAllowed = buildAllowedEmailList(allowedEmails, email)
-            val batch = db.batch()
+            val catBatch = db.batch()
+            var catWrites = 0
             var order = 1
             WarungCategories.pemasukan.forEach { catName ->
-                val docId = "def_in_${catName.lowercase().replace(Regex("[^a-z0-9]"), "_")}"
-                batch.set(
-                    db.collection("categories").document(docId),
-                    mapOf(
-                        "warungId" to WARUNG_ID,
-                        "allowedEmails" to sanitizedAllowed,
-                        "name" to catName,
-                        "type" to TransactionType.PEMASUKAN.value,
-                        "hidden" to false,
-                        "sortOrder" to order++,
-                        "createdByUid" to uid,
-                        "createdByEmail" to email,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                val idx = order++
+                if (catName.lowercase() !in existingNames) {
+                    val docId = "def_in_${catName.lowercase().replace(Regex("[^a-z0-9]"), "_")}"
+                    catBatch.set(
+                        db.collection("categories").document(docId),
+                        mapOf(
+                            "warungId" to WARUNG_ID,
+                            "name" to catName,
+                            "type" to TransactionType.PEMASUKAN.value,
+                            "hidden" to false,
+                            "sortOrder" to idx,
+                            "createdByUid" to uid,
+                            "createdByEmail" to email,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                )
+                    catWrites++
+                }
             }
             WarungCategories.pengeluaran.forEach { catName ->
-                val docId = "def_out_${catName.lowercase().replace(Regex("[^a-z0-9]"), "_")}"
-                batch.set(
-                    db.collection("categories").document(docId),
-                    mapOf(
-                        "warungId" to WARUNG_ID,
-                        "allowedEmails" to sanitizedAllowed,
-                        "name" to catName,
-                        "type" to TransactionType.PENGELUARAN.value,
-                        "hidden" to false,
-                        "sortOrder" to order++,
-                        "createdByUid" to uid,
-                        "createdByEmail" to email,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                val idx = order++
+                if (catName.lowercase() !in existingNames) {
+                    val docId = "def_out_${catName.lowercase().replace(Regex("[^a-z0-9]"), "_")}"
+                    catBatch.set(
+                        db.collection("categories").document(docId),
+                        mapOf(
+                            "warungId" to WARUNG_ID,
+                            "name" to catName,
+                            "type" to TransactionType.PENGELUARAN.value,
+                            "hidden" to false,
+                            "sortOrder" to idx,
+                            "createdByUid" to uid,
+                            "createdByEmail" to email,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                )
+                    catWrites++
+                }
             }
-            batch.commit().await()
+            if (catWrites > 0) {
+                catBatch.commit().await()
+            }
+
+            val platSnapshot = db.collection("platforms").limit(1).get().await()
+            if (platSnapshot.isEmpty) {
+                val platBatch = db.batch()
+                WarungCategories.defaultPlatforms.forEach { platName ->
+                    val docId = "def_plat_${platName.lowercase().replace(Regex("[^a-z0-9]"), "_")}"
+                    platBatch.set(
+                        db.collection("platforms").document(docId),
+                        mapOf(
+                            "warungId" to WARUNG_ID,
+                            "name" to platName,
+                            "hidden" to false,
+                            "createdByUid" to uid,
+                            "createdByEmail" to email,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                platBatch.commit().await()
+            }
+
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -167,16 +205,17 @@ class WarungRepository(
         }
     }
 
-    fun observeConfig(): Flow<WarungConfig?> = flow {
+    fun observeCurrentUser(userEmail: String): Flow<WarungUser?> = flow {
         val uid = requireUserId()
-        val path = "warung_config/$WARUNG_CONFIG_DOC_ID"
+        val normalized = userEmail.trim().lowercase()
+        val path = "users/$normalized"
         emitAll(
-            db.collection("warung_config").document(WARUNG_CONFIG_DOC_ID)
+            db.collection("users").document(normalized)
                 .snapshots()
                 .map { snapshot ->
                     if (!snapshot.exists()) null
                     else snapshot.toObject(
-                        WarungConfig::class.java,
+                        WarungUser::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     )
                 }
@@ -186,13 +225,55 @@ class WarungRepository(
         )
     }
 
-    fun observeCategories(userEmail: String): Flow<List<WarungCategory>> = flow {
+    fun observeAllUsers(): Flow<List<WarungUser>> = flow {
         val uid = requireUserId()
-        val normalizedEmail = userEmail.trim().lowercase()
+        val path = "users"
+        emitAll(
+            db.collection("users")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        WarungUser::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(
+                        compareBy<WarungUser> {
+                            when (it.userRole) {
+                                UserRole.CEO -> 0
+                                UserRole.OWNER -> 1
+                                UserRole.STAF -> 2
+                            }
+                        }.thenBy { it.email }
+                    )
+                }
+                .catch { error ->
+                    unwrapAndThrowFirestore(error, uid, OperationType.LIST, path)
+                }
+        )
+    }
+
+    fun observePlatforms(): Flow<List<MakolPlatform>> = flow {
+        val uid = requireUserId()
+        val path = "platforms"
+        emitAll(
+            db.collection("platforms")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        MakolPlatform::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.name.lowercase() }
+                }
+                .catch { error ->
+                    unwrapAndThrowFirestore(error, uid, OperationType.LIST, path)
+                }
+        )
+    }
+
+    fun observeCategories(): Flow<List<WarungCategory>> = flow {
+        val uid = requireUserId()
         val path = "categories"
         emitAll(
             db.collection("categories")
-                .whereArrayContains("allowedEmails", normalizedEmail)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
@@ -206,15 +287,20 @@ class WarungRepository(
         )
     }
 
-    fun observeTransactions(userEmail: String): Flow<List<WarungTransaction>> = flow {
+    fun observeTransactions(role: UserRole, todayKey: String): Flow<List<WarungTransaction>> = flow {
         val uid = requireUserId()
-        val normalizedEmail = userEmail.trim().lowercase()
-        require(normalizedEmail.isNotBlank()) { "Email tidak boleh kosong." }
         val path = "transactions"
+        val query = if (role == UserRole.STAF) {
+            db.collection("transactions")
+                .whereEqualTo("dateKey", todayKey)
+                .whereEqualTo("deletedAtMillis", 0L)
+                .whereEqualTo("entryKind", EntryKind.OPERASIONAL.value)
+        } else {
+            db.collection("transactions")
+        }
 
         emitAll(
-            db.collection("transactions")
-                .whereArrayContains("allowedEmails", normalizedEmail)
+            query
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
@@ -231,13 +317,17 @@ class WarungRepository(
         )
     }
 
-    fun observeCashClosings(userEmail: String): Flow<List<CashClosingRecord>> = flow {
+    fun observeCashClosings(role: UserRole, todayKey: String): Flow<List<CashClosingRecord>> = flow {
         val uid = requireUserId()
-        val normalizedEmail = userEmail.trim().lowercase()
         val path = "cash_closings"
-        emitAll(
+        val query = if (role == UserRole.STAF) {
+            db.collection("cash_closings").whereEqualTo("dateKey", todayKey)
+        } else {
             db.collection("cash_closings")
-                .whereArrayContains("allowedEmails", normalizedEmail)
+        }
+
+        emitAll(
+            query
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
@@ -251,13 +341,11 @@ class WarungRepository(
         )
     }
 
-    fun observeDebts(userEmail: String): Flow<List<DebtRecord>> = flow {
+    fun observeDebts(): Flow<List<DebtRecord>> = flow {
         val uid = requireUserId()
-        val normalizedEmail = userEmail.trim().lowercase()
         val path = "debts"
         emitAll(
             db.collection("debts")
-                .whereArrayContains("allowedEmails", normalizedEmail)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
@@ -274,22 +362,423 @@ class WarungRepository(
         )
     }
 
+    fun observeActivityLogs(): Flow<List<ActivityLogEntry>> = flow {
+        val uid = requireUserId()
+        val path = "activity_logs"
+        emitAll(
+            db.collection("activity_logs")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ActivityLogEntry::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.timestampMillis }.take(200)
+                }
+                .catch { error ->
+                    unwrapAndThrowFirestore(error, uid, OperationType.LIST, path)
+                }
+        )
+    }
+
+    fun observeNotifications(role: UserRole): Flow<List<WarungNotification>> {
+        if (role != UserRole.CEO && role != UserRole.OWNER) {
+            return flowOf(emptyList())
+        }
+        return flow {
+            val uid = requireUserId()
+            val path = "notifications"
+            emitAll(
+                db.collection("notifications")
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(
+                            WarungNotification::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ).sortedByDescending { it.createdAtMillis }.take(100)
+                    }
+                    .catch { error ->
+                        unwrapAndThrowFirestore(error, uid, OperationType.LIST, path)
+                    }
+            )
+        }
+    }
+
+    fun observeNotificationPrefs(): Flow<NotificationPreferences> = flow {
+        val uid = requireUserId()
+        val email = requireVerifiedEmail()
+        val path = "notification_prefs/$email"
+        emitAll(
+            db.collection("notification_prefs").document(email)
+                .snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) {
+                        NotificationPreferences(id = email, email = email)
+                    } else {
+                        snapshot.toObject(
+                            NotificationPreferences::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ) ?: NotificationPreferences(id = email, email = email)
+                    }
+                }
+                .catch { error ->
+                    unwrapAndThrowFirestore(error, uid, OperationType.GET, path)
+                }
+        )
+    }
+
+    suspend fun saveNotificationPrefs(prefs: NotificationPreferences): Result<Unit> {
+        return try {
+            requireUserId()
+            val email = requireVerifiedEmail()
+            val now = System.currentTimeMillis()
+            db.collection("notification_prefs").document(email).set(
+                mapOf(
+                    "email" to email,
+                    "enableNewTx" to prefs.enableNewTx,
+                    "enableEditDeleteTx" to prefs.enableEditDeleteTx,
+                    "enableDebtDue" to prefs.enableDebtDue,
+                    "enableCashClosingDiff" to prefs.enableCashClosingDiff,
+                    "soundEnabled" to prefs.soundEnabled,
+                    "updatedAtMillis" to now,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "notification_prefs")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markNotificationRead(notificationId: String): Result<Unit> {
+        if (notificationId.isBlank()) return Result.success(Unit)
+        val path = "notifications/$notificationId"
+        return try {
+            requireUserId()
+            val email = requireVerifiedEmail()
+            db.collection("notifications").document(notificationId)
+                .update(
+                    mapOf(
+                        "readByEmails" to FieldValue.arrayUnion(email),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markAllNotificationsRead(notificationIds: List<String>): Result<Unit> {
+        if (notificationIds.isEmpty()) return Result.success(Unit)
+        return try {
+            requireUserId()
+            val email = requireVerifiedEmail()
+            val batch = db.batch()
+            notificationIds.take(400).forEach { id ->
+                if (id.isNotBlank()) {
+                    val ref = db.collection("notifications").document(id)
+                    batch.update(
+                        ref,
+                        mapOf(
+                            "readByEmails" to FieldValue.arrayUnion(email),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "notifications")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upsertFcmToken(token: String, role: UserRole) {
+        if (token.length < 10) return
+        if (role != UserRole.CEO && role != UserRole.OWNER) return
+        try {
+            if (auth.currentUser == null) return
+            val email = requireVerifiedEmail()
+            val safeId = "${email}_${token.take(24)}".replace(Regex("[^a-zA-Z0-9_-]"), "_").take(120)
+            db.collection("fcm_tokens").document(safeId).set(
+                mapOf(
+                    "warungId" to WARUNG_ID,
+                    "token" to token,
+                    "email" to email,
+                    "role" to role.value,
+                    "updatedAtMillis" to System.currentTimeMillis(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (_: Exception) {
+            // Token FCM registrasi bersifat best-effort
+        }
+    }
+
+    suspend fun deleteFcmToken(token: String) {
+        if (token.isBlank()) return
+        try {
+            if (auth.currentUser == null) return
+            val email = requireVerifiedEmail()
+            val safeId = "${email}_${token.take(24)}".replace(Regex("[^a-zA-Z0-9_-]"), "_").take(120)
+            db.collection("fcm_tokens").document(safeId).delete().await()
+        } catch (_: Exception) {
+            // Abaikan jika sudah terhapus
+        }
+    }
+
+    suspend fun syncDueDebtNotifications(debts: List<DebtRecord>, actorRole: UserRole) {
+        if (actorRole != UserRole.CEO && actorRole != UserRole.OWNER) return
+        try {
+            if (auth.currentUser == null) return
+            val todayKey = Formatters.todayDateKey()
+            val dateRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+            val dueDebts = debts.filter {
+                !it.settled &&
+                    it.remainingAmount > 0L &&
+                    dateRegex.matches(it.dueDateKey) &&
+                    it.dueDateKey <= todayKey
+            }
+            for (debt in dueDebts) {
+                val safeDebtId = debt.id.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(64)
+                val docId = "due_${safeDebtId}_${todayKey}"
+                val ref = db.collection("notifications").document(docId)
+                val snap = ref.get().await()
+                if (!snap.exists()) {
+                    emitNotification(
+                        docId = docId,
+                        kind = NotificationKind.DEBT_DUE,
+                        title = "Kasbon Jatuh Tempo",
+                        prefixText = "${debt.debtKind.label} ${debt.personName} sisa",
+                        amount = debt.remainingAmount,
+                        suffixText = "(Tempo ${Formatters.formatDateIndonesian(debt.dueDateKey)})",
+                        targetKind = NotificationTargetKind.DEBT,
+                        targetId = debt.id,
+                        actorRole = actorRole
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            // Sinkronisasi pengingat kasbon non-blocking
+        }
+    }
+
+    private suspend fun emitNotification(
+        docId: String? = null,
+        kind: NotificationKind,
+        title: String,
+        prefixText: String,
+        amount: Long,
+        suffixText: String,
+        targetKind: NotificationTargetKind,
+        targetId: String,
+        actorRole: UserRole
+    ) {
+        try {
+            if (auth.currentUser == null) return
+            val email = requireVerifiedEmail()
+            val name = currentDisplayName()
+            val now = System.currentTimeMillis()
+            val ref = if (docId.isNullOrBlank()) {
+                db.collection("notifications").document()
+            } else {
+                db.collection("notifications").document(docId)
+            }
+            ref.set(
+                mapOf(
+                    "warungId" to WARUNG_ID,
+                    "kind" to kind.value,
+                    "title" to title.trim().take(80),
+                    "prefixText" to prefixText.trim().take(120),
+                    "amount" to amount.coerceIn(0L, 100_000_000_000L),
+                    "suffixText" to suffixText.trim().take(160),
+                    "targetKind" to targetKind.value,
+                    "targetId" to targetId.trim().take(128),
+                    "actorEmail" to email,
+                    "actorName" to name,
+                    "actorRole" to actorRole.value,
+                    "readByEmails" to emptyList<String>(),
+                    "createdAtMillis" to now,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (_: Exception) {
+            // Pembuatan notifikasi non-blocking agar pencatatan kas utama tetap mulus
+        }
+    }
+
+    suspend fun logActivity(action: String, detail: String, actorRole: UserRole) {
+        try {
+            if (auth.currentUser == null) return
+            val email = requireVerifiedEmail()
+            val name = currentDisplayName()
+            val now = System.currentTimeMillis()
+            db.collection("activity_logs").document().set(
+                mapOf(
+                    "warungId" to WARUNG_ID,
+                    "action" to action.trim().take(50),
+                    "detail" to detail.trim().take(300),
+                    "actorEmail" to email,
+                    "actorName" to name,
+                    "actorRole" to actorRole.value,
+                    "timestampMillis" to now,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (_: Exception) {
+            // Log aktivitas bersifat audit non-blocking
+        }
+    }
+
+    suspend fun saveUserRole(
+        targetEmail: String,
+        displayName: String,
+        role: UserRole,
+        active: Boolean = true,
+        actorRole: UserRole
+    ): Result<Unit> {
+        val cleanedEmail = targetEmail.trim().lowercase()
+        val path = "users/$cleanedEmail"
+        return try {
+            requireUserId()
+            val callerEmail = requireVerifiedEmail()
+            require(cleanedEmail.contains("@") && cleanedEmail.contains(".") && cleanedEmail.length in 5..120) {
+                "Format email Google tidak valid."
+            }
+            if (cleanedEmail == FIRST_CEO_EMAIL && (role != UserRole.CEO || !active)) {
+                throw IllegalArgumentException("CEO utama tidak dapat diturunkan atau dinonaktifkan.")
+            }
+
+            val docRef = db.collection("users").document(cleanedEmail)
+            val snap = docRef.get().await()
+            val cleanName = displayName.trim().take(80).ifBlank { cleanedEmail.substringBefore("@") }
+
+            if (snap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "role" to role.value,
+                        "displayName" to cleanName,
+                        "active" to active,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                logActivity("KELOLA_AKUN", "Ubah peran $cleanedEmail menjadi ${role.label} (${if (active) "Aktif" else "Nonaktif"})", actorRole)
+            } else {
+                docRef.set(
+                    mapOf(
+                        "email" to cleanedEmail,
+                        "role" to role.value,
+                        "displayName" to cleanName,
+                        "active" to active,
+                        "addedByEmail" to callerEmail,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                logActivity("KELOLA_AKUN", "Daftarkan $cleanedEmail sebagai ${role.label}", actorRole)
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeUser(targetEmail: String, actorRole: UserRole): Result<Unit> {
+        val cleaned = targetEmail.trim().lowercase()
+        val path = "users/$cleaned"
+        return try {
+            requireUserId()
+            require(cleaned != FIRST_CEO_EMAIL) { "Akun CEO utama tidak bisa dihapus." }
+            db.collection("users").document(cleaned).delete().await()
+            logActivity("KELOLA_AKUN", "Hapus akses akun $cleaned", actorRole)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addPlatform(name: String, actorRole: UserRole): Result<String> {
+        val cleaned = name.trim().take(40)
+        return try {
+            val uid = requireUserId()
+            val email = requireVerifiedEmail()
+            require(cleaned.isNotBlank()) { "Nama platform tidak boleh kosong." }
+            db.collection("platforms").document().set(
+                mapOf(
+                    "warungId" to WARUNG_ID,
+                    "name" to cleaned,
+                    "hidden" to false,
+                    "createdByUid" to uid,
+                    "createdByEmail" to email,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            logActivity("KELOLA_PLATFORM", "Tambah platform Makol: $cleaned", actorRole)
+            Result.success(cleaned)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "platforms")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePlatform(platformId: String, newName: String, hidden: Boolean, actorRole: UserRole): Result<Unit> {
+        val cleaned = newName.trim().take(40)
+        val path = "platforms/$platformId"
+        return try {
+            requireUserId()
+            require(platformId.isNotBlank() && cleaned.isNotBlank()) { "Platform tidak valid." }
+            db.collection("platforms").document(platformId)
+                .update(
+                    mapOf(
+                        "name" to cleaned,
+                        "hidden" to hidden,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            logActivity("KELOLA_PLATFORM", "Perbarui platform $cleaned (${if (hidden) "disembunyikan" else "aktif"})", actorRole)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun addCategory(
         name: String,
         type: TransactionType,
-        allowedEmails: List<String>
+        actorRole: UserRole
     ): Result<Unit> {
         val cleaned = name.trim().take(40)
         return try {
             val uid = requireUserId()
             val email = requireVerifiedEmail()
             require(cleaned.isNotBlank()) { "Nama kategori tidak boleh kosong." }
-            val docRef = db.collection("categories").document()
-            val sanitizedAllowed = buildAllowedEmailList(allowedEmails, email)
-            docRef.set(
+            db.collection("categories").document().set(
                 mapOf(
                     "warungId" to WARUNG_ID,
-                    "allowedEmails" to sanitizedAllowed,
                     "name" to cleaned,
                     "type" to type.value,
                     "hidden" to false,
@@ -300,6 +789,7 @@ class WarungRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            logActivity("KELOLA_KATEGORI", "Tambah kategori ${type.label}: $cleaned", actorRole)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -312,7 +802,8 @@ class WarungRepository(
     suspend fun updateCategory(
         categoryId: String,
         newName: String,
-        hidden: Boolean
+        hidden: Boolean,
+        actorRole: UserRole
     ): Result<Unit> {
         val cleaned = newName.trim().take(40)
         val path = "categories/$categoryId"
@@ -328,6 +819,7 @@ class WarungRepository(
                     )
                 )
                 .await()
+            logActivity("KELOLA_KATEGORI", "Perbarui kategori $cleaned (${if (hidden) "disembunyikan" else "aktif"})", actorRole)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -341,6 +833,11 @@ class WarungRepository(
         type: TransactionType,
         entryKind: EntryKind = EntryKind.OPERASIONAL,
         amount: Long,
+        grossAmount: Long = amount,
+        platformFee: Long = 0L,
+        platformName: String = "",
+        feeInputMode: FeeInputMode = FeeInputMode.NONE,
+        feeInputValue: Long = 0L,
         category: String,
         paymentMethod: PaymentMethod,
         targetPaymentMethod: PaymentMethod? = null,
@@ -348,8 +845,8 @@ class WarungRepository(
         receiptPhotoBase64: String = "",
         dateKey: String,
         transactionAtMillis: Long,
-        allowedEmails: List<String>
-    ): Result<Unit> {
+        actorRole: UserRole
+    ): Result<WarungTransaction> {
         var docPath = "transactions"
         return try {
             val uid = requireUserId()
@@ -357,26 +854,33 @@ class WarungRepository(
             val displayName = currentDisplayName()
             validateTransactionFields(amount, category, note, receiptPhotoBase64, dateKey, transactionAtMillis)
 
-            val sanitizedAllowed = buildAllowedEmailList(allowedEmails, email)
             val docRef = db.collection("transactions").document()
             docPath = docRef.path
             val nowMillis = System.currentTimeMillis()
+            val cleanCat = category.trim().take(40)
+            val cleanNote = note.trim().take(200)
+            val cleanPlat = platformName.trim().take(40)
 
             val payload = mapOf(
                 "warungId" to WARUNG_ID,
-                "allowedEmails" to sanitizedAllowed,
                 "createdByUid" to uid,
                 "createdByEmail" to email,
                 "createdByName" to displayName,
+                "createdByRole" to actorRole.value,
                 "updatedByEmail" to email,
                 "updatedByName" to displayName,
                 "entryKind" to entryKind.value,
                 "type" to type.value,
                 "amount" to amount,
-                "category" to category.trim().take(40),
+                "grossAmount" to grossAmount.coerceAtLeast(amount),
+                "platformFee" to platformFee.coerceAtLeast(0L),
+                "platformName" to cleanPlat,
+                "feeInputMode" to feeInputMode.value,
+                "feeInputValue" to feeInputValue.coerceAtLeast(0L),
+                "category" to cleanCat,
                 "paymentMethod" to paymentMethod.label,
                 "targetPaymentMethod" to (targetPaymentMethod?.label ?: ""),
-                "note" to note.trim().take(200),
+                "note" to cleanNote,
                 "receiptPhotoBase64" to receiptPhotoBase64,
                 "dateKey" to dateKey,
                 "transactionAtMillis" to transactionAtMillis,
@@ -388,7 +892,65 @@ class WarungRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             docRef.set(payload).await()
-            Result.success(Unit)
+
+            val detailPlat = if (cleanPlat.isNotBlank()) " [$cleanPlat]" else ""
+            logActivity(
+                action = when (entryKind) {
+                    EntryKind.PINDAH_DANA -> "PINDAH_DANA"
+                    EntryKind.PRIBADI -> "UANG_PRIBADI"
+                    else -> "TAMBAH_TRANSAKSI"
+                },
+                detail = "${type.label} $cleanCat$detailPlat ${Formatters.formatRupiah(amount)} via ${paymentMethod.label}",
+                actorRole = actorRole
+            )
+
+            if (entryKind == EntryKind.OPERASIONAL) {
+                val timeDot = Formatters.formatTimeDotFromMillis(nowMillis)
+                val bracketInfo = when {
+                    cleanPlat.isNotBlank() && paymentMethod == PaymentMethod.SALDO_PLATFORM -> cleanPlat
+                    cleanPlat.isNotBlank() -> "$cleanPlat • ${paymentMethod.label}"
+                    else -> paymentMethod.label
+                }
+                emitNotification(
+                    kind = NotificationKind.NEW_TX,
+                    title = if (type == TransactionType.PEMASUKAN) "Pemasukan Baru" else "Pengeluaran Baru",
+                    prefixText = "${type.label} $cleanCat",
+                    amount = amount,
+                    suffixText = "($bracketInfo) oleh $displayName, $timeDot",
+                    targetKind = NotificationTargetKind.TRANSACTION,
+                    targetId = docRef.id,
+                    actorRole = actorRole
+                )
+            }
+
+            Result.success(
+                WarungTransaction(
+                    id = docRef.id,
+                    warungId = WARUNG_ID,
+                    createdByUid = uid,
+                    createdByEmail = email,
+                    createdByName = displayName,
+                    createdByRole = actorRole.value,
+                    updatedByEmail = email,
+                    updatedByName = displayName,
+                    entryKind = entryKind.value,
+                    type = type.value,
+                    amount = amount,
+                    grossAmount = grossAmount.coerceAtLeast(amount),
+                    platformFee = platformFee.coerceAtLeast(0L),
+                    platformName = cleanPlat,
+                    feeInputMode = feeInputMode.value,
+                    feeInputValue = feeInputValue.coerceAtLeast(0L),
+                    category = cleanCat,
+                    paymentMethod = paymentMethod.label,
+                    targetPaymentMethod = targetPaymentMethod?.label ?: "",
+                    note = cleanNote,
+                    receiptPhotoBase64 = receiptPhotoBase64,
+                    dateKey = dateKey,
+                    transactionAtMillis = transactionAtMillis,
+                    updatedAtMillis = nowMillis
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -401,12 +963,18 @@ class WarungRepository(
         transactionId: String,
         type: TransactionType,
         amount: Long,
+        grossAmount: Long = amount,
+        platformFee: Long = 0L,
+        platformName: String = "",
+        feeInputMode: FeeInputMode = FeeInputMode.NONE,
+        feeInputValue: Long = 0L,
         category: String,
         paymentMethod: PaymentMethod,
         note: String,
         receiptPhotoBase64: String,
         dateKey: String,
-        transactionAtMillis: Long
+        transactionAtMillis: Long,
+        actorRole: UserRole
     ): Result<Unit> {
         var docPath = "transactions/$transactionId"
         return try {
@@ -423,6 +991,11 @@ class WarungRepository(
                 mapOf(
                     "type" to type.value,
                     "amount" to amount,
+                    "grossAmount" to grossAmount.coerceAtLeast(amount),
+                    "platformFee" to platformFee.coerceAtLeast(0L),
+                    "platformName" to platformName.trim().take(40),
+                    "feeInputMode" to feeInputMode.value,
+                    "feeInputValue" to feeInputValue.coerceAtLeast(0L),
                     "category" to category.trim().take(40),
                     "paymentMethod" to paymentMethod.label,
                     "note" to note.trim().take(200),
@@ -435,6 +1008,25 @@ class WarungRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            logActivity(
+                "UBAH_TRANSAKSI",
+                "Ubah ${type.label} $category menjadi ${Formatters.formatRupiah(amount)}",
+                actorRole
+            )
+            val nowMillis = System.currentTimeMillis()
+            val timeDot = Formatters.formatTimeDotFromMillis(nowMillis)
+            val cleanPlat = platformName.trim().take(40)
+            val bracketInfo = if (cleanPlat.isNotBlank()) "$cleanPlat • ${paymentMethod.label}" else paymentMethod.label
+            emitNotification(
+                kind = NotificationKind.EDIT_TX,
+                title = "Transaksi Diubah",
+                prefixText = "Ubah ${type.label} ${category.trim().take(40)}",
+                amount = amount,
+                suffixText = "($bracketInfo) oleh $displayName, $timeDot",
+                targetKind = NotificationTargetKind.TRANSACTION,
+                targetId = transactionId,
+                actorRole = actorRole
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -444,7 +1036,14 @@ class WarungRepository(
         }
     }
 
-    suspend fun softDeleteTransaction(transactionId: String): Result<Unit> {
+    suspend fun softDeleteTransaction(
+        transactionId: String,
+        summary: String,
+        category: String = "Transaksi",
+        amount: Long = 0L,
+        paymentMethod: String = "",
+        actorRole: UserRole
+    ): Result<Unit> {
         val docPath = "transactions/$transactionId"
         return try {
             requireUserId()
@@ -465,6 +1064,19 @@ class WarungRepository(
                     )
                 )
                 .await()
+            logActivity("HAPUS_TRANSAKSI", "Hapus sementara: $summary", actorRole)
+            val timeDot = Formatters.formatTimeDotFromMillis(now)
+            val bracketInfo = if (paymentMethod.isNotBlank()) "($paymentMethod) " else ""
+            emitNotification(
+                kind = NotificationKind.DELETE_TX,
+                title = "Transaksi Dihapus",
+                prefixText = "Hapus ${category.trim().take(40)}",
+                amount = amount.coerceAtLeast(0L),
+                suffixText = "${bracketInfo}oleh $displayName, $timeDot",
+                targetKind = NotificationTargetKind.TRANSACTION,
+                targetId = transactionId,
+                actorRole = actorRole
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -474,7 +1086,14 @@ class WarungRepository(
         }
     }
 
-    suspend fun restoreTransaction(transactionId: String): Result<Unit> {
+    suspend fun restoreTransaction(
+        transactionId: String,
+        summary: String,
+        category: String = "Transaksi",
+        amount: Long = 0L,
+        paymentMethod: String = "",
+        actorRole: UserRole
+    ): Result<Unit> {
         val docPath = "transactions/$transactionId"
         return try {
             requireUserId()
@@ -495,6 +1114,19 @@ class WarungRepository(
                     )
                 )
                 .await()
+            logActivity("PULIHKAN_TRANSAKSI", "Pulihkan: $summary", actorRole)
+            val timeDot = Formatters.formatTimeDotFromMillis(now)
+            val bracketInfo = if (paymentMethod.isNotBlank()) "($paymentMethod) " else ""
+            emitNotification(
+                kind = NotificationKind.RESTORE_TX,
+                title = "Transaksi Dipulihkan",
+                prefixText = "Pulihkan ${category.trim().take(40)}",
+                amount = amount.coerceAtLeast(0L),
+                suffixText = "${bracketInfo}oleh $displayName, $timeDot",
+                targetKind = NotificationTargetKind.TRANSACTION,
+                targetId = transactionId,
+                actorRole = actorRole
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -504,12 +1136,13 @@ class WarungRepository(
         }
     }
 
-    suspend fun deleteTransactionPermanently(transactionId: String): Result<Unit> {
+    suspend fun deleteTransactionPermanently(transactionId: String, summary: String, actorRole: UserRole): Result<Unit> {
         val docPath = "transactions/$transactionId"
         return try {
             requireUserId()
             require(transactionId.isNotBlank()) { "ID transaksi tidak valid." }
             db.collection("transactions").document(transactionId).delete().await()
+            logActivity("HAPUS_PERMANEN", "Hapus permanen: $summary", actorRole)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -527,7 +1160,7 @@ class WarungRepository(
         expectedCash: Long,
         actualCash: Long,
         note: String,
-        allowedEmails: List<String>
+        actorRole: UserRole
     ): Result<CashClosingRecord> {
         val docRef = db.collection("cash_closings").document()
         return try {
@@ -538,12 +1171,10 @@ class WarungRepository(
             require(actualCash in 0L..100_000_000_000L) { "Uang fisik tidak valid." }
             val diff = actualCash - expectedCash
             val now = System.currentTimeMillis()
-            val sanitizedAllowed = buildAllowedEmailList(allowedEmails, email)
 
             docRef.set(
                 mapOf(
                     "warungId" to WARUNG_ID,
-                    "allowedEmails" to sanitizedAllowed,
                     "dateKey" to dateKey,
                     "openingCash" to openingCash,
                     "cashInToday" to cashInToday.coerceAtLeast(0L),
@@ -561,11 +1192,30 @@ class WarungRepository(
                 )
             ).await()
 
+            logActivity(
+                "TUTUP_KAS",
+                "Tutup kas $dateKey • Fisik ${Formatters.formatRupiah(actualCash)} (Selisih ${Formatters.formatRupiah(diff)})",
+                actorRole
+            )
+
+            if (diff != 0L) {
+                val timeDot = Formatters.formatTimeDotFromMillis(now)
+                emitNotification(
+                    kind = NotificationKind.CASH_CLOSING_DIFF,
+                    title = "Selisih Tutup Kas",
+                    prefixText = if (diff > 0L) "Tutup kas lebih" else "Tutup kas kurang",
+                    amount = abs(diff),
+                    suffixText = "($dateKey) oleh $name, $timeDot",
+                    targetKind = NotificationTargetKind.CASH_CLOSING,
+                    targetId = docRef.id,
+                    actorRole = actorRole
+                )
+            }
+
             Result.success(
                 CashClosingRecord(
                     id = docRef.id,
                     warungId = WARUNG_ID,
-                    allowedEmails = sanitizedAllowed,
                     dateKey = dateKey,
                     openingCash = openingCash,
                     cashInToday = cashInToday,
@@ -597,7 +1247,7 @@ class WarungRepository(
         note: String,
         moveCashNow: Boolean,
         wallet: PaymentMethod,
-        allowedEmails: List<String>
+        actorRole: UserRole
     ): Result<Unit> {
         val docRef = db.collection("debts").document()
         return try {
@@ -607,14 +1257,12 @@ class WarungRepository(
             val cleanedName = personName.trim().take(80)
             require(cleanedName.isNotBlank()) { "Nama wajib diisi." }
             require(totalAmount in 1L..100_000_000_000L) { "Nominal harus lebih dari Rp 0." }
-            val sanitizedAllowed = buildAllowedEmailList(allowedEmails, email)
             val now = System.currentTimeMillis()
             val disburseLabel = if (moveCashNow && kind == DebtKind.KASBON_KARYAWAN) wallet.label else ""
 
             docRef.set(
                 mapOf(
                     "warungId" to WARUNG_ID,
-                    "allowedEmails" to sanitizedAllowed,
                     "kind" to kind.value,
                     "personName" to cleanedName,
                     "phone" to phone.trim().take(30),
@@ -634,7 +1282,8 @@ class WarungRepository(
                 )
             ).await()
 
-            // Saldo hanya berubah jika uang benar-benar keluar (misal kasbon karyawan dicairkan dari kas)
+            logActivity("KASBON", "Catat ${kind.label}: $cleanedName (${Formatters.formatRupiah(totalAmount)})", actorRole)
+
             if (moveCashNow && kind == DebtKind.KASBON_KARYAWAN) {
                 addTransaction(
                     type = TransactionType.PENGELUARAN,
@@ -643,9 +1292,9 @@ class WarungRepository(
                     category = "Kasbon Karyawan",
                     paymentMethod = wallet,
                     note = "Pencairan kasbon: $cleanedName${if (note.isNotBlank()) " - $note" else ""}".take(200),
-                    dateKey = com.example.util.Formatters.todayDateKey(),
+                    dateKey = Formatters.todayDateKey(),
                     transactionAtMillis = now,
-                    allowedEmails = sanitizedAllowed
+                    actorRole = actorRole
                 )
             }
 
@@ -663,7 +1312,7 @@ class WarungRepository(
         paymentAmount: Long,
         paymentMethod: PaymentMethod,
         note: String,
-        allowedEmails: List<String>
+        actorRole: UserRole
     ): Result<Unit> {
         val path = "debts/${debt.id}"
         return try {
@@ -673,7 +1322,7 @@ class WarungRepository(
             require(paymentAmount in 1L..remaining) { "Nominal cicilan harus 1 s/d Rp $remaining." }
 
             val now = System.currentTimeMillis()
-            val todayKey = com.example.util.Formatters.todayDateKey()
+            val todayKey = Formatters.todayDateKey()
             val newPaid = debt.paidAmount + paymentAmount
             val isSettled = newPaid >= debt.totalAmount
             val newEntry = DebtPaymentEntry(
@@ -699,7 +1348,6 @@ class WarungRepository(
                 )
                 .await()
 
-            // Uang benar-benar berpindah saat cicilan/pelunasan diterima atau dibayar
             val cashType = when (debt.debtKind) {
                 DebtKind.PIUTANG_PELANGGAN, DebtKind.KASBON_KARYAWAN -> TransactionType.PEMASUKAN
                 DebtKind.UTANG_PEMASOK -> TransactionType.PENGELUARAN
@@ -718,7 +1366,7 @@ class WarungRepository(
                 note = "$actionLabel${if (note.isNotBlank()) " ($note)" else ""}".take(200),
                 dateKey = todayKey,
                 transactionAtMillis = now,
-                allowedEmails = allowedEmails
+                actorRole = actorRole
             )
 
             Result.success(Unit)
@@ -730,69 +1378,18 @@ class WarungRepository(
         }
     }
 
-    suspend fun deleteDebtRecord(debtId: String): Result<Unit> {
+    suspend fun deleteDebtRecord(debtId: String, summary: String, actorRole: UserRole): Result<Unit> {
         val path = "debts/$debtId"
         return try {
             requireUserId()
             require(debtId.isNotBlank()) { "ID tidak valid." }
             db.collection("debts").document(debtId).delete().await()
+            logActivity("HAPUS_PERMANEN", "Hapus catatan kasbon/utang: $summary", actorRole)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun updateAllowedEmails(emails: List<String>): Result<Unit> {
-        val configPath = "warung_config/$WARUNG_CONFIG_DOC_ID"
-        return try {
-            val uid = requireUserId()
-            val callerEmail = requireVerifiedEmail()
-            require(callerEmail == OWNER_EMAIL) { "Hanya pemilik utama yang dapat mengubah daftar email." }
-
-            val cleaned = (listOf(OWNER_EMAIL) + emails.map { it.trim().lowercase() })
-                .filter { it.isNotBlank() && it.contains("@") && it.length in 3..120 }
-                .distinct()
-                .take(MAX_ALLOWED_EMAILS)
-
-            db.collection("warung_config").document(WARUNG_CONFIG_DOC_ID)
-                .update(
-                    mapOf(
-                        "allowedEmails" to cleaned,
-                        "updatedByUid" to uid,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                .await()
-
-            listOf("transactions", "categories", "cash_closings", "debts").forEach { col ->
-                val docs = db.collection(col)
-                    .whereArrayContains("allowedEmails", OWNER_EMAIL)
-                    .get()
-                    .await()
-                    .documents
-                for (chunk in docs.chunked(400)) {
-                    val batch = db.batch()
-                    for (doc in chunk) {
-                        batch.update(
-                            doc.reference,
-                            mapOf(
-                                "allowedEmails" to cleaned,
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        )
-                    }
-                    batch.commit().await()
-                }
-            }
-
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, configPath)
             Result.failure(e)
         }
     }
@@ -814,13 +1411,6 @@ class WarungRepository(
         throw error
     }
 
-    private fun buildAllowedEmailList(configEmails: List<String>, currentUserEmail: String): List<String> {
-        return (listOf(OWNER_EMAIL) + configEmails.map { it.trim().lowercase() } + listOf(currentUserEmail))
-            .filter { it.isNotBlank() }
-            .distinct()
-            .take(MAX_ALLOWED_EMAILS)
-    }
-
     private fun validateTransactionFields(
         amount: Long,
         category: String,
@@ -829,7 +1419,7 @@ class WarungRepository(
         dateKey: String,
         transactionAtMillis: Long
     ) {
-        require(amount in 1L..100_000_000_000L) { "Nominal harus lebih dari Rp 0." }
+        require(amount in 1L..100_000_000_000L) { "Nominal bersih harus lebih dari Rp 0." }
         require(category.trim().length in 1..40) { "Kategori wajib diisi (maks 40 karakter)." }
         require(note.trim().length <= 200) { "Catatan maksimal 200 karakter." }
         require(receiptPhotoBase64.length <= 300_000) { "Ukuran foto nota terlalu besar." }

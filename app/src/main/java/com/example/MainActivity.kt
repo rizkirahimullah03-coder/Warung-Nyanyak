@@ -1,11 +1,17 @@
 package com.example
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Image
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,20 +19,24 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.DashboardCustomize
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -55,16 +66,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -77,16 +88,22 @@ import androidx.navigation.compose.rememberNavController
 import com.example.auth.authStateFlow
 import com.example.auth.signOut
 import com.example.data.WarungRepository
+import com.example.messaging.NotificationHelper
 import com.example.model.AccessStatus
-import com.example.model.MAX_ALLOWED_EMAILS
+import com.example.model.EntryKind
+import com.example.model.NotificationTargetKind
 import com.example.model.TransactionType
 import com.example.model.UiState
+import com.example.model.UserRole
+import com.example.model.WarungNotification
 import com.example.model.WarungTransaction
 import com.example.ui.components.AccessManagerSheet
+import com.example.ui.components.NotificationCenterSheet
 import com.example.ui.components.PrintFormatDialog
 import com.example.ui.components.PrintTarget
 import com.example.ui.components.ReceiptPhotoDialog
 import com.example.ui.components.TransactionFormSheet
+import com.example.ui.components.WnMonogramLogo
 import com.example.ui.screens.AccessDeniedScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BerandaScreen
@@ -95,33 +112,72 @@ import com.example.ui.screens.KelolaSubTab
 import com.example.ui.screens.LaporanScreen
 import com.example.ui.screens.RiwayatScreen
 import com.example.ui.theme.KasWarungTheme
-import com.example.ui.theme.MerahLembut
-import com.example.ui.theme.MerahUtama
+import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.util.ReceiptImageHelper
+import com.example.viewmodel.HistoryTypeFilter
 import com.example.viewmodel.WarungViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
 private const val ROUTE_BERANDA = "beranda"
-private const val ROUTE_RIWAYAT = "riwayat"
-private const val ROUTE_KELOLA = "kelola"
+private const val ROUTE_TRANSAKSI = "transaksi"
 private const val ROUTE_LAPORAN = "laporan"
+private const val ROUTE_LAINNYA = "lainnya"
+
+data class PushLaunchTarget(
+    val notificationId: String,
+    val targetKind: String,
+    val targetId: String
+)
 
 class MainActivity : ComponentActivity() {
+    private var pendingPushTarget by mutableStateOf<PushLaunchTarget?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        extractPushTarget(intent)?.let { pendingPushTarget = it }
         setContent {
-            KasWarungTheme {
-                AppNavigation()
+            val prefs = remember { getSharedPreferences("kas_warung_prefs", Context.MODE_PRIVATE) }
+            var darkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
+
+            KasWarungTheme(darkTheme = darkMode) {
+                AppNavigation(
+                    darkMode = darkMode,
+                    pendingPushTarget = pendingPushTarget,
+                    onConsumePushTarget = { pendingPushTarget = null },
+                    onDarkModeChanged = { enabled ->
+                        darkMode = enabled
+                        prefs.edit().putBoolean("dark_mode", enabled).apply()
+                    }
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractPushTarget(intent)?.let { pendingPushTarget = it }
+    }
+
+    private fun extractPushTarget(intent: Intent?): PushLaunchTarget? {
+        if (intent == null) return null
+        val targetKind = intent.getStringExtra(NotificationHelper.EXTRA_TARGET_KIND) ?: return null
+        val notifId = intent.getStringExtra(NotificationHelper.EXTRA_NOTIF_ID).orEmpty()
+        val targetId = intent.getStringExtra(NotificationHelper.EXTRA_TARGET_ID).orEmpty()
+        return PushLaunchTarget(notificationId = notifId, targetKind = targetKind, targetId = targetId)
     }
 }
 
 @Composable
-fun AppNavigation() {
+fun AppNavigation(
+    darkMode: Boolean,
+    pendingPushTarget: PushLaunchTarget?,
+    onConsumePushTarget: () -> Unit,
+    onDarkModeChanged: (Boolean) -> Unit
+) {
     val auth = Firebase.auth
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val user = currentUser
@@ -136,7 +192,10 @@ fun AppNavigation() {
             WarungAuthenticatedShell(
                 currentUserId = uid,
                 currentUserEmail = email,
-                currentUserName = displayName
+                currentUserName = displayName,
+                pendingPushTarget = pendingPushTarget,
+                onConsumePushTarget = onConsumePushTarget,
+                onSyncDarkMode = onDarkModeChanged
             )
         }
     }
@@ -147,7 +206,10 @@ fun AppNavigation() {
 private fun WarungAuthenticatedShell(
     currentUserId: String,
     currentUserEmail: String,
-    currentUserName: String
+    currentUserName: String,
+    pendingPushTarget: PushLaunchTarget?,
+    onConsumePushTarget: () -> Unit,
+    onSyncDarkMode: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -163,6 +225,7 @@ private fun WarungAuthenticatedShell(
                 val db = WarungRepository.createOfflineReadyFirestore(app)
                 WarungViewModel(
                     repository = WarungRepository(db),
+                    appContext = app,
                     currentUserId = currentUserId,
                     currentUserEmail = currentUserEmail,
                     currentUserName = currentUserName
@@ -171,11 +234,39 @@ private fun WarungAuthenticatedShell(
         }
     )
 
+    // Otomatis sembunyikan saldo ketika aplikasi ditutup atau masuk background
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.hideBalancesNow()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val darkMode by viewModel.darkMode.collectAsStateWithLifecycle()
+    LaunchedEffect(darkMode) {
+        onSyncDarkMode(darkMode)
+    }
+
     val accessStatus by viewModel.accessStatus.collectAsStateWithLifecycle()
     val transactionsState by viewModel.transactionsState.collectAsStateWithLifecycle()
     val categories by viewModel.categoriesState.collectAsStateWithLifecycle()
+    val platforms by viewModel.platformsState.collectAsStateWithLifecycle()
     val cashClosings by viewModel.cashClosingsState.collectAsStateWithLifecycle()
     val debts by viewModel.debtsState.collectAsStateWithLifecycle()
+    val users by viewModel.usersState.collectAsStateWithLifecycle()
+    val activityLogs by viewModel.activityLogsState.collectAsStateWithLifecycle()
+    val notifications by viewModel.notificationsState.collectAsStateWithLifecycle()
+    val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
+    val notificationPrefs by viewModel.notificationPrefsState.collectAsStateWithLifecycle()
+
+    val balancesVisible by viewModel.balancesVisible.collectAsStateWithLifecycle()
+    val balanceCountdown by viewModel.balanceCountdownSeconds.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
 
@@ -189,11 +280,21 @@ private fun WarungAuthenticatedShell(
     val selectedMonthYear by viewModel.selectedMonthYear.collectAsStateWithLifecycle()
     val selectedYear by viewModel.selectedYear.collectAsStateWithLifecycle()
 
+    val palette = LocalWarungColors.current
+
+    var hasPushPermission by remember { mutableStateOf(NotificationHelper.hasNotificationPermission(context)) }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasPushPermission = granted
+    }
+    var pushPermissionRequestedOnce by remember { mutableStateOf(false) }
+
     when (val status = accessStatus) {
         AccessStatus.Checking -> {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = MerahUtama)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.height(14.dp))
                     Text("Memeriksa izin akses warung...", style = MaterialTheme.typography.titleMedium)
                 }
@@ -230,6 +331,8 @@ private fun WarungAuthenticatedShell(
         }
 
         is AccessStatus.Authorized -> {
+            val role = status.role
+            val isExecutive = role == UserRole.CEO || role == UserRole.OWNER
             val navController = rememberNavController()
             val navBackStackEntry by navController.currentBackStackEntryAsState()
             val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_BERANDA
@@ -239,9 +342,20 @@ private fun WarungAuthenticatedShell(
             var formInitialType by remember { mutableStateOf(TransactionType.PEMASUKAN) }
             var editingTransaction by remember { mutableStateOf<WarungTransaction?>(null) }
             var showAccessSheet by remember { mutableStateOf(false) }
+            var showNotificationsSheet by remember { mutableStateOf(false) }
             var kelolaSubTab by remember { mutableStateOf(KelolaSubTab.TUTUP_KAS) }
             var printTarget by remember { mutableStateOf<PrintTarget?>(null) }
             var viewingPhotoTx by remember { mutableStateOf<WarungTransaction?>(null) }
+
+            LaunchedEffect(isExecutive) {
+                if (isExecutive && !pushPermissionRequestedOnce &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !NotificationHelper.hasNotificationPermission(context)
+                ) {
+                    pushPermissionRequestedOnce = true
+                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
 
             LaunchedEffect(actionMessage) {
                 val msg = actionMessage ?: return@LaunchedEffect
@@ -249,23 +363,27 @@ private fun WarungAuthenticatedShell(
                 viewModel.clearMessage()
             }
 
-            androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val navigateTo: (String) -> Unit = { route ->
+                navController.navigate(route) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWideScreen = maxWidth >= 600.dp
 
-                val navItems = listOf(
-                    Triple(ROUTE_BERANDA, "Beranda", Icons.Filled.Home to Icons.Outlined.Home),
-                    Triple(ROUTE_RIWAYAT, "Riwayat", Icons.Filled.ReceiptLong to Icons.Outlined.ReceiptLong),
-                    Triple(ROUTE_KELOLA, "Kelola", Icons.Filled.DashboardCustomize to Icons.Outlined.DashboardCustomize),
-                    Triple(ROUTE_LAPORAN, "Laporan", Icons.Filled.BarChart to Icons.Outlined.BarChart)
-                )
-
-                val navigateTo: (String) -> Unit = { route ->
-                    navController.navigate(route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
+                val navItems = remember(role) {
+                    buildList {
+                        add(Triple(ROUTE_BERANDA, "Beranda", Icons.Filled.Home to Icons.Outlined.Home))
+                        add(Triple(ROUTE_TRANSAKSI, "Transaksi", Icons.AutoMirrored.Filled.ReceiptLong to Icons.AutoMirrored.Outlined.ReceiptLong))
+                        if (role.canViewReportsAndHistory) {
+                            add(Triple(ROUTE_LAPORAN, "Laporan", Icons.Filled.BarChart to Icons.Outlined.BarChart))
                         }
-                        launchSingleTop = true
-                        restoreState = true
+                        add(Triple(ROUTE_LAINNYA, "Lainnya", Icons.Filled.MoreHoriz to Icons.Outlined.MoreHoriz))
                     }
                 }
 
@@ -276,44 +394,83 @@ private fun WarungAuthenticatedShell(
                     topBar = {
                         TopAppBar(
                             colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MerahUtama,
+                                containerColor = palette.heroStart,
                                 titleContentColor = PutihBersih,
                                 actionIconContentColor = PutihBersih
                             ),
                             title = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.ic_warung_logo_nyanyak),
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                    )
+                                    WnMonogramLogo(size = 36.dp)
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f, fill = false)) {
                                         Text(
                                             text = "Kas Warung Nyanyak",
-                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Text(
-                                            text = "${status.config.allowedEmails.size}/$MAX_ALLOWED_EMAILS akun terhubung • Offline siap",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = PutihBersih.copy(alpha = 0.88f)
-                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = role.label,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = PutihBersih.copy(alpha = 0.92f)
+                                            )
+                                            Text(
+                                                text = " • Offline Siap",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = PutihBersih.copy(alpha = 0.78f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             },
                             actions = {
+                                if (isExecutive) {
+                                    IconButton(
+                                        onClick = { showNotificationsSheet = true },
+                                        modifier = Modifier.testTag("open_notifications_button")
+                                    ) {
+                                        BadgedBox(
+                                            badge = {
+                                                if (unreadNotificationCount > 0) {
+                                                    Badge {
+                                                        Text(
+                                                            text = if (unreadNotificationCount > 99) "99+" else unreadNotificationCount.toString(),
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Notifications,
+                                                contentDescription = if (unreadNotificationCount > 0) {
+                                                    "Notifikasi ($unreadNotificationCount belum dibaca)"
+                                                } else {
+                                                    "Notifikasi"
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { viewModel.toggleDarkMode(!darkMode) },
+                                    modifier = Modifier.testTag("toggle_dark_mode_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (darkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                        contentDescription = if (darkMode) "Aktifkan Mode Terang" else "Aktifkan Mode Gelap"
+                                    )
+                                }
                                 IconButton(
                                     onClick = { showAccessSheet = true },
                                     modifier = Modifier.testTag("open_access_sheet_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Group,
-                                        contentDescription = "Kelola Akun dan Akses Email"
+                                        contentDescription = if (role.canManageUsers) "Kelola Akun dan Peran" else "Profil Akun"
                                     )
                                 }
                             }
@@ -322,7 +479,7 @@ private fun WarungAuthenticatedShell(
                     bottomBar = {
                         if (!isWideScreen) {
                             NavigationBar(
-                                containerColor = PutihBersih,
+                                containerColor = MaterialTheme.colorScheme.surface,
                                 tonalElevation = 4.dp
                             ) {
                                 navItems.forEach { (route, label, icons) ->
@@ -340,13 +497,14 @@ private fun WarungAuthenticatedShell(
                                             Text(
                                                 text = label,
                                                 style = MaterialTheme.typography.labelMedium,
-                                                maxLines = 1
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         },
                                         colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MerahUtama,
-                                            selectedTextColor = MerahUtama,
-                                            indicatorColor = MerahLembut,
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                             unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                         ),
@@ -363,7 +521,7 @@ private fun WarungAuthenticatedShell(
                             .padding(innerPadding)
                     ) {
                         if (isWideScreen) {
-                            NavigationRail(containerColor = PutihBersih) {
+                            NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 navItems.forEach { (route, label, icons) ->
                                     val selected = currentRoute == route
@@ -390,7 +548,7 @@ private fun WarungAuthenticatedShell(
                                 UiState.Loading -> {
                                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            CircularProgressIndicator(color = MerahUtama)
+                                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                                             Spacer(modifier = Modifier.height(12.dp))
                                             Text("Memuat catatan kas...", style = MaterialTheme.typography.titleMedium)
                                         }
@@ -405,7 +563,7 @@ private fun WarungAuthenticatedShell(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Surface(
-                                            color = MerahLembut,
+                                            color = MaterialTheme.colorScheme.primaryContainer,
                                             shape = RoundedCornerShape(18.dp),
                                             modifier = Modifier.widthIn(max = 500.dp)
                                         ) {
@@ -470,17 +628,24 @@ private fun WarungAuthenticatedShell(
                                     val expenseBreakdown = remember(reportTransactions) {
                                         viewModel.buildCategoryBreakdown(reportTransactions, TransactionType.PENGELUARAN)
                                     }
+                                    val makolBreakdown = remember(reportTransactions) {
+                                        viewModel.buildMakolBreakdown(reportTransactions)
+                                    }
 
                                     NavHost(
                                         navController = navController,
                                         startDestination = ROUTE_BERANDA,
                                         modifier = Modifier
-                                            .widthIn(max = 720.dp)
+                                            .widthIn(max = 780.dp)
                                             .fillMaxSize()
                                     ) {
                                         composable(ROUTE_BERANDA) {
                                             BerandaScreen(
+                                                userRole = role,
                                                 summary = summary,
+                                                balancesVisible = balancesVisible,
+                                                balanceCountdownSeconds = balanceCountdown,
+                                                onToggleBalances = viewModel::toggleBalancesVisible,
                                                 onAddPemasukan = {
                                                     editingTransaction = null
                                                     formInitialType = TransactionType.PEMASUKAN
@@ -492,26 +657,30 @@ private fun WarungAuthenticatedShell(
                                                     showFormSheet = true
                                                 },
                                                 onEditTransaction = { tx ->
-                                                    editingTransaction = tx
-                                                    formInitialType = tx.transactionType
-                                                    showFormSheet = true
+                                                    if (role.canEditOrSoftDelete) {
+                                                        editingTransaction = tx
+                                                        formInitialType = tx.transactionType
+                                                        showFormSheet = true
+                                                    }
                                                 },
+                                                onSoftDeleteTransaction = viewModel::softDeleteTransaction,
                                                 onPrintTransaction = { tx ->
                                                     printTarget = PrintTarget.Transaction(tx)
                                                 },
                                                 onViewPhoto = { tx ->
                                                     viewingPhotoTx = tx
                                                 },
-                                                onSeeAllHistory = { navigateTo(ROUTE_RIWAYAT) },
+                                                onSeeAllHistory = { navigateTo(ROUTE_TRANSAKSI) },
                                                 onOpenKelolaTab = { sub ->
                                                     kelolaSubTab = sub
-                                                    navigateTo(ROUTE_KELOLA)
+                                                    navigateTo(ROUTE_LAINNYA)
                                                 }
                                             )
                                         }
 
-                                        composable(ROUTE_RIWAYAT) {
+                                        composable(ROUTE_TRANSAKSI) {
                                             RiwayatScreen(
+                                                userRole = role,
                                                 transactions = filteredHistory,
                                                 deletedCount = deletedCount,
                                                 allCategories = categories,
@@ -519,14 +688,26 @@ private fun WarungAuthenticatedShell(
                                                 typeFilter = typeFilter,
                                                 paymentFilter = paymentFilter,
                                                 categoryFilter = categoryFilter,
+                                                onAddPemasukan = {
+                                                    editingTransaction = null
+                                                    formInitialType = TransactionType.PEMASUKAN
+                                                    showFormSheet = true
+                                                },
+                                                onAddPengeluaran = {
+                                                    editingTransaction = null
+                                                    formInitialType = TransactionType.PENGELUARAN
+                                                    showFormSheet = true
+                                                },
                                                 onSearchQueryChange = viewModel::setSearchQuery,
                                                 onTypeFilterChange = viewModel::setTypeFilter,
                                                 onPaymentFilterChange = viewModel::setPaymentFilter,
                                                 onCategoryFilterChange = viewModel::setCategoryFilter,
                                                 onEditTransaction = { tx ->
-                                                    editingTransaction = tx
-                                                    formInitialType = tx.transactionType
-                                                    showFormSheet = true
+                                                    if (role.canEditOrSoftDelete) {
+                                                        editingTransaction = tx
+                                                        formInitialType = tx.transactionType
+                                                        showFormSheet = true
+                                                    }
                                                 },
                                                 onSoftDeleteTransaction = viewModel::softDeleteTransaction,
                                                 onRestoreTransaction = viewModel::restoreTransaction,
@@ -540,15 +721,53 @@ private fun WarungAuthenticatedShell(
                                             )
                                         }
 
-                                        composable(ROUTE_KELOLA) {
+                                        composable(ROUTE_LAPORAN) {
+                                            if (role.canViewReportsAndHistory) {
+                                                LaporanScreen(
+                                                    userRole = role,
+                                                    period = reportPeriod,
+                                                    selectedDateKey = selectedDateKey,
+                                                    selectedMonthYear = selectedMonthYear,
+                                                    selectedYear = selectedYear,
+                                                    periodTransactions = reportTransactions,
+                                                    chartPoints = chartPoints,
+                                                    incomeBreakdown = incomeBreakdown,
+                                                    expenseBreakdown = expenseBreakdown,
+                                                    makolBreakdown = makolBreakdown,
+                                                    users = users,
+                                                    platforms = platforms,
+                                                    allCategories = categories,
+                                                    allTransactions = allTransactions,
+                                                    cashClosings = cashClosings,
+                                                    debts = debts,
+                                                    activityLogs = activityLogs,
+                                                    onPeriodChange = viewModel::setReportPeriod,
+                                                    onDateKeyChange = viewModel::setSelectedDateKey,
+                                                    onShiftMonth = viewModel::shiftSelectedMonth,
+                                                    onShiftYear = viewModel::shiftSelectedYear,
+                                                    onPrintReport = { title, subtitle ->
+                                                        printTarget = PrintTarget.Report(title, subtitle, reportTransactions)
+                                                    },
+                                                    onLogBackupDownload = viewModel::logBackupDownload
+                                                )
+                                            }
+                                        }
+
+                                        composable(ROUTE_LAINNYA) {
                                             KelolaScreen(
+                                                userRole = role,
+                                                darkMode = darkMode,
                                                 selectedTab = kelolaSubTab,
                                                 onSelectTab = { kelolaSubTab = it },
+                                                onToggleDarkMode = viewModel::toggleDarkMode,
+                                                onOpenAccountManager = { showAccessSheet = true },
                                                 todayTunaiInOut = todayTunaiInOut,
                                                 cashClosings = cashClosings,
                                                 debts = debts,
                                                 allTransactions = allTransactions,
                                                 categories = categories,
+                                                platforms = platforms,
+                                                activityLogs = activityLogs,
                                                 isSaving = isSaving,
                                                 onSaveCashClosing = { dateKey, opening, cashIn, cashOut, actual, note ->
                                                     viewModel.saveCashClosing(dateKey, opening, cashIn, cashOut, actual, note)
@@ -571,32 +790,11 @@ private fun WarungAuthenticatedShell(
                                                 onAddCategory = { name, type ->
                                                     viewModel.addCategory(name, type)
                                                 },
-                                                onUpdateCategory = viewModel::updateCategory
-                                            )
-                                        }
-
-                                        composable(ROUTE_LAPORAN) {
-                                            LaporanScreen(
-                                                period = reportPeriod,
-                                                selectedDateKey = selectedDateKey,
-                                                selectedMonthYear = selectedMonthYear,
-                                                selectedYear = selectedYear,
-                                                periodTransactions = reportTransactions,
-                                                chartPoints = chartPoints,
-                                                incomeBreakdown = incomeBreakdown,
-                                                expenseBreakdown = expenseBreakdown,
-                                                warungConfig = status.config,
-                                                allCategories = categories,
-                                                allTransactions = allTransactions,
-                                                cashClosings = cashClosings,
-                                                debts = debts,
-                                                onPeriodChange = viewModel::setReportPeriod,
-                                                onDateKeyChange = viewModel::setSelectedDateKey,
-                                                onShiftMonth = viewModel::shiftSelectedMonth,
-                                                onShiftYear = viewModel::shiftSelectedYear,
-                                                onPrintReport = { title, subtitle ->
-                                                    printTarget = PrintTarget.Report(title, subtitle, reportTransactions)
-                                                }
+                                                onUpdateCategory = viewModel::updateCategory,
+                                                onAddPlatform = { name ->
+                                                    viewModel.addPlatform(name)
+                                                },
+                                                onUpdatePlatform = viewModel::updatePlatform
                                             )
                                         }
                                     }
@@ -614,26 +812,39 @@ private fun WarungAuthenticatedShell(
                 val visibleExpense = remember(categories) {
                     viewModel.visibleCategoriesFor(categories, TransactionType.PENGELUARAN)
                 }
+                val visiblePlatforms = remember(platforms) {
+                    viewModel.visiblePlatforms(platforms)
+                }
                 TransactionFormSheet(
+                    userRole = role,
                     initialType = formInitialType,
                     editingTransaction = editingTransaction,
                     visibleIncomeCategories = visibleIncome,
                     visibleExpenseCategories = visibleExpense,
+                    visiblePlatforms = visiblePlatforms,
                     allCategories = categories,
                     isSaving = isSaving,
                     onAddCategory = { name, type, onAdded ->
                         viewModel.addCategory(name, type, onAdded)
                     },
                     onUpdateCategory = viewModel::updateCategory,
+                    onAddPlatform = { name, onAdded ->
+                        viewModel.addPlatform(name, onAdded)
+                    },
                     onDismiss = {
                         showFormSheet = false
                         editingTransaction = null
                     },
-                    onSave = { existingId, type, amount, category, paymentMethod, note, receiptPhotoBase64, dateKey ->
+                    onSave = { existingId, type, netAmount, grossAmount, platformFee, platformName, feeInputMode, feeInputValue, category, paymentMethod, note, receiptPhotoBase64, dateKey ->
                         viewModel.saveTransaction(
                             existingId = existingId,
                             type = type,
-                            amount = amount,
+                            netAmount = netAmount,
+                            grossAmount = grossAmount,
+                            platformFee = platformFee,
+                            platformName = platformName,
+                            feeInputMode = feeInputMode,
+                            feeInputValue = feeInputValue,
                             category = category,
                             paymentMethod = paymentMethod,
                             note = note,
@@ -652,16 +863,98 @@ private fun WarungAuthenticatedShell(
                 AccessManagerSheet(
                     currentUserName = currentUserName,
                     currentUserEmail = currentUserEmail,
-                    isOwner = status.isOwner,
-                    allowedEmails = status.config.allowedEmails,
+                    currentRole = role,
+                    users = users,
+                    darkMode = darkMode,
                     isSaving = isSaving,
-                    onAddEmail = viewModel::addAllowedEmail,
-                    onRemoveEmail = viewModel::removeAllowedEmail,
+                    onToggleDarkMode = viewModel::toggleDarkMode,
+                    onSaveUserRole = viewModel::saveUserRole,
+                    onRemoveUser = viewModel::removeUser,
                     onSignOut = {
                         showAccessSheet = false
+                        NotificationHelper.clearSessionRole(context)
                         signOut(credentialManager, scope)
                     },
                     onDismiss = { showAccessSheet = false }
+                )
+            }
+
+            val handleOpenNotificationTarget: (String, String, String, List<WarungTransaction>) -> Unit =
+                { notifId, targetKindRaw, targetId, allTx ->
+                    if (notifId.isNotBlank()) {
+                        viewModel.markNotificationRead(notifId)
+                    }
+                    showNotificationsSheet = false
+                    when (NotificationTargetKind.fromRaw(targetKindRaw)) {
+                        NotificationTargetKind.TRANSACTION -> {
+                            val found = allTx.firstOrNull { it.id == targetId }
+                            if (found != null && !found.softDeleted && found.entryKindEnum == EntryKind.OPERASIONAL) {
+                                editingTransaction = found
+                                formInitialType = found.transactionType
+                                showFormSheet = true
+                            } else if (found != null && found.softDeleted) {
+                                viewModel.setTypeFilter(HistoryTypeFilter.SAMPAH)
+                                navigateTo(ROUTE_TRANSAKSI)
+                            } else {
+                                viewModel.setTypeFilter(HistoryTypeFilter.SEMUA)
+                                navigateTo(ROUTE_TRANSAKSI)
+                            }
+                        }
+                        NotificationTargetKind.DEBT -> {
+                            kelolaSubTab = KelolaSubTab.KASBON
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                        NotificationTargetKind.CASH_CLOSING -> {
+                            kelolaSubTab = KelolaSubTab.TUTUP_KAS
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                    }
+                }
+
+            LaunchedEffect(pendingPushTarget, transactionsState, isExecutive) {
+                val pushTarget = pendingPushTarget ?: return@LaunchedEffect
+                if (!isExecutive) {
+                    onConsumePushTarget()
+                    return@LaunchedEffect
+                }
+                val loadedTx = (transactionsState as? UiState.Success)?.data ?: return@LaunchedEffect
+                handleOpenNotificationTarget(
+                    pushTarget.notificationId,
+                    pushTarget.targetKind,
+                    pushTarget.targetId,
+                    loadedTx
+                )
+                onConsumePushTarget()
+            }
+
+            if (showNotificationsSheet && isExecutive) {
+                val currentTxList = (transactionsState as? UiState.Success)?.data.orEmpty()
+                NotificationCenterSheet(
+                    notifications = notifications,
+                    unreadCount = unreadNotificationCount,
+                    currentUserEmail = currentUserEmail,
+                    balancesVisible = balancesVisible,
+                    balanceCountdownSeconds = balanceCountdown,
+                    notificationPrefs = notificationPrefs,
+                    hasPushPermission = hasPushPermission,
+                    onToggleBalances = viewModel::toggleBalancesVisible,
+                    onMarkRead = viewModel::markNotificationRead,
+                    onMarkAllRead = viewModel::markAllNotificationsRead,
+                    onOpenNotification = { notif: WarungNotification ->
+                        handleOpenNotificationTarget(
+                            notif.id,
+                            notif.targetKind,
+                            notif.targetId,
+                            currentTxList
+                        )
+                    },
+                    onUpdatePrefs = viewModel::updateNotificationPrefs,
+                    onRequestPushPermission = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
+                    onDismiss = { showNotificationsSheet = false }
                 )
             }
 

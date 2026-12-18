@@ -3,12 +3,13 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,8 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.DeliveryDining
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -46,16 +50,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.model.EntryKind
 import com.example.model.PaymentMethod
 import com.example.model.WarungTransaction
 import com.example.ui.components.TransactionRowCard
-import com.example.ui.theme.HijauPemasukan
-import com.example.ui.theme.MerahLembut
-import com.example.ui.theme.MerahUtama
+import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.util.Formatters
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PindahDanaSection(
     nonLabaTransactions: List<WarungTransaction>,
@@ -77,12 +79,13 @@ fun PindahDanaSection(
         onSuccess: () -> Unit
     ) -> Unit,
     onPrintTransaction: (WarungTransaction) -> Unit,
-    onDeleteTransaction: (String) -> Unit,
+    onDeleteTransaction: (WarungTransaction) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalWarungColors.current
     var modeTransfer by remember { mutableStateOf(true) }
 
-    // Form pindah dana
+    // Form pindah dana (mendukung Tunai, QRIS, Rekening, dan Pencairan Saldo Platform)
     var fromWallet by remember { mutableStateOf(PaymentMethod.TUNAI) }
     var toWallet by remember { mutableStateOf(PaymentMethod.TRANSFER) }
     var transferDigits by remember { mutableStateOf("") }
@@ -101,8 +104,9 @@ fun PindahDanaSection(
     ) {
         item {
             Surface(
-                color = MaterialTheme.colorScheme.tertiaryContainer,
+                color = palette.goldContainer,
                 shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -112,14 +116,14 @@ fun PindahDanaSection(
                     Icon(
                         imageVector = Icons.Default.Info,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        tint = palette.gold,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Pindah dana antar dompet maupun setoran/pengambilan pribadi langsung mengubah saldo dompet, dan TIDAK dihitung dalam Laba Rugi warung.",
+                        text = "Pindah dana antar dompet (termasuk pencairan Saldo Platform ke Rekening) maupun setoran/pengambilan pribadi TIDAK dihitung dalam Laba Rugi.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -132,18 +136,18 @@ fun PindahDanaSection(
                     onClick = { modeTransfer = true },
                     shape = SegmentedButtonDefaults.itemShape(0, 2),
                     colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = MerahUtama,
+                        activeContainerColor = MaterialTheme.colorScheme.primary,
                         activeContentColor = PutihBersih
                     )
                 ) {
-                    Text("Pindah Dana")
+                    Text("Pindah & Cairkan")
                 }
                 SegmentedButton(
                     selected = !modeTransfer,
                     onClick = { modeTransfer = false },
                     shape = SegmentedButtonDefaults.itemShape(1, 2),
                     colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = MerahUtama,
+                        activeContainerColor = MaterialTheme.colorScheme.primary,
                         activeContentColor = PutihBersih
                     )
                 ) {
@@ -155,40 +159,69 @@ fun PindahDanaSection(
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = PutihBersih),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (modeTransfer) {
                         Text(
-                            text = "Pindah Dana Antar Dompet",
+                            text = "Pindah Dana / Pencairan Platform",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                         )
+                        AssistChip(
+                            onClick = {
+                                fromWallet = PaymentMethod.SALDO_PLATFORM
+                                toWallet = PaymentMethod.TRANSFER
+                                if (transferNote.isBlank()) {
+                                    transferNote = "Pencairan dana Makol"
+                                }
+                            },
+                            label = {
+                                Text("Pintasan: Cairkan Saldo Platform → Rekening", color = palette.gold)
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.DeliveryDining,
+                                    contentDescription = null,
+                                    tint = palette.gold,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(containerColor = palette.goldContainer),
+                            border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.45f))
+                        )
+
                         Text("Dari Dompet:", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             PaymentMethod.entries.forEach { m ->
                                 FilterChip(
                                     selected = fromWallet == m,
                                     onClick = { fromWallet = m },
                                     label = { Text(m.walletTitle) },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MerahLembut,
-                                        selectedLabelColor = MerahUtama
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.primary
                                     )
                                 )
                             }
                         }
 
                         Text("Ke Dompet Tujuan:", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             PaymentMethod.entries.forEach { m ->
                                 FilterChip(
                                     selected = toWallet == m,
                                     onClick = { toWallet = m },
                                     label = { Text(m.walletTitle) },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MerahUtama,
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
                                         selectedLabelColor = PutihBersih
                                     )
                                 )
@@ -211,7 +244,7 @@ fun PindahDanaSection(
                             value = transferNote,
                             onValueChange = { transferNote = it.take(150) },
                             label = { Text("Catatan (Opsional)") },
-                            placeholder = { Text("Misal: Setor uang tunai laci ke bank") },
+                            placeholder = { Text("Misal: Cairkan GoFood atau setor tunai ke bank") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -226,7 +259,7 @@ fun PindahDanaSection(
                             },
                             enabled = !isSaving && amt > 0L && fromWallet != toWallet,
                             shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MerahUtama),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 54.dp)
@@ -248,9 +281,9 @@ fun PindahDanaSection(
                             FilterChip(
                                 selected = !isDeposit,
                                 onClick = { isDeposit = false },
-                                label = { Text("Pengambilan Pribadi (-)") },
+                                label = { Text("Pengambilan (-)") },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MerahUtama,
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
                                     selectedLabelColor = PutihBersih
                                 ),
                                 modifier = Modifier.weight(1f)
@@ -258,9 +291,9 @@ fun PindahDanaSection(
                             FilterChip(
                                 selected = isDeposit,
                                 onClick = { isDeposit = true },
-                                label = { Text("Setoran Pribadi (+)") },
+                                label = { Text("Setoran (+)") },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = HijauPemasukan,
+                                    selectedContainerColor = palette.income,
                                     selectedLabelColor = PutihBersih
                                 ),
                                 modifier = Modifier.weight(1f)
@@ -268,7 +301,10 @@ fun PindahDanaSection(
                         }
 
                         Text("Dompet:", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             PaymentMethod.entries.forEach { m ->
                                 FilterChip(
                                     selected = personalWallet == m,
@@ -310,7 +346,7 @@ fun PindahDanaSection(
                             enabled = !isSaving && amt > 0L,
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isDeposit) HijauPemasukan else MerahUtama
+                                containerColor = if (isDeposit) palette.income else MaterialTheme.colorScheme.primary
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -339,7 +375,7 @@ fun PindahDanaSection(
         if (nonLabaTransactions.isEmpty()) {
             item {
                 Surface(
-                    color = PutihBersih,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth()
@@ -356,9 +392,11 @@ fun PindahDanaSection(
             items(nonLabaTransactions.take(25), key = { it.id }) { tx ->
                 TransactionRowCard(
                     transaction = tx,
-                    showActions = true,
+                    canEditOrDelete = true,
+                    canDeletePermanently = false,
+                    showPrintAction = true,
                     onEdit = {},
-                    onDelete = { onDeleteTransaction(tx.id) },
+                    onDelete = { onDeleteTransaction(tx) },
                     onPrint = { onPrintTransaction(tx) }
                 )
             }

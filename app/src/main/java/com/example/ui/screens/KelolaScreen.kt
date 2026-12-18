@@ -20,7 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeliveryDining
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -30,6 +34,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -47,35 +52,45 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.model.ActivityLogEntry
 import com.example.model.CashClosingRecord
 import com.example.model.DebtKind
 import com.example.model.DebtRecord
 import com.example.model.EntryKind
+import com.example.model.MakolPlatform
 import com.example.model.PaymentMethod
 import com.example.model.TransactionType
+import com.example.model.UserRole
 import com.example.model.WarungCategory
 import com.example.model.WarungTransaction
-import com.example.ui.theme.HijauPemasukan
-import com.example.ui.theme.MerahUtama
+import com.example.ui.components.RoleBadgePill
+import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.util.Formatters
 
 enum class KelolaSubTab(val label: String) {
     TUTUP_KAS("Tutup Kas"),
     KASBON("Kasbon & Utang"),
-    PINDAH_PRIBADI("Pindah & Pribadi"),
-    KATEGORI("Kategori")
+    PINDAH_PRIBADI("Pindah & Cairkan"),
+    KATEGORI("Kategori & Platform"),
+    LOG_AKTIVITAS("Log Aktivitas")
 }
 
 @Composable
 fun KelolaScreen(
+    userRole: UserRole,
+    darkMode: Boolean,
     selectedTab: KelolaSubTab,
     onSelectTab: (KelolaSubTab) -> Unit,
+    onToggleDarkMode: (Boolean) -> Unit,
+    onOpenAccountManager: () -> Unit,
     todayTunaiInOut: Pair<Long, Long>,
     cashClosings: List<CashClosingRecord>,
     debts: List<DebtRecord>,
     allTransactions: List<WarungTransaction>,
     categories: List<WarungCategory>,
+    platforms: List<MakolPlatform>,
+    activityLogs: List<ActivityLogEntry>,
     isSaving: Boolean,
     onSaveCashClosing: (
         dateKey: String,
@@ -104,7 +119,7 @@ fun KelolaScreen(
         note: String,
         onSuccess: () -> Unit
     ) -> Unit,
-    onDeleteDebt: (String) -> Unit,
+    onDeleteDebt: (DebtRecord) -> Unit,
     onPrintDebt: (DebtRecord) -> Unit,
     onTransfer: (
         from: PaymentMethod,
@@ -123,11 +138,25 @@ fun KelolaScreen(
         onSuccess: () -> Unit
     ) -> Unit,
     onPrintTransaction: (WarungTransaction) -> Unit,
-    onDeleteTransaction: (String) -> Unit,
+    onDeleteTransaction: (WarungTransaction) -> Unit,
     onAddCategory: (String, TransactionType) -> Unit,
     onUpdateCategory: (categoryId: String, newName: String, hidden: Boolean) -> Unit,
+    onAddPlatform: (String) -> Unit,
+    onUpdatePlatform: (platformId: String, newName: String, hidden: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val allowedTabs = remember(userRole) {
+        KelolaSubTab.entries.filter { tab ->
+            when (tab) {
+                KelolaSubTab.TUTUP_KAS -> true
+                KelolaSubTab.KASBON, KelolaSubTab.PINDAH_PRIBADI -> userRole.canManageDebtsAndTransfers
+                KelolaSubTab.KATEGORI -> userRole.canManageCategoriesAndPlatforms
+                KelolaSubTab.LOG_AKTIVITAS -> userRole.canViewActivityLogs
+            }
+        }
+    }
+    val activeTab = if (selectedTab in allowedTabs) selectedTab else KelolaSubTab.TUTUP_KAS
+
     val nonLabaTx = remember(allTransactions) {
         allTransactions.filter {
             !it.softDeleted &&
@@ -137,39 +166,81 @@ fun KelolaScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         Surface(
-            color = PutihBersih,
+            color = MaterialTheme.colorScheme.surface,
             shadowElevation = 2.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                KelolaSubTab.entries.forEach { tab ->
-                    FilterChip(
-                        selected = selectedTab == tab,
-                        onClick = { onSelectTab(tab) },
-                        label = {
-                            Text(
-                                text = tab.label,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MerahUtama,
-                            selectedLabelColor = PutihBersih
-                        ),
-                        modifier = Modifier.testTag("kelola_tab_${tab.name.lowercase()}")
-                    )
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    allowedTabs.forEach { tab ->
+                        FilterChip(
+                            selected = activeTab == tab,
+                            onClick = { onSelectTab(tab) },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = PutihBersih
+                            ),
+                            modifier = Modifier.testTag("kelola_tab_${tab.name.lowercase()}")
+                        )
+                    }
+                }
+
+                // Akses cepat Akun & Peran + Mode Gelap di menu Lainnya
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenAccountManager,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("lainnya_account_button")
+                    ) {
+                        Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (userRole.canManageUsers) "Kelola Akun & Peran" else "Profil & Keluar",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onToggleDarkMode(!darkMode) },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("lainnya_dark_mode_button")
+                    ) {
+                        Icon(Icons.Default.DarkMode, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (darkMode) "Terang" else "Gelap", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }
 
-        when (selectedTab) {
+        when (activeTab) {
             KelolaSubTab.TUTUP_KAS -> TutupKasSection(
+                canViewFullHistory = userRole.canViewReportsAndHistory,
                 todayDateKey = Formatters.todayDateKey(),
                 cashInToday = todayTunaiInOut.first,
                 cashOutToday = todayTunaiInOut.second,
@@ -197,27 +268,40 @@ fun KelolaScreen(
                 onDeleteTransaction = onDeleteTransaction
             )
 
-            KelolaSubTab.KATEGORI -> InlineKategoriSection(
+            KelolaSubTab.KATEGORI -> InlineKategoriDanPlatformSection(
                 categories = categories,
+                platforms = platforms,
                 isSaving = isSaving,
                 onAddCategory = onAddCategory,
-                onUpdateCategory = onUpdateCategory
+                onUpdateCategory = onUpdateCategory,
+                onAddPlatform = onAddPlatform,
+                onUpdatePlatform = onUpdatePlatform
             )
+
+            KelolaSubTab.LOG_AKTIVITAS -> ActivityLogsSection(logs = activityLogs)
         }
     }
 }
 
 @Composable
-private fun InlineKategoriSection(
+private fun InlineKategoriDanPlatformSection(
     categories: List<WarungCategory>,
+    platforms: List<MakolPlatform>,
     isSaving: Boolean,
     onAddCategory: (String, TransactionType) -> Unit,
-    onUpdateCategory: (categoryId: String, newName: String, hidden: Boolean) -> Unit
+    onUpdateCategory: (categoryId: String, newName: String, hidden: Boolean) -> Unit,
+    onAddPlatform: (String) -> Unit,
+    onUpdatePlatform: (platformId: String, newName: String, hidden: Boolean) -> Unit
 ) {
+    val palette = LocalWarungColors.current
     var selectedType by remember { mutableStateOf(TransactionType.PEMASUKAN) }
     var newName by remember { mutableStateOf("") }
     var editingCat by remember { mutableStateOf<WarungCategory?>(null) }
     var editName by remember { mutableStateOf("") }
+
+    var newPlatformName by remember { mutableStateOf("") }
+    var editingPlatform by remember { mutableStateOf<MakolPlatform?>(null) }
+    var editPlatformName by remember { mutableStateOf("") }
 
     val filtered = remember(categories, selectedType) {
         categories.filter { it.transactionType == selectedType }
@@ -230,12 +314,11 @@ private fun InlineKategoriSection(
     ) {
         item {
             Text(
-                text = "Atur Kategori Warung",
+                text = "Kategori Transaksi",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
-            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Tambah, ubah nama, atau sembunyikan kategori yang jarang dipakai.",
+                text = "Tambah, ubah nama, atau sembunyikan kategori pemasukan & pengeluaran.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -249,7 +332,7 @@ private fun InlineKategoriSection(
                         onClick = { selectedType = type },
                         shape = SegmentedButtonDefaults.itemShape(idx, TransactionType.entries.size),
                         colors = SegmentedButtonDefaults.colors(
-                            activeContainerColor = if (type == TransactionType.PEMASUKAN) HijauPemasukan else MerahUtama,
+                            activeContainerColor = if (type == TransactionType.PEMASUKAN) palette.income else MaterialTheme.colorScheme.primary,
                             activeContentColor = PutihBersih
                         )
                     ) {
@@ -293,7 +376,7 @@ private fun InlineKategoriSection(
 
         items(filtered, key = { it.id }) { cat ->
             Surface(
-                color = if (cat.hidden) MaterialTheme.colorScheme.surfaceVariant else PutihBersih,
+                color = if (cat.hidden) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth()
@@ -310,7 +393,7 @@ private fun InlineKategoriSection(
                         Text(
                             text = if (cat.hidden) "Disembunyikan" else "Aktif saat catat transaksi",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (cat.hidden) MerahUtama else HijauPemasukan
+                            color = if (cat.hidden) palette.expense else palette.income
                         )
                     }
                     IconButton(
@@ -327,7 +410,98 @@ private fun InlineKategoriSection(
                         Icon(
                             imageVector = if (cat.hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                             contentDescription = if (cat.hidden) "Tampilkan" else "Sembunyikan",
-                            tint = if (cat.hidden) MerahUtama else HijauPemasukan,
+                            tint = if (cat.hidden) palette.expense else palette.income,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Pengaturan Platform Makol (GoFood, GrabFood, ShopeeFood, dll)
+        item {
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.DeliveryDining, contentDescription = null, tint = palette.gold)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Platform Makol (Makan Online)",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+            Text(
+                text = "Tambah atau atur daftar platform pesan-antar yang muncul saat memilih kategori Makol.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = newPlatformName,
+                    onValueChange = { newPlatformName = it.take(40) },
+                    placeholder = { Text("Contoh: MaximFood / Traveloka Eats") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        if (newPlatformName.isNotBlank()) {
+                            onAddPlatform(newPlatformName.trim())
+                            newPlatformName = ""
+                        }
+                    },
+                    enabled = !isSaving && newPlatformName.isNotBlank(),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.heightIn(min = 54.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Tambah platform")
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Tambah")
+                }
+            }
+        }
+
+        items(platforms, key = { "plat_${it.id}" }) { plat ->
+            Surface(
+                color = if (plat.hidden) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = plat.name, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = if (plat.hidden) "Disembunyikan" else "Aktif untuk Makol",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (plat.hidden) palette.expense else palette.income
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            editingPlatform = plat
+                            editPlatformName = plat.name
+                        }
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = "Ubah nama platform", modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(
+                        onClick = { onUpdatePlatform(plat.id, plat.name, !plat.hidden) }
+                    ) {
+                        Icon(
+                            imageVector = if (plat.hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = if (plat.hidden) "Tampilkan platform" else "Sembunyikan platform",
+                            tint = if (plat.hidden) palette.expense else palette.income,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -339,6 +513,7 @@ private fun InlineKategoriSection(
     editingCat?.let { target ->
         AlertDialog(
             onDismissRequest = { editingCat = null },
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Ubah Nama Kategori") },
             text = {
                 OutlinedTextField(
@@ -364,5 +539,123 @@ private fun InlineKategoriSection(
                 TextButton(onClick = { editingCat = null }) { Text("Batal") }
             }
         )
+    }
+
+    editingPlatform?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editingPlatform = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Ubah Nama Platform") },
+            text = {
+                OutlinedTextField(
+                    value = editPlatformName,
+                    onValueChange = { editPlatformName = it.take(40) },
+                    label = { Text("Nama Platform") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (editPlatformName.isNotBlank()) {
+                            onUpdatePlatform(target.id, editPlatformName.trim(), target.hidden)
+                            editingPlatform = null
+                        }
+                    },
+                    enabled = editPlatformName.isNotBlank() && !isSaving
+                ) { Text("Simpan") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingPlatform = null }) { Text("Batal") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ActivityLogsSection(logs: List<ActivityLogEntry>) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = "Log Aktivitas (Khusus CEO)",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Text(
+                        text = "Mencatat login, penambahan, perubahan, penghapusan, tutup kas, kasbon, dan cadangan.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        if (logs.isEmpty()) {
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Belum ada aktivitas tercatat.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(20.dp)
+                    )
+                }
+            }
+        } else {
+            items(logs, key = { it.id }) { entry ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = entry.action.replace('_', ' '),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            RoleBadgePill(role = entry.roleEnum)
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = entry.detail,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "${entry.actorName.ifBlank { entry.actorEmail }} (${entry.actorEmail}) • ${Formatters.formatDateTimeFromMillis(entry.timestampMillis)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
     }
 }

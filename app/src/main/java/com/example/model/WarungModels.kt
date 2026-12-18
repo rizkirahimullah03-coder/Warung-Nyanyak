@@ -9,9 +9,40 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 const val OWNER_EMAIL = "rizkirahimullah03@gmail.com"
+const val FIRST_CEO_EMAIL = OWNER_EMAIL
 const val WARUNG_ID = "warung_nyanyak"
-const val WARUNG_CONFIG_DOC_ID = "main"
-const val MAX_ALLOWED_EMAILS = 2
+
+enum class UserRole(val value: String, val label: String, val subtitle: String) {
+    CEO(
+        value = "CEO",
+        label = "CEO",
+        subtitle = "Akses penuh, kelola akun & peran, hapus permanen, log aktivitas, cadangan"
+    ),
+    OWNER(
+        value = "OWNER",
+        label = "Owner",
+        subtitle = "Lihat & kelola transaksi, laporan, kasbon, tutup kas, ekspor & cetak"
+    ),
+    STAF(
+        value = "STAF",
+        label = "Staf",
+        subtitle = "Catat pemasukan/pengeluaran, lihat saldo hari ini, tutup kas & cetak hari ini"
+    );
+
+    val canManageUsers: Boolean get() = this == CEO
+    val canDeletePermanently: Boolean get() = this == CEO
+    val canViewActivityLogs: Boolean get() = this == CEO
+    val canBackupData: Boolean get() = this == CEO
+    val canViewReportsAndHistory: Boolean get() = this == CEO || this == OWNER
+    val canEditOrSoftDelete: Boolean get() = this == CEO || this == OWNER
+    val canManageCategoriesAndPlatforms: Boolean get() = this == CEO || this == OWNER
+    val canManageDebtsAndTransfers: Boolean get() = this == CEO || this == OWNER
+
+    companion object {
+        fun fromRaw(raw: String): UserRole =
+            entries.firstOrNull { it.value.equals(raw, ignoreCase = true) } ?: STAF
+    }
+}
 
 enum class TransactionType(val value: String, val label: String) {
     PEMASUKAN("PEMASUKAN", "Pemasukan"),
@@ -26,12 +57,26 @@ enum class TransactionType(val value: String, val label: String) {
 enum class PaymentMethod(val label: String, val walletTitle: String) {
     TUNAI("Tunai", "Tunai"),
     QRIS("QRIS", "QRIS"),
-    TRANSFER("Transfer", "Rekening");
+    TRANSFER("Transfer", "Rekening"),
+    SALDO_PLATFORM("Saldo Platform", "Saldo Platform");
 
     companion object {
         fun fromRaw(raw: String): PaymentMethod =
-            entries.firstOrNull { it.label.equals(raw, ignoreCase = true) || it.walletTitle.equals(raw, ignoreCase = true) }
-                ?: TUNAI
+            entries.firstOrNull {
+                it.label.equals(raw, ignoreCase = true) ||
+                    it.walletTitle.equals(raw, ignoreCase = true)
+            } ?: TUNAI
+    }
+}
+
+enum class FeeInputMode(val value: String, val label: String) {
+    NONE("", "Tanpa Potongan"),
+    NOMINAL("NOMINAL", "Nominal (Rp)"),
+    PERSEN("PERSEN", "Persen (%)");
+
+    companion object {
+        fun fromRaw(raw: String): FeeInputMode =
+            entries.firstOrNull { it.value.equals(raw, ignoreCase = true) } ?: NONE
     }
 }
 
@@ -59,8 +104,9 @@ enum class DebtKind(val value: String, val label: String) {
 }
 
 object WarungCategories {
-    val pemasukan = listOf("Makanan", "Minuman", "Pesanan", "Lainnya")
+    val pemasukan = listOf("Makanan", "Minuman", "Pesanan", "Makol", "Lainnya")
     val pengeluaran = listOf("Bahan Baku", "Gas", "Gaji", "Listrik & Air", "Sewa", "Kemasan", "Lainnya")
+    val defaultPlatforms = listOf("GoFood", "GrabFood", "ShopeeFood")
 
     fun forType(type: TransactionType): List<String> = when (type) {
         TransactionType.PEMASUKAN -> pemasukan
@@ -70,12 +116,33 @@ object WarungCategories {
 
 @Keep
 @IgnoreExtraProperties
-data class WarungConfig(
+data class WarungUser(
     @DocumentId val id: String = "",
-    val ownerEmail: String = OWNER_EMAIL,
-    val allowedEmails: List<String> = listOf(OWNER_EMAIL),
-    val warungName: String = "Warung Nyanyak",
-    val updatedByUid: String = "",
+    val email: String = "",
+    val role: String = UserRole.STAF.value,
+    val displayName: String = "",
+    val active: Boolean = true,
+    val addedByEmail: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val userRole: UserRole
+        get() = if (email.equals(FIRST_CEO_EMAIL, ignoreCase = true)) {
+            UserRole.CEO
+        } else {
+            UserRole.fromRaw(role)
+        }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class MakolPlatform(
+    @DocumentId val id: String = "",
+    val warungId: String = WARUNG_ID,
+    val name: String = "",
+    val hidden: Boolean = false,
+    val createdByUid: String = "",
+    val createdByEmail: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -85,7 +152,6 @@ data class WarungConfig(
 data class WarungCategory(
     @DocumentId val id: String = "",
     val warungId: String = WARUNG_ID,
-    val allowedEmails: List<String> = listOf(OWNER_EMAIL),
     val name: String = "",
     val type: String = TransactionType.PEMASUKAN.value,
     val hidden: Boolean = false,
@@ -104,15 +170,20 @@ data class WarungCategory(
 data class WarungTransaction(
     @DocumentId val id: String = "",
     val warungId: String = WARUNG_ID,
-    val allowedEmails: List<String> = listOf(OWNER_EMAIL),
     val createdByUid: String = "",
     val createdByEmail: String = "",
     val createdByName: String = "",
+    val createdByRole: String = UserRole.CEO.value,
     val updatedByEmail: String = "",
     val updatedByName: String = "",
     val entryKind: String = EntryKind.OPERASIONAL.value,
     val type: String = TransactionType.PEMASUKAN.value,
-    val amount: Long = 0L,
+    val amount: Long = 0L, // Pemasukan bersih (untuk Makol = grossAmount - platformFee)
+    val grossAmount: Long = 0L,
+    val platformFee: Long = 0L,
+    val platformName: String = "",
+    val feeInputMode: String = FeeInputMode.NONE.value,
+    val feeInputValue: Long = 0L,
     val category: String = "Makanan",
     val paymentMethod: String = PaymentMethod.TUNAI.label,
     val targetPaymentMethod: String = "",
@@ -139,6 +210,15 @@ data class WarungTransaction(
     val entryKindEnum: EntryKind
         get() = EntryKind.fromRaw(entryKind)
 
+    val feeModeEnum: FeeInputMode
+        get() = FeeInputMode.fromRaw(feeInputMode)
+
+    val isMakol: Boolean
+        get() = category.equals("Makol", ignoreCase = true) || platformName.isNotBlank() || platformFee > 0L
+
+    val effectiveGrossAmount: Long
+        get() = if (grossAmount > 0L) grossAmount else (amount + platformFee)
+
     val softDeleted: Boolean
         get() = deletedAtMillis > 0L
 
@@ -154,7 +234,6 @@ data class WarungTransaction(
 data class CashClosingRecord(
     @DocumentId val id: String = "",
     val warungId: String = WARUNG_ID,
-    val allowedEmails: List<String> = listOf(OWNER_EMAIL),
     val dateKey: String = "",
     val openingCash: Long = 0L,
     val cashInToday: Long = 0L,
@@ -186,7 +265,6 @@ data class DebtPaymentEntry(
 data class DebtRecord(
     @DocumentId val id: String = "",
     val warungId: String = WARUNG_ID,
-    val allowedEmails: List<String> = listOf(OWNER_EMAIL),
     val kind: String = DebtKind.PIUTANG_PELANGGAN.value,
     val personName: String = "",
     val phone: String = "",
@@ -255,6 +333,110 @@ data class DebtRecord(
     }
 }
 
+@Keep
+@IgnoreExtraProperties
+data class ActivityLogEntry(
+    @DocumentId val id: String = "",
+    val warungId: String = WARUNG_ID,
+    val action: String = "",
+    val detail: String = "",
+    val actorEmail: String = "",
+    val actorName: String = "",
+    val actorRole: String = UserRole.STAF.value,
+    val timestampMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+) {
+    val roleEnum: UserRole
+        get() = UserRole.fromRaw(actorRole)
+}
+
+enum class NotificationKind(val value: String, val label: String) {
+    NEW_TX("NEW_TX", "Pemasukan & Pengeluaran Baru"),
+    EDIT_TX("EDIT_TX", "Transaksi Diubah"),
+    DELETE_TX("DELETE_TX", "Transaksi Dihapus"),
+    RESTORE_TX("RESTORE_TX", "Transaksi Dipulihkan"),
+    DEBT_DUE("DEBT_DUE", "Kasbon Jatuh Tempo"),
+    CASH_CLOSING_DIFF("CASH_CLOSING_DIFF", "Selisih Tutup Kas");
+
+    companion object {
+        fun fromRaw(raw: String): NotificationKind =
+            entries.firstOrNull { it.value == raw } ?: NEW_TX
+    }
+}
+
+enum class NotificationTargetKind(val value: String) {
+    TRANSACTION("TRANSACTION"),
+    DEBT("DEBT"),
+    CASH_CLOSING("CASH_CLOSING");
+
+    companion object {
+        fun fromRaw(raw: String): NotificationTargetKind =
+            entries.firstOrNull { it.value == raw } ?: TRANSACTION
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class WarungNotification(
+    @DocumentId val id: String = "",
+    val warungId: String = WARUNG_ID,
+    val kind: String = NotificationKind.NEW_TX.value,
+    val title: String = "",
+    val prefixText: String = "",
+    val amount: Long = 0L,
+    val suffixText: String = "",
+    val targetKind: String = NotificationTargetKind.TRANSACTION.value,
+    val targetId: String = "",
+    val actorEmail: String = "",
+    val actorName: String = "",
+    val actorRole: String = UserRole.CEO.value,
+    val readByEmails: List<String> = emptyList(),
+    val createdAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val kindEnum: NotificationKind
+        get() = NotificationKind.fromRaw(kind)
+
+    val targetKindEnum: NotificationTargetKind
+        get() = NotificationTargetKind.fromRaw(targetKind)
+
+    fun isReadBy(email: String): Boolean =
+        readByEmails.any { it.equals(email.trim(), ignoreCase = true) }
+
+    fun formattedBody(showNominal: Boolean): String {
+        val nominalText = if (showNominal) {
+            com.example.util.Formatters.formatRupiahNoSpace(amount)
+        } else {
+            "Rp •••••"
+        }
+        return listOf(prefixText.trim(), nominalText, suffixText.trim())
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class NotificationPreferences(
+    @DocumentId val id: String = "",
+    val email: String = "",
+    val enableNewTx: Boolean = true,
+    val enableEditDeleteTx: Boolean = true,
+    val enableDebtDue: Boolean = true,
+    val enableCashClosingDiff: Boolean = true,
+    val soundEnabled: Boolean = true,
+    val updatedAtMillis: Long = 0L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun isEnabledFor(kind: NotificationKind): Boolean = when (kind) {
+        NotificationKind.NEW_TX -> enableNewTx
+        NotificationKind.EDIT_TX, NotificationKind.DELETE_TX, NotificationKind.RESTORE_TX -> enableEditDeleteTx
+        NotificationKind.DEBT_DUE -> enableDebtDue
+        NotificationKind.CASH_CLOSING_DIFF -> enableCashClosingDiff
+    }
+}
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
@@ -264,8 +446,8 @@ sealed interface UiState<out T> {
 sealed interface AccessStatus {
     data object Checking : AccessStatus
     data class Authorized(
-        val config: WarungConfig,
-        val isOwner: Boolean
+        val currentUser: WarungUser,
+        val role: UserRole
     ) : AccessStatus
     data class Denied(
         val email: String,

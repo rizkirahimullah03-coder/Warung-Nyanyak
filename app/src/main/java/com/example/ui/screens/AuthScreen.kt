@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,10 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -49,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -61,9 +63,9 @@ import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOut
-import com.example.ui.theme.MerahGelap
-import com.example.ui.theme.MerahLembut
-import com.example.ui.theme.MerahUtama
+import com.example.ui.components.WnMonogramLogo
+import com.example.ui.theme.EmasAksen
+import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 
 @Composable
@@ -73,6 +75,7 @@ fun AuthScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val palette = LocalWarungColors.current
 
     var isLoading by remember { mutableStateOf(false) }
     var isCheckingAutoSignIn by remember { mutableStateOf(true) }
@@ -98,7 +101,12 @@ fun AuthScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(MerahUtama, MerahGelap, PutihBersih, PutihBersih)
+                    colors = listOf(
+                        palette.heroStart,
+                        palette.heroEnd,
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.background
+                    )
                 )
             )
             .statusBarsPadding()
@@ -114,24 +122,31 @@ fun AuthScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    shadowElevation = 10.dp,
-                    color = PutihBersih,
-                    modifier = Modifier.size(104.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_warung_logo_nyanyak),
-                        contentDescription = "Logo Kas Warung Nyanyak",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(6.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(26.dp),
+                        shadowElevation = 10.dp,
+                        border = BorderStroke(2.dp, EmasAksen.copy(alpha = 0.7f)),
+                        color = PutihBersih,
+                        modifier = Modifier.size(92.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_warung_logo_nyanyak),
+                            contentDescription = "Logo Kas Warung Nyanyak",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                        )
+                    }
+                    WnMonogramLogo(size = 56.dp)
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
@@ -142,11 +157,11 @@ fun AuthScreen(
                     color = PutihBersih,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Catatan Pemasukan & Pengeluaran Warung Makan",
+                    text = "Keuangan Warung Makan Modern • Tunai, QRIS, Rekening & Makol",
                     style = MaterialTheme.typography.titleMedium,
-                    color = PutihBersih.copy(alpha = 0.92f),
+                    color = PutihBersih.copy(alpha = 0.9f),
                     textAlign = TextAlign.Center
                 )
             }
@@ -156,7 +171,8 @@ fun AuthScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = PutihBersih),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
             ) {
                 Column(
@@ -169,29 +185,29 @@ fun AuthScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     FeatureBullet(
                         icon = Icons.Default.Sync,
-                        text = "Sinkron otomatis real-time antara akun Anda dan pasangan"
+                        text = "Sinkron otomatis real-time & tetap bisa mencatat saat sinyal jelek"
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     FeatureBullet(
                         icon = Icons.Default.VerifiedUser,
-                        text = "Hanya email Google yang didaftarkan pemilik yang dapat mengakses"
+                        text = "Akses khusus email terdaftar: CEO, Owner, dan Staf dengan hak akses terkunci"
                     )
 
                     if (errorMessage != null) {
                         Spacer(modifier = Modifier.height(16.dp))
                         Surface(
-                            color = MerahLembut,
+                            color = palette.expenseContainer,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = errorMessage ?: "",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error,
+                                color = palette.expense,
                                 modifier = Modifier.padding(14.dp)
                             )
                         }
@@ -223,17 +239,17 @@ fun AuthScreen(
                         enabled = !isLoading && !isCheckingAutoSignIn,
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = MerahUtama,
+                            containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = PutihBersih
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(60.dp)
+                            .height(58.dp)
                             .testTag("google_sign_in_button")
                     ) {
                         if (isLoading || isCheckingAutoSignIn) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(26.dp),
+                                modifier = Modifier.size(24.dp),
                                 color = PutihBersih,
                                 strokeWidth = 3.dp
                             )
@@ -246,7 +262,7 @@ fun AuthScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Login,
                                 contentDescription = null,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
@@ -265,7 +281,7 @@ fun AuthScreen(
 
 @Composable
 private fun FeatureBullet(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     text: String
 ) {
     Row(
@@ -276,13 +292,13 @@ private fun FeatureBullet(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(MerahLembut),
+                .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MerahUtama,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -318,7 +334,7 @@ fun AccessDeniedScreen(
         Card(
             modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = PutihBersih),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
         ) {
             Column(
@@ -331,13 +347,13 @@ fun AccessDeniedScreen(
                     modifier = Modifier
                         .size(68.dp)
                         .clip(CircleShape)
-                        .background(MerahLembut),
+                        .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.LockPerson,
                         contentDescription = "Akses Ditolak",
-                        tint = MerahUtama,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(36.dp)
                     )
                 }
@@ -350,13 +366,13 @@ fun AccessDeniedScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Surface(
-                    color = MerahLembut,
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text(
                         text = email,
                         style = MaterialTheme.typography.labelLarge,
-                        color = MerahUtama,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                     )
                 }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,22 +37,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.model.CashClosingRecord
-import com.example.ui.theme.HijauPemasukan
-import com.example.ui.theme.HijauPemasukanLatar
-import com.example.ui.theme.MerahLembut
-import com.example.ui.theme.MerahPengeluaran
-import com.example.ui.theme.MerahUtama
-import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.LocalWarungColors
 import com.example.util.Formatters
 import kotlin.math.abs
 
 @Composable
 fun TutupKasSection(
+    canViewFullHistory: Boolean,
     todayDateKey: String,
     cashInToday: Long,
     cashOutToday: Long,
@@ -70,8 +67,16 @@ fun TutupKasSection(
     onPrintClosing: (CashClosingRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val suggestedOpening = remember(history) {
-        history.firstOrNull()?.actualCash?.takeIf { it > 0L }?.toString() ?: ""
+    val palette = LocalWarungColors.current
+    val displayedHistory = remember(history, canViewFullHistory, todayDateKey) {
+        if (canViewFullHistory) history else history.filter { it.dateKey == todayDateKey }
+    }
+    val suggestedOpening = remember(history, canViewFullHistory) {
+        if (canViewFullHistory) {
+            history.firstOrNull()?.actualCash?.takeIf { it > 0L }?.toString() ?: ""
+        } else {
+            ""
+        }
     }
     var openingDigits by remember(suggestedOpening) { mutableStateOf(suggestedOpening) }
     var actualDigits by remember { mutableStateOf("") }
@@ -92,7 +97,7 @@ fun TutupKasSection(
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = PutihBersih),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -137,8 +142,8 @@ fun TutupKasSection(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            ClosingInfoRow("Tunai Masuk Hari Ini", Formatters.formatRupiah(cashInToday), HijauPemasukan)
-                            ClosingInfoRow("Tunai Keluar Hari Ini", Formatters.formatRupiah(cashOutToday), MerahPengeluaran)
+                            ClosingInfoRow("Tunai Masuk Hari Ini", Formatters.formatRupiah(cashInToday), palette.income)
+                            ClosingInfoRow("Tunai Keluar Hari Ini", Formatters.formatRupiah(cashOutToday), palette.expense)
                             ClosingInfoRow("Kas Tunai Seharusnya", Formatters.formatRupiah(expectedCash), MaterialTheme.colorScheme.onSurface, bold = true)
                         }
                     }
@@ -164,12 +169,8 @@ fun TutupKasSection(
 
                     if (hasActualInput) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        val diffColor = when {
-                            difference == 0L -> HijauPemasukan
-                            difference > 0L -> HijauPemasukan
-                            else -> MerahUtama
-                        }
-                        val diffBg = if (difference >= 0L) HijauPemasukanLatar else MerahLembut
+                        val diffColor = if (difference >= 0L) palette.income else palette.expense
+                        val diffBg = if (difference >= 0L) palette.incomeContainer else palette.expenseContainer
                         val diffText = when {
                             difference == 0L -> "PAS / KLOP (Selisih Rp 0)"
                             difference > 0L -> "LEBIH ${Formatters.formatRupiah(difference)}"
@@ -237,7 +238,7 @@ fun TutupKasSection(
                         },
                         enabled = !isSaving,
                         shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MerahUtama),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
@@ -253,21 +254,29 @@ fun TutupKasSection(
 
         item {
             Text(
-                text = "Riwayat Tutup Kas (${history.size})",
+                text = if (canViewFullHistory) {
+                    "Riwayat Tutup Kas (${displayedHistory.size})"
+                } else {
+                    "Tutup Kas Hari Ini (${displayedHistory.size})"
+                },
                 style = MaterialTheme.typography.titleLarge
             )
         }
 
-        if (history.isEmpty()) {
+        if (displayedHistory.isEmpty()) {
             item {
                 Surface(
-                    color = PutihBersih,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Belum ada riwayat tutup kas tersimpan.",
+                        text = if (canViewFullHistory) {
+                            "Belum ada riwayat tutup kas tersimpan."
+                        } else {
+                            "Belum ada tutup kas hari ini."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(20.dp)
@@ -275,10 +284,10 @@ fun TutupKasSection(
                 }
             }
         } else {
-            items(history, key = { it.id }) { rec ->
+            items(displayedHistory, key = { it.id }) { rec ->
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = PutihBersih),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -303,7 +312,7 @@ fun TutupKasSection(
                                 Icon(
                                     imageVector = Icons.Default.Print,
                                     contentDescription = "Cetak tutup kas",
-                                    tint = MerahUtama
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -319,7 +328,7 @@ fun TutupKasSection(
                         ClosingInfoRow(
                             "Selisih",
                             diffLabel,
-                            if (rec.difference >= 0L) HijauPemasukan else MerahUtama,
+                            if (rec.difference >= 0L) palette.income else palette.expense,
                             bold = true
                         )
                         if (rec.note.isNotBlank()) {
@@ -341,7 +350,7 @@ fun TutupKasSection(
 private fun ClosingInfoRow(
     label: String,
     value: String,
-    valueColor: androidx.compose.ui.graphics.Color,
+    valueColor: Color,
     bold: Boolean = false
 ) {
     Row(
@@ -358,7 +367,8 @@ private fun ClosingInfoRow(
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold
             ),
-            color = valueColor
+            color = valueColor,
+            textAlign = TextAlign.End
         )
     }
 }

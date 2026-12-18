@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,15 +23,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +44,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -54,12 +60,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.model.MAX_ALLOWED_EMAILS
-import com.example.model.OWNER_EMAIL
-import com.example.ui.theme.HijauPemasukan
-import com.example.ui.theme.HijauPemasukanLatar
-import com.example.ui.theme.MerahLembut
-import com.example.ui.theme.MerahUtama
+import com.example.model.FIRST_CEO_EMAIL
+import com.example.model.UserRole
+import com.example.model.WarungUser
+import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,24 +71,30 @@ import com.example.ui.theme.PutihBersih
 fun AccessManagerSheet(
     currentUserName: String,
     currentUserEmail: String,
-    isOwner: Boolean,
-    allowedEmails: List<String>,
+    currentRole: UserRole,
+    users: List<WarungUser>,
+    darkMode: Boolean,
     isSaving: Boolean,
-    onAddEmail: (String) -> Unit,
-    onRemoveEmail: (String) -> Unit,
+    onToggleDarkMode: (Boolean) -> Unit,
+    onSaveUserRole: (email: String, displayName: String, role: UserRole, active: Boolean) -> Unit,
+    onRemoveUser: (email: String) -> Unit,
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
 
+    val palette = LocalWarungColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var newEmailInput by remember { mutableStateOf("") }
-    var emailToConfirmDelete by remember { mutableStateOf<String?>(null) }
+    var newEmail by remember { mutableStateOf("") }
+    var newName by remember { mutableStateOf("") }
+    var newRole by remember { mutableStateOf(UserRole.STAF) }
+    var editingUser by remember { mutableStateOf<WarungUser?>(null) }
+    var deletingUser by remember { mutableStateOf<WarungUser?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = PutihBersih
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
@@ -100,7 +110,7 @@ fun AccessManagerSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Akun & Akses Warung",
+                    text = if (currentRole.canManageUsers) "Kelola Akun & Peran" else "Profil & Pengaturan",
                     style = MaterialTheme.typography.headlineMedium
                 )
                 IconButton(onClick = onDismiss) {
@@ -108,11 +118,11 @@ fun AccessManagerSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Kartu Akun Aktif
             Surface(
-                color = MerahLembut,
+                color = MaterialTheme.colorScheme.primaryContainer,
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -124,14 +134,10 @@ fun AccessManagerSheet(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(MerahUtama),
+                            .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = null,
-                            tint = PutihBersih
-                        )
+                        Icon(Icons.Default.Person, contentDescription = null, tint = PutihBersih)
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -141,155 +147,205 @@ fun AccessManagerSheet(
                         )
                         Text(
                             text = currentUserEmail,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Surface(
-                            color = HijauPemasukanLatar,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = if (isOwner) "Pemilik Utama (Suami)" else "Pasangan Terdaftar (Istri)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = HijauPemasukan,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        RoleBadgePill(role = currentRole)
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = "2 Email Terdaftar (${allowedEmails.size}/$MAX_ALLOWED_EMAILS)",
-                style = MaterialTheme.typography.titleMedium
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Hanya maksimal 2 akun Google (Anda & Istri) yang dapat membuka, mencatat, dan menyinkronkan data Kas Warung Nyanyak secara real-time.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
             Spacer(modifier = Modifier.height(12.dp))
 
-            allowedEmails.forEach { email ->
-                val isPrimaryOwner = email.equals(OWNER_EMAIL, ignoreCase = true)
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    color = PutihBersih,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
+            // Mode Gelap Toggle
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Icon(
-                            imageVector = Icons.Default.VerifiedUser,
+                            imageVector = Icons.Default.DarkMode,
                             contentDescription = null,
-                            tint = if (isPrimaryOwner) MerahUtama else HijauPemasukan,
-                            modifier = Modifier.size(22.dp)
+                            tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column {
+                            Text("Mode Gelap (Dark Mode)", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = email,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
-                            )
-                            Text(
-                                text = if (isPrimaryOwner) "Pemilik Utama (Akun 1)" else "Akun Pasangan / Istri (Akun 2)",
+                                text = "Tampilan gelap nyaman di mata",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (isOwner && !isPrimaryOwner) {
-                            IconButton(
-                                onClick = { emailToConfirmDelete = email },
-                                enabled = !isSaving
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Hapus akses $email",
-                                    tint = MerahUtama
+                    }
+                    Switch(checked = darkMode, onCheckedChange = onToggleDarkMode)
+                }
+            }
+
+            if (currentRole.canManageUsers) {
+                Spacer(modifier = Modifier.height(18.dp))
+                Text(
+                    text = "Daftar Akun Terdaftar (${users.size})",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Surface(
+                    color = palette.goldContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+                        Icon(Icons.Default.Info, contentDescription = null, tint = palette.gold, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Aturan peran dikunci langsung di server Firestore. CEO utama ($FIRST_CEO_EMAIL) otomatis aktif sejak login pertama.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                users.forEach { u ->
+                    val isMainCeo = u.email.equals(FIRST_CEO_EMAIL, ignoreCase = true)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        color = if (u.active) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AdminPanelSettings,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = u.displayName.ifBlank { u.email.substringBefore("@") },
+                                    style = MaterialTheme.typography.titleSmall
                                 )
+                                Text(
+                                    text = u.email,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    RoleBadgePill(role = u.userRole)
+                                    if (!u.active) {
+                                        Surface(
+                                            color = palette.expenseContainer,
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "Nonaktif",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = palette.expense,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (!isMainCeo) {
+                                IconButton(onClick = { editingUser = u }, enabled = !isSaving) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Ubah peran ${u.email}", modifier = Modifier.size(20.dp))
+                                }
+                                IconButton(onClick = { deletingUser = u }, enabled = !isSaving) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus ${u.email}", tint = palette.expense, modifier = Modifier.size(20.dp))
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            if (isOwner) {
                 Spacer(modifier = Modifier.height(14.dp))
-                val slotFull = allowedEmails.size >= MAX_ALLOWED_EMAILS
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                Text(
+                    text = "Tambah Akun Baru (CEO / Owner / Staf)",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = newEmail,
+                    onValueChange = { newEmail = it },
+                    label = { Text("Email Google") },
+                    placeholder = { Text("contoh@gmail.com") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("add_email_input")
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it.take(80) },
+                    label = { Text("Nama Panggilan (Opsional)") },
+                    placeholder = { Text("Contoh: Budi (Kasir)") },
+                    singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Pilih Peran:", style = MaterialTheme.typography.labelLarge)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = null,
-                            tint = MerahUtama,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (slotFull) {
-                                "Slot 2 email sudah terisi penuh. Hapus email kedua terlebih dahulu jika ingin menggantinya."
-                            } else {
-                                "Cara mengisi email istri: masukkan alamat Gmail istri di bawah lalu tekan 'Daftarkan Email'. Setelah itu, istri bisa langsung login Google di HP-nya."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    UserRole.entries.forEach { role ->
+                        FilterChip(
+                            selected = newRole == role,
+                            onClick = { newRole = role },
+                            label = { Text(role.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = PutihBersih
+                            ),
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
-
-                if (!slotFull) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "Daftarkan Email Istri (Slot ke-2)",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = newEmailInput,
-                        onValueChange = { newEmailInput = it },
-                        placeholder = { Text("contoh.istri@gmail.com") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("add_email_input")
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Button(
-                        onClick = {
-                            onAddEmail(newEmailInput)
-                            newEmailInput = ""
-                        },
-                        enabled = !isSaving && newEmailInput.isNotBlank(),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("add_email_button")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Daftarkan Email Istri", style = MaterialTheme.typography.titleMedium)
-                    }
+                Text(
+                    text = newRole.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = {
+                        onSaveUserRole(newEmail, newName, newRole, true)
+                        newEmail = ""
+                        newName = ""
+                    },
+                    enabled = !isSaving && newEmail.isNotBlank(),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("add_email_button")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Simpan Akun & Peran", style = MaterialTheme.typography.titleMedium)
                 }
             }
 
@@ -300,11 +356,11 @@ fun AccessManagerSheet(
             OutlinedButton(
                 onClick = onSignOut,
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, MerahUtama),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MerahUtama),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("sign_out_button")
             ) {
                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
@@ -314,29 +370,99 @@ fun AccessManagerSheet(
         }
     }
 
-    emailToConfirmDelete?.let { targetEmail ->
+    editingUser?.let { target ->
+        var editName by remember(target) { mutableStateOf(target.displayName) }
+        var editRole by remember(target) { mutableStateOf(target.userRole) }
+        var editActive by remember(target) { mutableStateOf(target.active) }
         AlertDialog(
-            onDismissRequest = { emailToConfirmDelete = null },
-            title = { Text("Cabut Akses Email?") },
+            onDismissRequest = { editingUser = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Ubah Peran Akun") },
             text = {
-                Text("Akun $targetEmail tidak akan bisa lagi melihat atau mencatat Kas Warung Nyanyak.")
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(target.email, style = MaterialTheme.typography.labelLarge)
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it.take(80) },
+                        label = { Text("Nama") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        UserRole.entries.forEach { role ->
+                            FilterChip(
+                                selected = editRole == role,
+                                onClick = { editRole = role },
+                                label = { Text(role.label) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Akun Aktif")
+                        Switch(checked = editActive, onCheckedChange = { editActive = it })
+                    }
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onRemoveEmail(targetEmail)
-                        emailToConfirmDelete = null
+                        onSaveUserRole(target.email, editName, editRole, editActive)
+                        editingUser = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MerahUtama)
-                ) {
-                    Text("Cabut Akses")
-                }
+                    enabled = !isSaving
+                ) { Text("Simpan") }
             },
             dismissButton = {
-                TextButton(onClick = { emailToConfirmDelete = null }) {
-                    Text("Batal")
-                }
+                TextButton(onClick = { editingUser = null }) { Text("Batal") }
             }
+        )
+    }
+
+    deletingUser?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingUser = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Hapus Akses Akun?") },
+            text = { Text("Akun ${target.email} (${target.userRole.label}) tidak akan bisa login lagi.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRemoveUser(target.email)
+                        deletingUser = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) { Text("Hapus Akses") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingUser = null }) { Text("Batal") }
+            }
+        )
+    }
+}
+
+@Composable
+fun RoleBadgePill(role: UserRole, modifier: Modifier = Modifier) {
+    val palette = LocalWarungColors.current
+    val (bg, fg) = when (role) {
+        UserRole.CEO -> palette.goldContainer to palette.gold
+        UserRole.OWNER -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.primary
+        UserRole.STAF -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.35f)),
+        modifier = modifier
+    ) {
+        Text(
+            text = role.label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = fg,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
 }

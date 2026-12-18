@@ -21,18 +21,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CreditScore
+import androidx.compose.material.icons.filled.DeliveryDining
 import androidx.compose.material.icons.filled.LockClock
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -50,43 +50,53 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.UserRole
 import com.example.model.WarungTransaction
+import com.example.ui.components.BalanceEyePill
+import com.example.ui.components.HiddenBalanceText
 import com.example.ui.components.TransactionRowCard
-import com.example.ui.theme.HijauPemasukan
-import com.example.ui.theme.HijauPemasukanLatar
-import com.example.ui.theme.MerahGelap
-import com.example.ui.theme.MerahLembut
-import com.example.ui.theme.MerahPengeluaran
-import com.example.ui.theme.MerahPengeluaranLatar
-import com.example.ui.theme.MerahUtama
+import com.example.ui.theme.EmasAksen
+import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.util.Formatters
 import com.example.viewmodel.DashboardSummary
 
 @Composable
 fun BerandaScreen(
+    userRole: UserRole,
     summary: DashboardSummary,
+    balancesVisible: Boolean,
+    balanceCountdownSeconds: Int,
+    onToggleBalances: () -> Unit,
     onAddPemasukan: () -> Unit,
     onAddPengeluaran: () -> Unit,
     onEditTransaction: (WarungTransaction) -> Unit,
+    onSoftDeleteTransaction: (WarungTransaction) -> Unit,
     onPrintTransaction: (WarungTransaction) -> Unit,
     onViewPhoto: (WarungTransaction) -> Unit,
     onSeeAllHistory: () -> Unit,
     onOpenKelolaTab: (KelolaSubTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalWarungColors.current
+    val isStaf = userRole == UserRole.STAF
+    val displayedWallets = if (isStaf) summary.todayWallets else summary.wallets
+    val todayFormatted = Formatters.formatDateIndonesian(Formatters.todayDateKey())
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Kartu Utama Saldo Total & Laba Hari Ini
+        // Hero Fintech Card: Total Saldo Tersembunyi + Laba Hari Ini (khusus CEO & Owner)
         item {
             Card(
                 shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.dp, EmasAksen.copy(alpha = 0.45f)),
                 elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -95,7 +105,7 @@ fun BerandaScreen(
                         .fillMaxWidth()
                         .background(
                             Brush.linearGradient(
-                                colors = listOf(MerahUtama, MerahGelap)
+                                colors = listOf(palette.heroStart, palette.heroEnd)
                             )
                         )
                         .padding(20.dp)
@@ -106,81 +116,80 @@ fun BerandaScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Total Saldo Warung",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = PutihBersih.copy(alpha = 0.92f)
-                            )
-                            Surface(
-                                color = PutihBersih.copy(alpha = 0.18f),
-                                shape = RoundedCornerShape(20.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Sync,
-                                        contentDescription = null,
-                                        tint = PutihBersih,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isStaf) "Saldo Hari Ini" else "Total Saldo Warung",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = PutihBersih.copy(alpha = 0.92f)
+                                )
+                                if (isStaf) {
                                     Text(
-                                        text = "Real-time & Offline",
+                                        text = todayFormatted,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = PutihBersih
+                                        color = PutihBersih.copy(alpha = 0.78f)
                                     )
                                 }
                             }
+                            BalanceEyePill(
+                                isVisible = balancesVisible,
+                                countdownSeconds = balanceCountdownSeconds,
+                                onToggle = onToggleBalances,
+                                onLightBackground = false,
+                                modifier = Modifier.testTag("toggle_balance_visibility_button")
+                            )
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                        Text(
-                            text = Formatters.formatRupiah(summary.wallets.total),
+                        HiddenBalanceText(
+                            amount = displayedWallets.total,
+                            isVisible = balancesVisible,
+                            onToggleVisibility = onToggleBalances,
                             style = MaterialTheme.typography.displayLarge.copy(
-                                fontSize = 32.sp,
+                                fontSize = 30.sp,
                                 fontWeight = FontWeight.ExtraBold
                             ),
                             color = PutihBersih,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            textAlign = TextAlign.End,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("hero_total_balance_text")
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Laba Hari Ini Pill
-                        Surface(
-                            color = PutihBersih,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        if (userRole.canViewReportsAndHistory) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Surface(
+                                color = palette.cardElevated,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Laba Hari Ini ($todayFormatted)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "${summary.transaksiHariIniCount} transaksi operasional",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Laba Hari Ini (${Formatters.formatDateIndonesian(Formatters.todayDateKey())})",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "${summary.transaksiHariIniCount} transaksi operasional",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = Formatters.formatRupiah(summary.labaHariIni),
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = if (summary.labaHariIni >= 0) palette.income else palette.expense,
+                                        textAlign = TextAlign.End
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = Formatters.formatRupiah(summary.labaHariIni),
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = if (summary.labaHariIni >= 0) HijauPemasukan else MerahPengeluaran
-                                )
                             }
                         }
                     }
@@ -188,60 +197,89 @@ fun BerandaScreen(
             }
         }
 
-        // Saldo Terpisah: Tunai, QRIS, Rekening
+        // Saldo Dompet Terpisah: Tunai, QRIS, Rekening, Saldo Platform (semua tersembunyi)
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = PutihBersih),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "Saldo Dompet Terpisah",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isStaf) "Saldo Dompet Hari Ini" else "Saldo Dompet Terpisah",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Ketuk angka atau ikon mata untuk buka 10 detik",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         WalletBalanceRow(
                             title = "Tunai (Laci Kas)",
-                            amount = summary.wallets.tunai,
-                            icon = Icons.Default.Payments
+                            amount = displayedWallets.tunai,
+                            icon = Icons.Default.Payments,
+                            isVisible = balancesVisible,
+                            onToggleVisibility = onToggleBalances
                         )
                         WalletBalanceRow(
                             title = "QRIS",
-                            amount = summary.wallets.qris,
-                            icon = Icons.Default.QrCode2
+                            amount = displayedWallets.qris,
+                            icon = Icons.Default.QrCode2,
+                            isVisible = balancesVisible,
+                            onToggleVisibility = onToggleBalances
                         )
                         WalletBalanceRow(
                             title = "Rekening (Transfer)",
-                            amount = summary.wallets.rekening,
-                            icon = Icons.Default.AccountBalance
+                            amount = displayedWallets.rekening,
+                            icon = Icons.Default.AccountBalance,
+                            isVisible = balancesVisible,
+                            onToggleVisibility = onToggleBalances
+                        )
+                        WalletBalanceRow(
+                            title = "Saldo Platform (Makol)",
+                            amount = displayedWallets.saldoPlatform,
+                            icon = Icons.Default.DeliveryDining,
+                            isVisible = balancesVisible,
+                            onToggleVisibility = onToggleBalances,
+                            highlightGold = true
                         )
                     }
                 }
             }
         }
 
-        // Pemasukan & Pengeluaran Hari Ini
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TodayStatCard(
-                    title = "Pemasukan Hari Ini",
-                    amount = summary.pemasukanHariIni,
-                    isIncome = true,
-                    modifier = Modifier.weight(1f)
-                )
-                TodayStatCard(
-                    title = "Pengeluaran Hari Ini",
-                    amount = summary.pengeluaranHariIni,
-                    isIncome = false,
-                    modifier = Modifier.weight(1f)
-                )
+        // Pemasukan & Pengeluaran Hari Ini (khusus CEO dan Owner)
+        if (userRole.canViewReportsAndHistory) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TodayStatCard(
+                        title = "Pemasukan Hari Ini",
+                        amount = summary.pemasukanHariIni,
+                        isIncome = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TodayStatCard(
+                        title = "Pengeluaran Hari Ini",
+                        amount = summary.pengeluaranHariIni,
+                        isIncome = false,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
@@ -255,14 +293,14 @@ fun BerandaScreen(
                     onClick = onAddPemasukan,
                     shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = HijauPemasukan,
+                        containerColor = palette.income,
                         contentColor = PutihBersih
                     ),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 64.dp)
+                        .heightIn(min = 62.dp)
                         .testTag("add_income_button")
                 ) {
                     Icon(
@@ -283,14 +321,14 @@ fun BerandaScreen(
                     onClick = onAddPengeluaran,
                     shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MerahUtama,
+                        containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = PutihBersih
                     ),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 64.dp)
+                        .heightIn(min = 62.dp)
                         .testTag("add_expense_button")
                 ) {
                     Icon(
@@ -309,34 +347,43 @@ fun BerandaScreen(
             }
         }
 
-        // Pintasan Cepat Warung: Tutup Kas, Kasbon, Pindah Dana
+        // Pintasan Cepat Warung sesuai Peran
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            if (isStaf) {
                 QuickShortcutButton(
-                    label = "Tutup Kas",
+                    label = "Tutup Kas Hari Ini",
                     icon = Icons.Default.LockClock,
                     onClick = { onOpenKelolaTab(KelolaSubTab.TUTUP_KAS) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
-                QuickShortcutButton(
-                    label = "Kasbon",
-                    icon = Icons.Default.CreditScore,
-                    onClick = { onOpenKelolaTab(KelolaSubTab.KASBON) },
-                    modifier = Modifier.weight(1f)
-                )
-                QuickShortcutButton(
-                    label = "Pindah Dana",
-                    icon = Icons.Default.SwapHoriz,
-                    onClick = { onOpenKelolaTab(KelolaSubTab.PINDAH_PRIBADI) },
-                    modifier = Modifier.weight(1f)
-                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    QuickShortcutButton(
+                        label = "Tutup Kas",
+                        icon = Icons.Default.LockClock,
+                        onClick = { onOpenKelolaTab(KelolaSubTab.TUTUP_KAS) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickShortcutButton(
+                        label = "Kasbon",
+                        icon = Icons.Default.CreditScore,
+                        onClick = { onOpenKelolaTab(KelolaSubTab.KASBON) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickShortcutButton(
+                        label = "Pindah Dana",
+                        icon = Icons.Default.SwapHoriz,
+                        onClick = { onOpenKelolaTab(KelolaSubTab.PINDAH_PRIBADI) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
-        // Transaksi Terbaru
+        // Transaksi Terbaru (CEO/Owner) atau Catatan Hari Ini (Staf)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -344,11 +391,14 @@ fun BerandaScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Transaksi Terbaru",
+                    text = if (isStaf) "Catatan Hari Ini" else "Transaksi Terbaru",
                     style = MaterialTheme.typography.titleLarge
                 )
                 TextButton(onClick = onSeeAllHistory) {
-                    Text("Lihat Semua", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = if (isStaf) "Lihat Hari Ini" else "Lihat Semua",
+                        style = MaterialTheme.typography.labelLarge
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -363,7 +413,7 @@ fun BerandaScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = PutihBersih),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -374,21 +424,22 @@ fun BerandaScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ReceiptLong,
+                            imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
                             contentDescription = null,
-                            tint = MerahUtama.copy(alpha = 0.6f),
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
                             modifier = Modifier.size(44.dp)
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Belum ada catatan transaksi",
+                            text = if (isStaf) "Belum ada catatan hari ini" else "Belum ada catatan transaksi",
                             style = MaterialTheme.typography.titleMedium
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "Tekan tombol + Pemasukan atau - Pengeluaran di atas untuk mulai mencatat.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -397,9 +448,11 @@ fun BerandaScreen(
             items(summary.transaksiTerbaru, key = { it.id }) { tx ->
                 TransactionRowCard(
                     transaction = tx,
-                    showActions = true,
+                    canEditOrDelete = userRole.canEditOrSoftDelete,
+                    canDeletePermanently = userRole.canDeletePermanently,
+                    showPrintAction = true,
                     onEdit = { onEditTransaction(tx) },
-                    onDelete = {},
+                    onDelete = { onSoftDeleteTransaction(tx) },
                     onPrint = { onPrintTransaction(tx) },
                     onViewPhoto = if (tx.receiptPhotoBase64.isNotBlank()) {
                         { onViewPhoto(tx) }
@@ -414,8 +467,15 @@ fun BerandaScreen(
 private fun WalletBalanceRow(
     title: String,
     amount: Long,
-    icon: ImageVector
+    icon: ImageVector,
+    isVisible: Boolean,
+    onToggleVisibility: () -> Unit,
+    highlightGold: Boolean = false
 ) {
+    val palette = LocalWarungColors.current
+    val badgeBg = if (highlightGold) palette.goldContainer else MaterialTheme.colorScheme.primaryContainer
+    val badgeTint = if (highlightGold) palette.gold else MaterialTheme.colorScheme.primary
+
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(12.dp),
@@ -430,12 +490,12 @@ private fun WalletBalanceRow(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Surface(
-                    color = MerahLembut,
+                    color = badgeBg,
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.size(34.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(icon, contentDescription = null, tint = MerahUtama, modifier = Modifier.size(18.dp))
+                        Icon(icon, contentDescription = null, tint = badgeTint, modifier = Modifier.size(18.dp))
                     }
                 }
                 Spacer(modifier = Modifier.width(10.dp))
@@ -448,11 +508,13 @@ private fun WalletBalanceRow(
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = Formatters.formatRupiah(amount),
+            HiddenBalanceText(
+                amount = amount,
+                isVisible = isVisible,
+                onToggleVisibility = onToggleVisibility,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = if (amount >= 0) MaterialTheme.colorScheme.onSurface else MerahPengeluaran,
-                maxLines = 1
+                color = if (!isVisible || amount >= 0) MaterialTheme.colorScheme.onSurface else palette.expense,
+                textAlign = TextAlign.End
             )
         }
     }
@@ -466,7 +528,7 @@ private fun QuickShortcutButton(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = PutihBersih,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = modifier
@@ -479,7 +541,7 @@ private fun QuickShortcutButton(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(icon, contentDescription = null, tint = MerahUtama, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = label,
@@ -498,13 +560,14 @@ private fun TodayStatCard(
     isIncome: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val bgColor = if (isIncome) HijauPemasukanLatar else MerahPengeluaranLatar
-    val textColor = if (isIncome) HijauPemasukan else MerahPengeluaran
+    val palette = LocalWarungColors.current
+    val bgColor = if (isIncome) palette.incomeContainer else palette.expenseContainer
+    val textColor = if (isIncome) palette.income else palette.expense
     val icon = if (isIncome) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = PutihBersih),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = modifier
     ) {
@@ -537,8 +600,10 @@ private fun TodayStatCard(
                 text = Formatters.formatRupiah(amount),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = textColor,
+                textAlign = TextAlign.End,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }

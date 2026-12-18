@@ -46,9 +46,6 @@ import androidx.compose.ui.unit.dp
 import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
 import com.example.model.WarungTransaction
-import com.example.ui.theme.MerahLembut
-import com.example.ui.theme.MerahUtama
-import com.example.ui.theme.PutihBersih
 import com.example.util.PrintHelper
 import com.example.util.PrintPaperFormat
 import com.example.util.ReportExporter
@@ -118,12 +115,12 @@ fun PrintFormatDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PutihBersih,
+        containerColor = MaterialTheme.colorScheme.surface,
         icon = {
             Icon(
                 imageVector = Icons.Default.Print,
                 contentDescription = null,
-                tint = MerahUtama,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp)
             )
         },
@@ -144,11 +141,11 @@ fun PrintFormatDialog(
                 PrintPaperFormat.entries.forEach { format ->
                     val selected = selectedFormat == format
                     Surface(
-                        color = if (selected) MerahLembut else PutihBersih,
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(
                             width = if (selected) 2.dp else 1.dp,
-                            color = if (selected) MerahUtama else MaterialTheme.colorScheme.outline
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -163,7 +160,7 @@ fun PrintFormatDialog(
                             RadioButton(
                                 selected = selected,
                                 onClick = { selectedFormat = format },
-                                colors = RadioButtonDefaults.colors(selectedColor = MerahUtama)
+                                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
@@ -173,7 +170,7 @@ fun PrintFormatDialog(
                                     Icons.Default.Receipt
                                 },
                                 contentDescription = null,
-                                tint = if (selected) MerahUtama else MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -226,7 +223,7 @@ fun PrintFormatDialog(
                     }
                 },
                 enabled = !isBusy,
-                colors = ButtonDefaults.buttonColors(containerColor = MerahUtama),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier.testTag("confirm_print_button")
             ) {
                 Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -235,9 +232,7 @@ fun PrintFormatDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal")
-            }
+            TextButton(onClick = onDismiss) { Text("Batal") }
         }
     )
 }
