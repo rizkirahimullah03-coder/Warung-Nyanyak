@@ -51,12 +51,16 @@ data class MenuItem(
     val trackStock: Boolean = false,
     val stockQty: Int = 0,
     val lowStockThreshold: Int = 5,
+    val foto: String = "",
     val photoBase64: String = "",
     val variantsJson: String = "[]",
     val updatedAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    val effectivePhotoBase64: String
+        get() = foto.ifBlank { photoBase64 }
+
     val isLowStock: Boolean
         get() = available && trackStock && stockQty in 1..lowStockThreshold
 
@@ -213,6 +217,7 @@ data class SalesOrder(
     val paymentMethod: String = PaymentMethod.TUNAI.label,
     val paymentsJson: String = "[]",
     val linkedTransactionIdsJson: String = "[]",
+    val lampiranIdsJson: String = "[]",
     val note: String = "",
     val cashierUid: String = "",
     val cashierEmail: String = "",
@@ -248,6 +253,7 @@ data class SalesOrder(
     fun parseItems(): List<OrderItemLine> = parseOrderItems(itemsJson)
     fun parsePayments(): List<OrderPaymentSplit> = parsePaymentSplits(paymentsJson)
     fun parseLinkedTxIds(): List<String> = parseStringList(linkedTransactionIdsJson)
+    fun parseLampiranIds(): List<String> = parseStringList(lampiranIdsJson)
 
     companion object {
         fun encodeOrderItems(items: List<OrderItemLine>): String {

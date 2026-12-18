@@ -73,6 +73,8 @@ import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
 import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
+import android.net.Uri
+import com.example.util.CompressedImageResult
 import com.example.util.Formatters
 import java.util.Calendar
 import java.util.TimeZone
@@ -88,6 +90,10 @@ fun KasirCartSheet(
     onUpdateQty: (cartKey: String, delta: Int) -> Unit,
     onUpdateItemNote: (cartKey: String, note: String) -> Unit,
     onAddPlatform: (String, (String) -> Unit) -> Unit,
+    onUploadLampiran: suspend (image: CompressedImageResult, category: String, dateKey: String) -> Result<String> = { _, _, _ ->
+        Result.failure(IllegalStateException("Layanan unggah lampiran belum tersedia."))
+    },
+    onProcessLampiranUri: (suspend (Uri) -> CompressedImageResult)? = null,
     onSaveDraft: (
         orderType: OrderType,
         tableNumber: String,
@@ -102,7 +108,8 @@ fun KasirCartSheet(
         discountAmount: Long,
         subtotal: Long,
         finalTotal: Long,
-        note: String
+        note: String,
+        lampiranIds: List<String>
     ) -> Unit,
     onCompletePayment: (
         orderType: OrderType,
@@ -122,7 +129,8 @@ fun KasirCartSheet(
         changeAmount: Long,
         paymentSummaryLabel: String,
         walletSplits: List<OrderPaymentSplit>,
-        note: String
+        note: String,
+        lampiranIds: List<String>
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -167,6 +175,17 @@ fun KasirCartSheet(
         mutableStateOf(editingDraft?.discountValue?.takeIf { it > 0L }?.toString().orEmpty())
     }
     var orderNote by remember(editingDraft) { mutableStateOf(editingDraft?.note.orEmpty()) }
+    var makolLampiranItems by remember(editingDraft) {
+        mutableStateOf(
+            editingDraft?.parseLampiranIds().orEmpty().map { existingId ->
+                PendingLampiranItem(
+                    localId = existingId,
+                    status = LampiranItemStatus.UPLOADED,
+                    uploadedId = existingId
+                )
+            }
+        )
+    }
 
     var splitPaymentMode by remember { mutableStateOf(false) }
     var singleMethod by remember(orderType) {
@@ -402,6 +421,18 @@ fun KasirCartSheet(
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LampiranAttachmentSection(
+                            title = "Bukti Pesanan Online (Opsional)",
+                            helperText = "Unggah screenshot GrabFood, GoFood, ShopeeFood, dll. Maks. 3 gambar (asli ≤ 15 MB, dikecilkan < 400 KB).",
+                            items = makolLampiranItems,
+                            category = "Makol",
+                            dateKey = Formatters.todayDateKey(),
+                            maxCount = 3,
+                            onItemsChange = { makolLampiranItems = it },
+                            onUploadImage = onUploadLampiran,
+                            onProcessUri = onProcessLampiranUri
+                        )
                     }
                     OrderType.PRE_ORDER -> {
                         OutlinedButton(
@@ -642,6 +673,13 @@ fun KasirCartSheet(
             ) {
                 OutlinedButton(
                     onClick = {
+                        val uploadedIds = if (orderType == OrderType.MAKOL) {
+                            makolLampiranItems
+                                .filter { it.status == LampiranItemStatus.UPLOADED }
+                                .mapNotNull { it.uploadedId }
+                                .distinct()
+                                .take(3)
+                        } else emptyList()
                         onSaveDraft(
                             orderType,
                             tableNumber,
@@ -656,7 +694,8 @@ fun KasirCartSheet(
                             discountAmount,
                             subtotal,
                             finalTotal,
-                            orderNote
+                            orderNote,
+                            uploadedIds
                         )
                     },
                     enabled = !isSaving,
@@ -683,6 +722,13 @@ fun KasirCartSheet(
                             ).show()
                             return@Button
                         }
+                        val uploadedIds = if (orderType == OrderType.MAKOL) {
+                            makolLampiranItems
+                                .filter { it.status == LampiranItemStatus.UPLOADED }
+                                .mapNotNull { it.uploadedId }
+                                .distinct()
+                                .take(3)
+                        } else emptyList()
 
                         if (!splitPaymentMode) {
                             if (singleMethod == PaymentMethod.TUNAI && cashReceived < targetCollectNow) {
@@ -707,7 +753,8 @@ fun KasirCartSheet(
                                 singleChange,
                                 singleMethod.label,
                                 listOf(OrderPaymentSplit(method = singleMethod.label, amount = targetCollectNow)),
-                                orderNote
+                                orderNote,
+                                uploadedIds
                             )
                         } else {
                             if (splitTotalEntered < targetCollectNow) {
@@ -748,7 +795,8 @@ fun KasirCartSheet(
                                 splitChange,
                                 label,
                                 splits,
-                                orderNote
+                                orderNote,
+                                uploadedIds
                             )
                         }
                     },

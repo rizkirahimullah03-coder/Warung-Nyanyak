@@ -189,6 +189,7 @@ data class WarungTransaction(
     val targetPaymentMethod: String = "",
     val note: String = "",
     val receiptPhotoBase64: String = "",
+    val lampiranIds: List<String> = emptyList(),
     val dateKey: String = "",
     val transactionAtMillis: Long = 0L,
     val updatedAtMillis: Long = 0L,
@@ -227,7 +228,33 @@ data class WarungTransaction(
 
     val editorDisplayName: String
         get() = updatedByName.ifBlank { updatedByEmail.substringBefore("@") }
+
+    val hasAttachments: Boolean
+        get() = lampiranIds.isNotEmpty() || receiptPhotoBase64.isNotBlank()
+
+    val attachmentCount: Int
+        get() = lampiranIds.size + if (receiptPhotoBase64.isNotBlank()) 1 else 0
 }
+
+@Keep
+@IgnoreExtraProperties
+data class WarungAttachment(
+    @DocumentId val id: String = "",
+    val warungId: String = WARUNG_ID,
+    val parentKind: String = "TRANSACTION",
+    val category: String = "",
+    val mimeType: String = "image/jpeg",
+    val dataBase64: String = "",
+    val byteSize: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val dateKey: String = "",
+    val createdByUid: String = "",
+    val createdByEmail: String = "",
+    val createdByName: String = "",
+    val createdAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
 
 @Keep
 @IgnoreExtraProperties

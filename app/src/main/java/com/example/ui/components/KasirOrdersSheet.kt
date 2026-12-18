@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -67,6 +68,7 @@ fun KasirOrdersSheet(
     onResumeDraft: (SalesOrder) -> Unit,
     onPrintOrder: (SalesOrder) -> Unit,
     onCancelOrReturnOrder: (order: SalesOrder, status: OrderStatus, reason: String) -> Unit,
+    onViewOrderLampiran: ((SalesOrder) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val palette = LocalWarungColors.current
@@ -234,6 +236,20 @@ fun KasirOrdersSheet(
                                         style = rupiahTextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.primary
                                     )
+                                }
+
+                                val orderLampiranIds = remember(order.lampiranIdsJson) { order.parseLampiranIds() }
+                                if (canCancelOrReturn && orderLampiranIds.isNotEmpty() && onViewOrderLampiran != null) {
+                                    OutlinedButton(
+                                        onClick = { onViewOrderLampiran(order) },
+                                        colors = secondaryOutlinedColors(),
+                                        border = secondaryOutlinedBorder(),
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.AttachFile, contentDescription = "Lihat bukti pesanan", modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(if (orderLampiranIds.size > 1) "Bukti Pesanan (${orderLampiranIds.size})" else "Bukti Pesanan")
+                                    }
                                 }
 
                                 if (order.cancelReason.isNotBlank()) {

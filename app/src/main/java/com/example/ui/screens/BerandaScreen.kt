@@ -486,7 +486,7 @@ fun BerandaScreen(
                     onEdit = { onEditTransaction(tx) },
                     onDelete = { onSoftDeleteTransaction(tx) },
                     onPrint = { onPrintTransaction(tx) },
-                    onViewPhoto = if (tx.receiptPhotoBase64.isNotBlank()) {
+                    onViewPhoto = if (userRole != UserRole.STAF && tx.hasAttachments) {
                         { onViewPhoto(tx) }
                     } else null
                 )

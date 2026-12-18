@@ -100,6 +100,7 @@ interface PosGateway {
         discountAmount: Long,
         finalTotal: Long,
         note: String,
+        lampiranIds: List<String> = emptyList(),
         actorRole: UserRole
     ): Result<SalesOrder>
 
@@ -125,6 +126,7 @@ interface PosGateway {
         paymentSummaryLabel: String,
         walletSplits: List<OrderPaymentSplit>,
         note: String,
+        lampiranIds: List<String> = emptyList(),
         menusSnapshot: List<MenuItem>,
         actorRole: UserRole
     ): Result<SalesOrder>
@@ -362,7 +364,7 @@ class PosRepository(
             require(cleanedCat.isNotBlank()) { "Kategori menu wajib dipilih." }
             require(sellPrice in 1L..100_000_000L) { "Harga jual harus lebih dari Rp 0." }
             require(costPrice in 0L..100_000_000L) { "Harga modal tidak valid." }
-            require(photoBase64.length <= 250_000) { "Ukuran foto menu terlalu besar." }
+            require(photoBase64.length <= 160_000) { "Ukuran foto menu melebihi batas 150 KB." }
 
             val now = System.currentTimeMillis()
             val menuRef = if (existingId.isNullOrBlank()) {
@@ -385,7 +387,8 @@ class PosRepository(
                 "trackStock" to trackStock,
                 "stockQty" to safeStock,
                 "lowStockThreshold" to safeThreshold,
-                "photoBase64" to photoBase64,
+                "foto" to photoBase64,
+                "photoBase64" to "",
                 "variantsJson" to variantsJson.ifBlank { "[]" },
                 "updatedAtMillis" to now,
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -506,6 +509,7 @@ class PosRepository(
         discountAmount: Long,
         finalTotal: Long,
         note: String,
+        lampiranIds: List<String>,
         actorRole: UserRole
     ): Result<SalesOrder> {
         return try {
@@ -523,6 +527,7 @@ class PosRepository(
             }
             val receipt = existingReceiptNumber?.takeIf { it.isNotBlank() } ?: generateReceiptNumber(now)
             val itemsJson = SalesOrder.encodeOrderItems(items)
+            val lampiranIdsJson = SalesOrder.encodeStringList(lampiranIds.filter { it.isNotBlank() }.distinct().take(3))
 
             val payload = hashMapOf<String, Any>(
                 "warungId" to WARUNG_ID,
@@ -547,6 +552,7 @@ class PosRepository(
                 "paymentMethod" to PaymentMethod.TUNAI.label,
                 "paymentsJson" to "[]",
                 "linkedTransactionIdsJson" to "[]",
+                "lampiranIdsJson" to lampiranIdsJson,
                 "note" to note.trim().take(200),
                 "cashierUid" to uid,
                 "cashierEmail" to email,
@@ -595,6 +601,7 @@ class PosRepository(
                     paidAmount = 0L,
                     changeAmount = 0L,
                     paymentMethod = PaymentMethod.TUNAI.label,
+                    lampiranIdsJson = lampiranIdsJson,
                     note = note.trim().take(200),
                     cashierUid = uid,
                     cashierEmail = email,
@@ -634,6 +641,7 @@ class PosRepository(
         paymentSummaryLabel: String,
         walletSplits: List<OrderPaymentSplit>,
         note: String,
+        lampiranIds: List<String>,
         menusSnapshot: List<MenuItem>,
         actorRole: UserRole
     ): Result<SalesOrder> {
@@ -648,6 +656,8 @@ class PosRepository(
             val now = System.currentTimeMillis()
             val todayKey = Formatters.todayDateKey()
             val receipt = existingReceiptNumber?.takeIf { it.isNotBlank() } ?: generateReceiptNumber(now)
+            val cleanLampiranIds = lampiranIds.filter { it.isNotBlank() }.distinct().take(3)
+            val lampiranIdsJson = SalesOrder.encodeStringList(cleanLampiranIds)
 
             // Tentukan kategori pemasukan otomatis sesuai jenis pesanan & isi keranjang
             val txCategory = when (orderType) {
@@ -695,6 +705,7 @@ class PosRepository(
                     category = txCategory,
                     paymentMethod = split.paymentMethodEnum,
                     note = baseNote.take(200),
+                    lampiranIds = if (isFirstSplit) cleanLampiranIds else emptyList(),
                     dateKey = todayKey,
                     transactionAtMillis = now,
                     actorRole = actorRole,
@@ -743,6 +754,7 @@ class PosRepository(
                 "paymentMethod" to paymentSummaryLabel.take(60),
                 "paymentsJson" to paymentsJson,
                 "linkedTransactionIdsJson" to linkedJson,
+                "lampiranIdsJson" to lampiranIdsJson,
                 "note" to note.trim().take(200),
                 "cashierUid" to uid,
                 "cashierEmail" to email,
@@ -814,6 +826,7 @@ class PosRepository(
                     paymentMethod = paymentSummaryLabel.take(60),
                     paymentsJson = paymentsJson,
                     linkedTransactionIdsJson = linkedJson,
+                    lampiranIdsJson = lampiranIdsJson,
                     note = note.trim().take(200),
                     cashierUid = uid,
                     cashierEmail = email,

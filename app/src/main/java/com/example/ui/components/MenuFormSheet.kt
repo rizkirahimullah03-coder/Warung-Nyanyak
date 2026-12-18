@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Fastfood
+import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Star
@@ -86,7 +87,9 @@ import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
 import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
+import com.example.util.CompressedImageResult
 import com.example.util.Formatters
+import com.example.util.ImageCompressionProfile
 import com.example.util.ReceiptImageHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -102,6 +105,7 @@ fun MenuFormSheet(
     saveError: String? = null,
     onClearSaveError: () -> Unit = {},
     onAddCategory: (String, (String) -> Unit) -> Unit,
+    onProcessPhotoUri: (suspend (Uri) -> CompressedImageResult)? = null,
     onDismiss: () -> Unit,
     onSave: (
         existingId: String?,
@@ -148,8 +152,10 @@ fun MenuFormSheet(
     var lowThresholdInput by remember(editingMenu) {
         mutableStateOf((editingMenu?.lowStockThreshold ?: 5).toString())
     }
-    var photoBase64 by remember(editingMenu) { mutableStateOf(editingMenu?.photoBase64.orEmpty()) }
+    var photoBase64 by remember(editingMenu) { mutableStateOf(editingMenu?.effectivePhotoBase64.orEmpty()) }
     var isProcessingPhoto by remember { mutableStateOf(false) }
+    var photoErrorMessage by remember(editingMenu) { mutableStateOf<String?>(null) }
+    var showPhotoSourceDialog by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
 
     var validationError by remember(editingMenu) { mutableStateOf<String?>(null) }
@@ -170,14 +176,25 @@ fun MenuFormSheet(
 
     fun processPhotoUri(uri: Uri) {
         isProcessingPhoto = true
+        photoErrorMessage = null
         scope.launch {
             try {
-                val encoded = withContext(Dispatchers.IO) {
-                    ReceiptImageHelper.compressUriToBase64(context, uri, maxBase64Length = 140_000)
+                val result = if (onProcessPhotoUri != null) {
+                    onProcessPhotoUri(uri)
+                } else {
+                    withContext(Dispatchers.IO) {
+                        ReceiptImageHelper.compressUriToProfile(
+                            context = context,
+                            uri = uri,
+                            profile = ImageCompressionProfile.MENU
+                        )
+                    }
                 }
-                photoBase64 = encoded
+                photoBase64 = result.base64
+                photoErrorMessage = null
             } catch (e: Exception) {
-                Toast.makeText(context, e.message ?: "Gagal memproses foto menu", Toast.LENGTH_LONG).show()
+                photoErrorMessage = e.message?.takeIf { it.isNotBlank() }
+                    ?: ReceiptImageHelper.ERROR_GENERIC
             } finally {
                 isProcessingPhoto = false
             }
@@ -229,109 +246,143 @@ fun MenuFormSheet(
                 }
             }
 
-            // Foto Menu via Galeri atau Kamera
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val decodedPhoto = remember(photoBase64) {
-                    ReceiptImageHelper.decodeBase64ToImageBitmap(photoBase64)
-                }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .size(84.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        }
+            // Foto Menu: 1 tombol "Tambah Foto" (pilih Kamera/Galeri), pratinjau + Ganti & Hapus Foto
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (decodedPhoto != null) {
-                        Image(
-                            bitmap = decodedPhoto,
-                            contentDescription = "Foto Menu",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Icon(
-                                imageVector = Icons.Outlined.Fastfood,
-                                contentDescription = "Belum ada foto menu",
-                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                                modifier = Modifier.size(34.dp)
+                    val decodedPhoto = remember(photoBase64) {
+                        ReceiptImageHelper.decodeBase64ToImageBitmap(photoBase64)
+                    }
+                    val isDrinkCategory = selectedCategory.equals("Minuman", ignoreCase = true)
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .size(90.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(enabled = !isProcessingPhoto) { showPhotoSourceDialog = true }
+                    ) {
+                        if (decodedPhoto != null) {
+                            Image(
+                                bitmap = decodedPhoto,
+                                contentDescription = "Pratinjau Foto Menu",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("menu_photo_preview")
                             )
+                        } else {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                Icon(
+                                    imageVector = if (isDrinkCategory) Icons.Outlined.LocalCafe else Icons.Outlined.Fastfood,
+                                    contentDescription = if (isDrinkCategory) "Ikon minuman pengganti" else "Ikon makanan pengganti",
+                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(36.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (decodedPhoto == null && photoBase64.isBlank()) {
+                            OutlinedButton(
+                                onClick = { showPhotoSourceDialog = true },
+                                enabled = !isProcessingPhoto,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = secondaryOutlinedColors(),
+                                border = secondaryOutlinedBorder(enabled = !isProcessingPhoto),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("menu_add_photo_button")
+                            ) {
+                                Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Tambah Foto", fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(
+                                text = "Otomatis dikecilkan maks. 600 px (< 150 KB).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { showPhotoSourceDialog = true },
+                                    enabled = !isProcessingPhoto,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = secondaryOutlinedColors(),
+                                    border = secondaryOutlinedBorder(enabled = !isProcessingPhoto),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("menu_replace_photo_button")
+                                ) {
+                                    Text("Ganti", maxLines = 1)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        photoBase64 = ""
+                                        photoErrorMessage = null
+                                    },
+                                    enabled = !isProcessingPhoto,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("menu_delete_photo_button")
+                                ) {
+                                    Text("Hapus Foto", color = palette.expenseText, maxLines = 1)
+                                }
+                            }
+                        }
+
+                        if (isProcessingPhoto) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.testTag("menu_photo_processing")
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Memproses foto...", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                photoErrorMessage?.let { errMsg ->
+                    Surface(
+                        color = palette.expenseContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("menu_photo_error")
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            enabled = !isProcessingPhoto,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = secondaryOutlinedColors(),
-                            border = secondaryOutlinedBorder(enabled = !isProcessingPhoto),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("menu_gallery_button")
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Galeri", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                try {
-                                    val (uri, _) = ReceiptImageHelper.createTempCameraUri(context)
-                                    pendingCameraUri = uri
-                                    cameraLauncher.launch(uri)
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Kamera tidak tersedia: ${e.message}", Toast.LENGTH_LONG).show()
-                                }
-                            },
-                            enabled = !isProcessingPhoto,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = secondaryOutlinedColors(),
-                            border = secondaryOutlinedBorder(enabled = !isProcessingPhoto),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("menu_camera_button")
-                        ) {
-                            Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Kamera", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    if (isProcessingPhoto) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Memproses foto...", style = MaterialTheme.typography.labelMedium)
-                        }
-                    } else if (photoBase64.isNotBlank()) {
-                        TextButton(onClick = { photoBase64 = "" }) {
-                            Text("Hapus Foto", color = palette.expenseText)
+                            Icon(
+                                imageVector = Icons.Outlined.ErrorOutline,
+                                contentDescription = null,
+                                tint = palette.expenseText,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "$errMsg Menu tetap bisa disimpan tanpa foto.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.expenseText
+                            )
                         }
                     }
                 }
@@ -797,6 +848,63 @@ fun MenuFormSheet(
             }
             Spacer(modifier = Modifier.height(20.dp))
         }
+    }
+
+    if (showPhotoSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showPhotoSourceDialog = false },
+            title = { Text("Pilih Sumber Foto Menu") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            showPhotoSourceDialog = false
+                            try {
+                                val (uri, _) = ReceiptImageHelper.createTempCameraUri(context)
+                                pendingCameraUri = uri
+                                cameraLauncher.launch(uri)
+                            } catch (e: Exception) {
+                                photoErrorMessage = ReceiptImageHelper.ERROR_GENERIC
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(enabled = true),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("menu_camera_option")
+                    ) {
+                        Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Ambil Foto", fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showPhotoSourceDialog = false
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(enabled = true),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("menu_gallery_option")
+                    ) {
+                        Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Pilih dari Galeri", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showPhotoSourceDialog = false }) { Text("Batal") }
+            }
+        )
     }
 
     if (showNewCategoryDialog) {

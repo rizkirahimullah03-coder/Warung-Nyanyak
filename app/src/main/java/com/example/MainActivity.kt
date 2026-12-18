@@ -112,11 +112,12 @@ import com.example.model.WarungTransaction
 import com.example.ui.components.AccessManagerSheet
 import com.example.ui.components.KasirCartSheet
 import com.example.ui.components.KasirOrdersSheet
+import com.example.ui.components.LampiranViewerDialog
 import com.example.ui.components.NotificationCenterSheet
 import com.example.ui.components.PrintFormatDialog
 import com.example.ui.components.PrintTarget
-import com.example.ui.components.ReceiptPhotoDialog
 import com.example.ui.components.TransactionFormSheet
+import com.example.ui.components.ViewerAttachmentItem
 import com.example.ui.screens.AccessDeniedScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BerandaScreen
@@ -398,6 +399,7 @@ private fun WarungAuthenticatedShell(
             var kelolaSubTab by remember { mutableStateOf(KelolaSubTab.TUTUP_KAS) }
             var printTarget by remember { mutableStateOf<PrintTarget?>(null) }
             var viewingPhotoTx by remember { mutableStateOf<WarungTransaction?>(null) }
+            var viewingOrderLampiran by remember { mutableStateOf<SalesOrder?>(null) }
             var showKasirCartSheet by remember { mutableStateOf(false) }
             var showKasirOrdersSheet by remember { mutableStateOf(false) }
             var justPaidOrder by remember { mutableStateOf<SalesOrder?>(null) }
@@ -982,11 +984,19 @@ private fun WarungAuthenticatedShell(
                     onAddPlatform = { name, onAdded ->
                         viewModel.addPlatform(name, onAdded)
                     },
+                    onUploadLampiran = { image, category, dateKey ->
+                        viewModel.uploadLampiran(
+                            image = image,
+                            parentKind = "TRANSACTION",
+                            category = category,
+                            dateKey = dateKey
+                        )
+                    },
                     onDismiss = {
                         showFormSheet = false
                         editingTransaction = null
                     },
-                    onSave = { existingId, type, netAmount, grossAmount, platformFee, platformName, feeInputMode, feeInputValue, category, paymentMethod, note, receiptPhotoBase64, dateKey ->
+                    onSave = { existingId, type, netAmount, grossAmount, platformFee, platformName, feeInputMode, feeInputValue, category, paymentMethod, note, receiptPhotoBase64, lampiranIds, dateKey ->
                         viewModel.saveTransaction(
                             existingId = existingId,
                             type = type,
@@ -1000,6 +1010,7 @@ private fun WarungAuthenticatedShell(
                             paymentMethod = paymentMethod,
                             note = note,
                             receiptPhotoBase64 = receiptPhotoBase64,
+                            lampiranIds = lampiranIds,
                             dateKey = dateKey,
                             onSuccess = {
                                 showFormSheet = false
@@ -1120,7 +1131,15 @@ private fun WarungAuthenticatedShell(
                     onUpdateQty = posViewModel::updateCartItemQty,
                     onUpdateItemNote = posViewModel::updateCartItemNote,
                     onAddPlatform = { name, onAdded -> viewModel.addPlatform(name, onAdded) },
-                    onSaveDraft = { orderType, tableNumber, platformName, platformFee, feeInputMode, feeInputValue, pickupDateKey, downPayment, discountMode, discountValue, discountAmount, subtotal, finalTotal, note ->
+                    onUploadLampiran = { image, category, dateKey ->
+                        viewModel.uploadLampiran(
+                            image = image,
+                            parentKind = "ORDER",
+                            category = category,
+                            dateKey = dateKey
+                        )
+                    },
+                    onSaveDraft = { orderType, tableNumber, platformName, platformFee, feeInputMode, feeInputValue, pickupDateKey, downPayment, discountMode, discountValue, discountAmount, subtotal, finalTotal, note, lampiranIds ->
                         posViewModel.saveDraftOrder(
                             orderType = orderType,
                             tableNumber = tableNumber,
@@ -1136,10 +1155,11 @@ private fun WarungAuthenticatedShell(
                             subtotal = subtotal,
                             finalTotal = finalTotal,
                             note = note,
+                            lampiranIds = lampiranIds,
                             onSaved = { showKasirCartSheet = false }
                         )
                     },
-                    onCompletePayment = { orderType, tableNumber, platformName, platformFee, feeInputMode, feeInputValue, pickupDateKey, downPayment, discountMode, discountValue, discountAmount, subtotal, finalTotal, cashTenderedOrPaid, changeAmount, paymentSummaryLabel, walletSplits, note ->
+                    onCompletePayment = { orderType, tableNumber, platformName, platformFee, feeInputMode, feeInputValue, pickupDateKey, downPayment, discountMode, discountValue, discountAmount, subtotal, finalTotal, cashTenderedOrPaid, changeAmount, paymentSummaryLabel, walletSplits, note, lampiranIds ->
                         posViewModel.completeOrderPayment(
                             orderType = orderType,
                             tableNumber = tableNumber,
@@ -1159,6 +1179,7 @@ private fun WarungAuthenticatedShell(
                             paymentSummaryLabel = paymentSummaryLabel,
                             walletSplits = walletSplits,
                             note = note,
+                            lampiranIds = lampiranIds,
                             onPaid = { paidOrder ->
                                 showKasirCartSheet = false
                                 justPaidOrder = paidOrder
@@ -1184,6 +1205,9 @@ private fun WarungAuthenticatedShell(
                     },
                     onCancelOrReturnOrder = { order, targetStatus, reason ->
                         posViewModel.cancelOrReturnOrder(order, targetStatus, reason)
+                    },
+                    onViewOrderLampiran = { order ->
+                        viewingOrderLampiran = order
                     },
                     onDismiss = { showKasirOrdersSheet = false }
                 )
@@ -1360,18 +1384,133 @@ private fun WarungAuthenticatedShell(
             }
 
             viewingPhotoTx?.let { tx ->
-                val bmp = remember(tx.receiptPhotoBase64) {
-                    ReceiptImageHelper.decodeBase64ToImageBitmap(tx.receiptPhotoBase64)
-                }
-                if (bmp != null) {
-                    ReceiptPhotoDialog(
-                        imageBitmap = bmp,
-                        title = "Foto Nota • ${tx.category}",
-                        onDismiss = { viewingPhotoTx = null }
-                    )
-                } else {
-                    viewingPhotoTx = null
-                }
+                LampiranViewerDialog(
+                    title = "Bukti • ${tx.category}",
+                    canDelete = isExecutive,
+                    onLoadItems = {
+                        val loaded = mutableListOf<ViewerAttachmentItem>()
+                        var firstError: Throwable? = null
+                        for ((idx, id) in tx.lampiranIds.withIndex()) {
+                            val res = viewModel.fetchLampiranById(id)
+                            res.onSuccess { att ->
+                                val bmp = withContext(Dispatchers.Default) {
+                                    ReceiptImageHelper.decodeBase64ToImageBitmap(att.dataBase64)
+                                }
+                                if (bmp != null) {
+                                    loaded.add(
+                                        ViewerAttachmentItem(
+                                            key = "lampiran_$id",
+                                            lampiranId = id,
+                                            isLegacyReceipt = false,
+                                            imageBitmap = bmp,
+                                            subtitle = if (att.width > 0 && att.height > 0) {
+                                                "Lampiran ${idx + 1} • ${att.width}×${att.height} px"
+                                            } else {
+                                                "Lampiran ${idx + 1}"
+                                            }
+                                        )
+                                    )
+                                }
+                            }.onFailure { err ->
+                                if (firstError == null) firstError = err
+                            }
+                        }
+                        if (tx.receiptPhotoBase64.isNotBlank()) {
+                            val legacyBmp = withContext(Dispatchers.Default) {
+                                ReceiptImageHelper.decodeBase64ToImageBitmap(tx.receiptPhotoBase64)
+                            }
+                            if (legacyBmp != null) {
+                                loaded.add(
+                                    ViewerAttachmentItem(
+                                        key = "legacy_${tx.id}",
+                                        lampiranId = null,
+                                        isLegacyReceipt = true,
+                                        imageBitmap = legacyBmp,
+                                        subtitle = "Foto nota lama"
+                                    )
+                                )
+                            }
+                        }
+                        if (loaded.isEmpty() && firstError != null) {
+                            Result.failure(firstError!!)
+                        } else {
+                            Result.success(loaded)
+                        }
+                    },
+                    onDeleteItem = { item ->
+                        viewModel.deleteAttachmentFromTransaction(
+                            tx = tx,
+                            lampiranId = item.lampiranId,
+                            removeLegacyReceipt = item.isLegacyReceipt
+                        ).onSuccess {
+                            viewingPhotoTx = tx.copy(
+                                lampiranIds = if (item.lampiranId != null) {
+                                    tx.lampiranIds.filterNot { it == item.lampiranId }
+                                } else {
+                                    tx.lampiranIds
+                                },
+                                receiptPhotoBase64 = if (item.isLegacyReceipt) "" else tx.receiptPhotoBase64
+                            )
+                        }
+                    },
+                    onDismiss = { viewingPhotoTx = null }
+                )
+            }
+
+            viewingOrderLampiran?.let { order ->
+                LampiranViewerDialog(
+                    title = "Bukti Pesanan • ${order.receiptNumber}",
+                    canDelete = isExecutive,
+                    onLoadItems = {
+                        val ids = order.parseLampiranIds()
+                        val loaded = mutableListOf<ViewerAttachmentItem>()
+                        var firstError: Throwable? = null
+                        for ((idx, id) in ids.withIndex()) {
+                            val res = viewModel.fetchLampiranById(id)
+                            res.onSuccess { att ->
+                                val bmp = withContext(Dispatchers.Default) {
+                                    ReceiptImageHelper.decodeBase64ToImageBitmap(att.dataBase64)
+                                }
+                                if (bmp != null) {
+                                    loaded.add(
+                                        ViewerAttachmentItem(
+                                            key = "order_lampiran_$id",
+                                            lampiranId = id,
+                                            isLegacyReceipt = false,
+                                            imageBitmap = bmp,
+                                            subtitle = if (att.width > 0 && att.height > 0) {
+                                                "Bukti ${idx + 1} • ${att.width}×${att.height} px"
+                                            } else {
+                                                "Bukti ${idx + 1}"
+                                            }
+                                        )
+                                    )
+                                }
+                            }.onFailure { err ->
+                                if (firstError == null) firstError = err
+                            }
+                        }
+                        if (loaded.isEmpty() && firstError != null) {
+                            Result.failure(firstError!!)
+                        } else {
+                            Result.success(loaded)
+                        }
+                    },
+                    onDeleteItem = { item ->
+                        val targetId = item.lampiranId
+                            ?: return@LampiranViewerDialog Result.failure(IllegalArgumentException("ID lampiran tidak valid"))
+                        viewModel.deleteAttachmentFromOrder(
+                            order = order,
+                            lampiranIdToDelete = targetId
+                        ).onSuccess {
+                            val nextIds = order.parseLampiranIds().filterNot { it == targetId }
+                            viewingOrderLampiran = order.copy(
+                                lampiranIdsJson = SalesOrder.encodeStringList(nextIds)
+                            )
+                        }
+                    },
+                    onDismiss = { viewingOrderLampiran = null }
+                )
             }
         }
     }

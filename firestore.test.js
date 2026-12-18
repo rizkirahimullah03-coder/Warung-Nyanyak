@@ -664,4 +664,134 @@ test("Menu costs are strictly hidden from Staf; Staf can run Kasir drafts/paid t
   await assertSucceeds(ceo.collection("sales_orders").get());
 });
 
+test("Menu uses foto field (<160KB) and lampiran allows Staf upload-today only while restricting view/delete to CEO & Owner", async () => {
+  await seedUsers();
+  const past = new Date(Date.now() - 4000);
+  const today = jakartaToday();
+  const ceo = ceoDb();
+  const owner = ownerDb();
+  const staf = stafDb();
 
+  // Owner CAN save menu using "foto" field (< 150 KB) and oversized foto is rejected
+  await assertSucceeds(
+    owner.collection("menu").doc("menu_foto_ok").set({
+      warungId: "warung_nyanyak",
+      name: "Es Teh Manis",
+      category: "Minuman",
+      sellPrice: 6000,
+      available: true,
+      favorite: false,
+      bestSeller: false,
+      trackStock: false,
+      stockQty: 0,
+      lowStockThreshold: 5,
+      foto: "/9j/4AAQSkZJRgABAQAAAQABAAD/2w==",
+      photoBase64: "",
+      variantsJson: "[]",
+      updatedAtMillis: Date.now(),
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    owner.collection("menu").doc("menu_foto_huge").set({
+      warungId: "warung_nyanyak",
+      name: "Menu Terlalu Besar",
+      category: "Makanan",
+      sellPrice: 12000,
+      available: true,
+      favorite: false,
+      bestSeller: false,
+      trackStock: false,
+      stockQty: 0,
+      lowStockThreshold: 5,
+      foto: "A".repeat(170000),
+      photoBase64: "",
+      variantsJson: "[]",
+      updatedAtMillis: Date.now(),
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Staf CAN upload today's lampiran (< 400KB JPEG, < 700KB doc)
+  await assertSucceeds(
+    staf.collection("lampiran").doc("lamp_staf_1").set({
+      warungId: "warung_nyanyak",
+      parentKind: "TRANSACTION",
+      category: "Makol",
+      mimeType: "image/jpeg",
+      dataBase64: "/9j/4AAQSkZJRgABAQ==",
+      byteSize: 12000,
+      width: 1080,
+      height: 1280,
+      dateKey: today,
+      createdByUid: STAF_UID,
+      createdByEmail: STAF_EMAIL,
+      createdAtMillis: Date.now() - 500,
+      createdAt: past,
+    })
+  );
+
+  // Staf CANNOT upload backdated lampiran or oversized lampiran (> 400KB)
+  await assertFails(
+    staf.collection("lampiran").doc("lamp_staf_old").set({
+      warungId: "warung_nyanyak",
+      parentKind: "TRANSACTION",
+      category: "Makol",
+      mimeType: "image/jpeg",
+      dataBase64: "/9j/4AAQSkZJRgABAQ==",
+      byteSize: 12000,
+      width: 800,
+      height: 1000,
+      dateKey: "2024-01-01",
+      createdByUid: STAF_UID,
+      createdByEmail: STAF_EMAIL,
+      createdAtMillis: Date.now() - 500,
+      createdAt: past,
+    })
+  );
+  await assertFails(
+    staf.collection("lampiran").doc("lamp_staf_huge").set({
+      warungId: "warung_nyanyak",
+      parentKind: "TRANSACTION",
+      category: "Makol",
+      mimeType: "image/jpeg",
+      dataBase64: "A".repeat(570000),
+      byteSize: 420000,
+      width: 1280,
+      height: 1280,
+      dateKey: today,
+      createdByUid: STAF_UID,
+      createdByEmail: STAF_EMAIL,
+      createdAtMillis: Date.now() - 500,
+      createdAt: past,
+    })
+  );
+
+  // Staf CANNOT read, list, update, or delete lampiran (privacy lock)
+  await assertFails(staf.collection("lampiran").doc("lamp_staf_1").get());
+  await assertFails(staf.collection("lampiran").get());
+  await assertFails(staf.collection("lampiran").doc("lamp_staf_1").delete());
+
+  // CEO & Owner CAN read, list, and delete lampiran
+  await assertSucceeds(owner.collection("lampiran").doc("lamp_staf_1").get());
+  await assertSucceeds(ceo.collection("lampiran").get());
+  await assertSucceeds(owner.collection("lampiran").doc("lamp_staf_1").delete());
+  await assertSucceeds(ceo.collection("lampiran").doc("lamp_staf_1").set({
+    warungId: "warung_nyanyak",
+    parentKind: "ORDER",
+    category: "Makol",
+    mimeType: "image/jpeg",
+    dataBase64: "/9j/4AAQSkZJRgABAQ==",
+    byteSize: 8500,
+    width: 720,
+    height: 1280,
+    dateKey: "2025-11-15",
+    createdByUid: CEO_UID,
+    createdByEmail: CEO_EMAIL,
+    createdAtMillis: Date.now() - 500,
+    createdAt: past,
+  }));
+  await assertSucceeds(ceo.collection("lampiran").doc("lamp_staf_1").delete());
+});

@@ -184,9 +184,7 @@ fun RiwayatScreen(
                             canDeletePermanently = false,
                             showPrintAction = true,
                             onPrint = { onPrintTransaction(tx) },
-                            onViewPhoto = if (tx.receiptPhotoBase64.isNotBlank()) {
-                                { onViewPhoto(tx) }
-                            } else null
+                            onViewPhoto = null
                         )
                     }
                 }
@@ -457,7 +455,7 @@ fun RiwayatScreen(
                         onEdit = { onEditTransaction(tx) },
                         onDelete = { pendingSoftDelete = tx },
                         onPrint = { onPrintTransaction(tx) },
-                        onViewPhoto = if (tx.receiptPhotoBase64.isNotBlank()) {
+                        onViewPhoto = if (userRole != UserRole.STAF && tx.hasAttachments) {
                             { onViewPhoto(tx) }
                         } else null,
                         onRestore = { onRestoreTransaction(tx) },

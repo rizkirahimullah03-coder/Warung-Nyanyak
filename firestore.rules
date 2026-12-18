@@ -111,6 +111,7 @@ service cloud.firestore {
              data.note.size() <= 200 &&
              data.receiptPhotoBase64 is string &&
              data.receiptPhotoBase64.size() <= 300000 &&
+             (!('lampiranIds' in data) || (data.lampiranIds is list && data.lampiranIds.size() <= 3)) &&
              data.dateKey is string &&
              data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
              data.transactionAtMillis is int &&
@@ -188,8 +189,24 @@ service cloud.firestore {
              d.available is bool && d.favorite is bool && d.bestSeller is bool &&
              d.trackStock is bool && d.stockQty is int && d.stockQty >= 0 &&
              d.lowStockThreshold is int && d.lowStockThreshold >= 0 &&
-             d.photoBase64 is string && d.photoBase64.size() <= 250000 &&
+             (!('foto' in d) || (d.foto is string && d.foto.size() <= 160000)) &&
+             (!('photoBase64' in d) || (d.photoBase64 is string && d.photoBase64.size() <= 250000)) &&
              d.variantsJson is string && d.variantsJson.size() <= 20000;
+    }
+
+    function isValidLampiran(d) {
+      return d.warungId == 'warung_nyanyak' &&
+             d.parentKind in ['TRANSACTION', 'ORDER'] &&
+             d.category is string && d.category.size() <= 40 &&
+             d.mimeType == 'image/jpeg' &&
+             d.dataBase64 is string && d.dataBase64.size() >= 1 && d.dataBase64.size() <= 560000 &&
+             d.byteSize is int && d.byteSize > 0 && d.byteSize <= 409600 &&
+             d.width is int && d.width > 0 && d.width <= 1280 &&
+             d.height is int && d.height > 0 && d.height <= 1280 &&
+             d.dateKey is string && d.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             d.createdByUid is string &&
+             d.createdByEmail is string &&
+             d.createdAtMillis is int && d.createdAtMillis > 0;
     }
 
     function isValidOrder(d) {
@@ -202,6 +219,7 @@ service cloud.firestore {
              d.discountAmount is int && d.discountAmount >= 0 &&
              d.finalTotal is int && d.finalTotal >= 0 &&
              d.paidAmount is int && d.paidAmount >= 0 &&
+             (!('lampiranIdsJson' in d) || (d.lampiranIdsJson is string && d.lampiranIdsJson.size() <= 1000)) &&
              d.dateKey is string && d.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
              d.cashierUid is string && d.cashierEmail is string &&
              d.orderAtMillis is int && d.orderAtMillis > 0;
@@ -300,7 +318,7 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'type', 'entryKind', 'amount', 'grossAmount', 'platformFee', 'platformName',
                          'feeInputMode', 'feeInputValue', 'category', 'paymentMethod', 'targetPaymentMethod',
-                         'note', 'receiptPhotoBase64', 'dateKey', 'transactionAtMillis',
+                         'note', 'receiptPhotoBase64', 'lampiranIds', 'dateKey', 'transactionAtMillis',
                          'updatedByEmail', 'updatedByName', 'updatedAtMillis',
                          'deletedAtMillis', 'deletedByEmail', 'deletedByName', 'updatedAt'
                        ]);
@@ -464,6 +482,22 @@ service cloud.firestore {
                           incoming().status in ['DRAFT', 'PAID'])
                        );
       allow delete: if activeRole() == 'CEO' && isValidId(orderId);
+    }
+
+    match /lampiran/{lampiranId} {
+      allow get, list: if activeRole() in ['CEO', 'OWNER'];
+      allow create: if isValidId(lampiranId) &&
+                       isValidLampiran(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().createdByEmail == userEmail() &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       (
+                         activeRole() in ['CEO', 'OWNER'] ||
+                         (activeRole() == 'STAF' && isJakartaToday(incoming().dateKey))
+                       );
+      allow update: if false;
+      allow delete: if activeRole() in ['CEO', 'OWNER'] && isValidId(lampiranId);
     }
   }
 }

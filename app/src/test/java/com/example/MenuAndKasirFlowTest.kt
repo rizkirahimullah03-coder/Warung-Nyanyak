@@ -483,14 +483,16 @@ private fun PosAndMenuHarness(
             onUpdateQty = viewModel::updateCartItemQty,
             onUpdateItemNote = viewModel::updateCartItemNote,
             onAddPlatform = { _, _ -> },
-            onSaveDraft = { ot, tbl, plat, fee, fMode, fVal, pick, dp, dMode, dVal, dAmt, sub, tot, note ->
-                viewModel.saveDraftOrder(ot, tbl, plat, fee, fMode, fVal, pick, dp, dMode, dVal, dAmt, sub, tot, note) {
+            onSaveDraft = { ot, tbl, plat, fee, fMode, fVal, pick, dp, dMode, dVal, dAmt, sub, tot, note, lampiranIds ->
+                viewModel.saveDraftOrder(
+                    ot, tbl, plat, fee, fMode, fVal, pick, dp, dMode, dVal, dAmt, sub, tot, note, lampiranIds
+                ) {
                     showCartSheet = false
                 }
             },
-            onCompletePayment = { ot, tbl, plat, fee, fMode, fVal, pick, dp, dMode, dVal, dAmt, sub, tot, paid, chg, lbl, splits, note ->
+            onCompletePayment = { ot, tbl, plat, fee, fMode, fVal, pick, dp, dMode, dVal, dAmt, sub, tot, paid, chg, lbl, splits, note, lampiranIds ->
                 viewModel.completeOrderPayment(
-                    ot, tbl, plat, fee, fMode, fVal, pick, dp, dMode, dVal, dAmt, sub, tot, paid, chg, lbl, splits, note
+                    ot, tbl, plat, fee, fMode, fVal, pick, dp, dMode, dVal, dAmt, sub, tot, paid, chg, lbl, splits, note, lampiranIds
                 ) {
                     showCartSheet = false
                 }
@@ -650,6 +652,7 @@ private class FakePosGateway : PosGateway {
         discountAmount: Long,
         finalTotal: Long,
         note: String,
+        lampiranIds: List<String>,
         actorRole: UserRole
     ): Result<SalesOrder> {
         val draft = SalesOrder(
@@ -660,6 +663,7 @@ private class FakePosGateway : PosGateway {
             itemsJson = SalesOrder.encodeOrderItems(items),
             subtotal = subtotal,
             finalTotal = finalTotal,
+            lampiranIdsJson = SalesOrder.encodeStringList(lampiranIds),
             dateKey = Formatters.todayDateKey(),
             orderAtMillis = System.currentTimeMillis()
         )
@@ -689,6 +693,7 @@ private class FakePosGateway : PosGateway {
         paymentSummaryLabel: String,
         walletSplits: List<OrderPaymentSplit>,
         note: String,
+        lampiranIds: List<String>,
         menusSnapshot: List<MenuItem>,
         actorRole: UserRole
     ): Result<SalesOrder> {
@@ -701,7 +706,7 @@ private class FakePosGateway : PosGateway {
                 if (items.all { it.category.equals("Minuman", ignoreCase = true) }) "Minuman" else "Makanan"
             }
         }
-        val createdTx = walletSplits.filter { it.amount > 0L }.map { split ->
+        val createdTx = walletSplits.filter { it.amount > 0L }.mapIndexed { idx, split ->
             WarungTransaction(
                 id = "tx_${nextId++}",
                 entryKind = EntryKind.OPERASIONAL.value,
@@ -710,6 +715,7 @@ private class FakePosGateway : PosGateway {
                 grossAmount = split.amount,
                 category = txCategory,
                 paymentMethod = split.paymentMethodEnum.label,
+                lampiranIds = if (idx == 0) lampiranIds else emptyList(),
                 dateKey = todayKey,
                 transactionAtMillis = now
             )
@@ -735,6 +741,7 @@ private class FakePosGateway : PosGateway {
             paymentMethod = paymentSummaryLabel,
             paymentsJson = SalesOrder.encodePaymentSplits(walletSplits),
             linkedTransactionIdsJson = SalesOrder.encodeStringList(createdTx.map { it.id }),
+            lampiranIdsJson = SalesOrder.encodeStringList(lampiranIds),
             dateKey = todayKey,
             orderAtMillis = now
         )

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Fastfood
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Star
@@ -515,9 +516,10 @@ private fun MenuProdukCard(
     onToggleBestSeller: () -> Unit
 ) {
     val palette = LocalWarungColors.current
-    val decodedPhoto = remember(menu.photoBase64) {
-        ReceiptImageHelper.decodeBase64ToImageBitmap(menu.photoBase64)
+    val decodedPhoto = remember(menu.effectivePhotoBase64) {
+        ReceiptImageHelper.decodeBase64ToImageBitmap(menu.effectivePhotoBase64)
     }
+    val isDrinkCategory = menu.category.equals("Minuman", ignoreCase = true)
     val variants = remember(menu.variantsJson) { menu.parseVariantGroups() }
 
     Card(
@@ -547,15 +549,19 @@ private fun MenuProdukCard(
                             bitmap = decodedPhoto,
                             contentDescription = menu.name,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("menu_card_photo_${menu.id}")
                         )
                     } else {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                             Icon(
-                                Icons.Outlined.Fastfood,
-                                contentDescription = null,
+                                imageVector = if (isDrinkCategory) Icons.Outlined.LocalCafe else Icons.Outlined.Fastfood,
+                                contentDescription = if (isDrinkCategory) "Ikon minuman ${menu.name}" else "Ikon makanan ${menu.name}",
                                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .testTag("menu_card_fallback_icon_${menu.id}")
                             )
                         }
                     }

@@ -102,6 +102,7 @@ import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
 import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
+import com.example.util.CompressedImageResult
 import com.example.util.Formatters
 import com.example.util.ReceiptImageHelper
 import kotlinx.coroutines.Dispatchers
@@ -123,6 +124,10 @@ fun TransactionFormSheet(
     onAddCategory: (String, TransactionType, onAdded: (String) -> Unit) -> Unit,
     onUpdateCategory: (categoryId: String, newName: String, hidden: Boolean) -> Unit,
     onAddPlatform: (String, onAdded: (String) -> Unit) -> Unit,
+    onUploadLampiran: suspend (image: CompressedImageResult, category: String, dateKey: String) -> Result<String> = { _, _, _ ->
+        Result.failure(IllegalStateException("Layanan unggah lampiran belum tersedia."))
+    },
+    onProcessLampiranUri: (suspend (Uri) -> CompressedImageResult)? = null,
     onDismiss: () -> Unit,
     onSave: (
         existingId: String?,
@@ -137,6 +142,7 @@ fun TransactionFormSheet(
         paymentMethod: PaymentMethod,
         note: String,
         receiptPhotoBase64: String,
+        lampiranIds: List<String>,
         dateKey: String
     ) -> Unit
 ) {
@@ -220,8 +226,17 @@ fun TransactionFormSheet(
     var receiptPhotoBase64 by remember(editingTransaction) {
         mutableStateOf(editingTransaction?.receiptPhotoBase64 ?: "")
     }
-    var isProcessingPhoto by remember { mutableStateOf(false) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var lampiranItems by remember(editingTransaction) {
+        mutableStateOf(
+            editingTransaction?.lampiranIds.orEmpty().map { existingId ->
+                PendingLampiranItem(
+                    localId = existingId,
+                    status = LampiranItemStatus.UPLOADED,
+                    uploadedId = existingId
+                )
+            }
+        )
+    }
     var dateKey by remember(editingTransaction) {
         mutableStateOf(
             if (userRole == UserRole.STAF) Formatters.todayDateKey()
@@ -248,35 +263,6 @@ fun TransactionFormSheet(
         }
     }
     val computedNetAmount = (grossAmount - computedPlatformFee).coerceAtLeast(0L)
-
-    fun handlePickedUri(uri: Uri) {
-        isProcessingPhoto = true
-        scope.launch {
-            try {
-                val encoded = withContext(Dispatchers.IO) {
-                    ReceiptImageHelper.compressUriToBase64(context, uri)
-                }
-                receiptPhotoBase64 = encoded
-            } catch (e: Exception) {
-                Toast.makeText(context, e.message ?: "Gagal memproses foto nota", Toast.LENGTH_LONG).show()
-            } finally {
-                isProcessingPhoto = false
-            }
-        }
-    }
-
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) handlePickedUri(uri)
-    }
-
-    val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture()
-    ) { success ->
-        val uri = pendingCameraUri
-        if (success && uri != null) handlePickedUri(uri)
-    }
 
     val decodedPreview = remember(receiptPhotoBase64) {
         ReceiptImageHelper.decodeBase64ToImageBitmap(receiptPhotoBase64)
@@ -816,72 +802,30 @@ fun TransactionFormSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Foto Nota
-            Text(
-                text = "Foto Nota (Opsional)",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    enabled = !isProcessingPhoto,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = secondaryOutlinedColors(),
-                    border = secondaryOutlinedBorder(enabled = !isProcessingPhoto),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 50.dp)
-                        .testTag("pick_receipt_photo_button")
-                ) {
-                    Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Galeri Foto", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        try {
-                            val (uri, _) = ReceiptImageHelper.createTempCameraUri(context)
-                            pendingCameraUri = uri
-                            cameraLauncher.launch(uri)
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "Kamera tidak tersedia: ${e.message}", Toast.LENGTH_LONG).show()
-                        }
-                    },
-                    enabled = !isProcessingPhoto,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = secondaryOutlinedColors(),
-                    border = secondaryOutlinedBorder(enabled = !isProcessingPhoto),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 50.dp)
-                        .testTag("take_receipt_photo_button")
-                ) {
-                    Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Kamera", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+            // Lampiran Bukti Pesanan (Makol) / Foto Nota (disimpan terpisah di koleksi Firestore "lampiran")
+            val attachmentTitle = if (isMakolSelected) {
+                "Bukti Pesanan Online (Opsional)"
+            } else {
+                "Foto Nota / Bukti (Opsional)"
             }
+            val attachmentHelper = if (isMakolSelected) {
+                "Unggah screenshot GrabFood, GoFood, ShopeeFood, dll. Maks. 3 gambar (asli ≤ 15 MB, dikecilkan maks. 1280 px & < 400 KB)."
+            } else {
+                "Unggah foto nota atau screenshot bukti (PNG/JPG hingga 15 MB). Otomatis dikecilkan maks. 1280 px & < 400 KB."
+            }
+            LampiranAttachmentSection(
+                title = attachmentTitle,
+                helperText = attachmentHelper,
+                items = lampiranItems,
+                category = selectedCategory,
+                dateKey = dateKey,
+                maxCount = 3,
+                onItemsChange = { lampiranItems = it },
+                onUploadImage = onUploadLampiran,
+                onProcessUri = onProcessLampiranUri
+            )
 
-            if (isProcessingPhoto) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Mengompres foto nota...", style = MaterialTheme.typography.bodyMedium)
-                }
-            } else if (decodedPreview != null) {
+            if (decodedPreview != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -895,24 +839,24 @@ fun TransactionFormSheet(
                     ) {
                         Image(
                             bitmap = decodedPreview,
-                            contentDescription = "Foto nota transaksi",
+                            contentDescription = "Foto nota lama",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(64.dp)
+                                .size(56.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { showPhotoPreview = true }
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Foto Nota Terlampir", style = MaterialTheme.typography.titleSmall)
+                            Text("Foto Nota Lama", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "Ketuk gambar untuk memperbesar",
+                                text = "Tersimpan dari pencatatan sebelumnya",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         IconButton(onClick = { receiptPhotoBase64 = "" }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus foto nota", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus foto nota lama", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -937,6 +881,11 @@ fun TransactionFormSheet(
                         validationError = "Nominal bersih harus lebih dari Rp 0"
                         return@Button
                     }
+                    val uploadedLampiranIds = lampiranItems
+                        .filter { it.status == LampiranItemStatus.UPLOADED }
+                        .mapNotNull { it.uploadedId }
+                        .distinct()
+                        .take(3)
                     onSave(
                         editingTransaction?.id,
                         selectedType,
@@ -950,10 +899,11 @@ fun TransactionFormSheet(
                         selectedPayment,
                         note,
                         receiptPhotoBase64,
+                        uploadedLampiranIds,
                         dateKey
                     )
                 },
-                enabled = !isSaving && !isProcessingPhoto,
+                enabled = !isSaving,
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = saveButtonColor,

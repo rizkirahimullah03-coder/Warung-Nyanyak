@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -49,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -256,22 +258,28 @@ fun TransactionRowCard(
                     }
                 }
 
-                if (transaction.receiptPhotoBase64.isNotBlank() && onViewPhoto != null) {
+                if (transaction.hasAttachments && onViewPhoto != null) {
+                    val count = transaction.attachmentCount
                     OutlinedButton(
                         onClick = onViewPhoto,
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         colors = secondaryOutlinedColors(),
-                        border = secondaryOutlinedBorder()
+                        border = secondaryOutlinedBorder(),
+                        modifier = Modifier.testTag("tx_lampiran_clip_${transaction.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Image,
-                            contentDescription = "Lihat Foto Nota",
+                            imageVector = Icons.Outlined.AttachFile,
+                            contentDescription = "Lihat $count bukti lampiran",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Nota", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = if (count > 1) "Bukti ($count)" else "Bukti",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }

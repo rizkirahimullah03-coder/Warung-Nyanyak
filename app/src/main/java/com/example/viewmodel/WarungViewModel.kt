@@ -17,14 +17,17 @@ import com.example.model.FeeInputMode
 import com.example.model.MakolPlatform
 import com.example.model.NotificationPreferences
 import com.example.model.PaymentMethod
+import com.example.model.SalesOrder
 import com.example.model.TransactionType
 import com.example.model.UiState
 import com.example.model.UserRole
+import com.example.model.WarungAttachment
 import com.example.model.WarungCategories
 import com.example.model.WarungCategory
 import com.example.model.WarungNotification
 import com.example.model.WarungTransaction
 import com.example.model.WarungUser
+import com.example.util.CompressedImageResult
 import com.example.util.Formatters
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.messaging.FirebaseMessaging
@@ -719,6 +722,65 @@ class WarungViewModel(
         }
     }
 
+    suspend fun uploadLampiran(
+        image: CompressedImageResult,
+        parentKind: String,
+        category: String,
+        dateKey: String
+    ): Result<String> {
+        val role = currentRole()
+        val effectiveDateKey = if (role == UserRole.STAF) Formatters.todayDateKey() else dateKey
+        return repository.uploadLampiran(
+            image = image,
+            parentKind = parentKind,
+            category = category,
+            dateKey = effectiveDateKey,
+            actorRole = role
+        )
+    }
+
+    suspend fun fetchLampiranById(lampiranId: String): Result<WarungAttachment> {
+        return repository.fetchLampiranById(lampiranId, currentRole())
+    }
+
+    suspend fun deleteAttachmentFromTransaction(
+        tx: WarungTransaction,
+        lampiranId: String?,
+        removeLegacyReceipt: Boolean
+    ): Result<Unit> {
+        val res = repository.unlinkLampiranFromTransaction(
+            transactionId = tx.id,
+            lampiranId = lampiranId,
+            removeLegacyReceipt = removeLegacyReceipt,
+            actorRole = currentRole()
+        )
+        res.onSuccess {
+            _actionMessage.value = "Bukti lampiran dihapus"
+        }.onFailure { err ->
+            _actionMessage.value = err.message ?: "Gagal menghapus lampiran"
+        }
+        return res
+    }
+
+    suspend fun deleteAttachmentFromOrder(
+        order: SalesOrder,
+        lampiranIdToDelete: String
+    ): Result<Unit> {
+        val remaining = order.parseLampiranIds().filter { it != lampiranIdToDelete }
+        val res = repository.unlinkLampiranFromOrder(
+            orderId = order.id,
+            remainingLampiranIds = remaining,
+            lampiranIdToDelete = lampiranIdToDelete,
+            actorRole = currentRole()
+        )
+        res.onSuccess {
+            _actionMessage.value = "Bukti lampiran dihapus"
+        }.onFailure { err ->
+            _actionMessage.value = err.message ?: "Gagal menghapus lampiran"
+        }
+        return res
+    }
+
     fun saveTransaction(
         existingId: String?,
         type: TransactionType,
@@ -732,6 +794,7 @@ class WarungViewModel(
         paymentMethod: PaymentMethod,
         note: String,
         receiptPhotoBase64: String,
+        lampiranIds: List<String> = emptyList(),
         dateKey: String,
         onSuccess: (WarungTransaction?) -> Unit
     ) {
@@ -754,6 +817,7 @@ class WarungViewModel(
                     paymentMethod = paymentMethod,
                     note = note,
                     receiptPhotoBase64 = receiptPhotoBase64,
+                    lampiranIds = lampiranIds,
                     dateKey = effectiveDateKey,
                     transactionAtMillis = transactionMillis,
                     actorRole = role
@@ -779,6 +843,7 @@ class WarungViewModel(
                     paymentMethod = paymentMethod,
                     note = note,
                     receiptPhotoBase64 = receiptPhotoBase64,
+                    lampiranIds = lampiranIds,
                     dateKey = effectiveDateKey,
                     transactionAtMillis = transactionMillis,
                     actorRole = role

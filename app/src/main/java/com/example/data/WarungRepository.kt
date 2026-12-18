@@ -18,11 +18,13 @@ import com.example.model.PaymentMethod
 import com.example.model.TransactionType
 import com.example.model.UserRole
 import com.example.model.WARUNG_ID
+import com.example.model.WarungAttachment
 import com.example.model.WarungCategories
 import com.example.model.WarungCategory
 import com.example.model.WarungNotification
 import com.example.model.WarungTransaction
 import com.example.model.WarungUser
+import com.example.util.CompressedImageResult
 import com.example.util.Formatters
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -643,6 +645,174 @@ class WarungRepository(
         }
     }
 
+    suspend fun uploadLampiran(
+        image: CompressedImageResult,
+        parentKind: String,
+        category: String,
+        dateKey: String,
+        actorRole: UserRole
+    ): Result<String> {
+        var docPath = "lampiran"
+        return try {
+            val uid = requireUserId()
+            val email = requireVerifiedEmail()
+            val displayName = currentDisplayName()
+            require(image.base64.isNotBlank()) { "Data foto tidak valid." }
+            require(image.jpegByteSize in 1..409_600) { "Ukuran foto melebihi batas 400 KB." }
+            require(image.base64.length <= 560_000) { "Ukuran data lampiran melebihi batas 700 KB." }
+            val safeKind = if (parentKind == "ORDER") "ORDER" else "TRANSACTION"
+            val effectiveDateKey = if (actorRole == UserRole.STAF) Formatters.todayDateKey() else dateKey
+            val safeWidth = image.width.coerceIn(1, 1280)
+            val safeHeight = image.height.coerceIn(1, 1280)
+            val now = System.currentTimeMillis()
+            val docRef = db.collection("lampiran").document()
+            docPath = docRef.path
+            docRef.set(
+                mapOf(
+                    "warungId" to WARUNG_ID,
+                    "parentKind" to safeKind,
+                    "category" to category.trim().take(40),
+                    "mimeType" to "image/jpeg",
+                    "dataBase64" to image.base64,
+                    "byteSize" to image.jpegByteSize,
+                    "width" to safeWidth,
+                    "height" to safeHeight,
+                    "dateKey" to effectiveDateKey,
+                    "createdByUid" to uid,
+                    "createdByEmail" to email,
+                    "createdByName" to displayName,
+                    "createdAtMillis" to now,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchLampiranById(
+        lampiranId: String,
+        actorRole: UserRole
+    ): Result<WarungAttachment> {
+        val docPath = "lampiran/$lampiranId"
+        return try {
+            requireUserId()
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat melihat lampiran."
+            }
+            require(lampiranId.isNotBlank()) { "ID lampiran tidak valid." }
+            val snap = db.collection("lampiran").document(lampiranId).get().await()
+            if (!snap.exists()) {
+                return Result.failure(IllegalStateException("Lampiran tidak ditemukan atau sudah dihapus."))
+            }
+            val att = snap.toObject(
+                WarungAttachment::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ) ?: return Result.failure(IllegalStateException("Format lampiran tidak valid."))
+            Result.success(att)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteLampiranDoc(
+        lampiranId: String,
+        actorRole: UserRole
+    ): Result<Unit> {
+        val docPath = "lampiran/$lampiranId"
+        return try {
+            requireUserId()
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat menghapus lampiran."
+            }
+            require(lampiranId.isNotBlank()) { "ID lampiran tidak valid." }
+            db.collection("lampiran").document(lampiranId).delete().await()
+            logActivity("HAPUS_LAMPIRAN", "Hapus bukti lampiran ($lampiranId)", actorRole)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unlinkLampiranFromTransaction(
+        transactionId: String,
+        lampiranId: String?,
+        removeLegacyReceipt: Boolean,
+        actorRole: UserRole
+    ): Result<Unit> {
+        val docPath = "transactions/$transactionId"
+        return try {
+            requireUserId()
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat menghapus lampiran transaksi."
+            }
+            val updates = hashMapOf<String, Any>(
+                "updatedByEmail" to requireVerifiedEmail(),
+                "updatedByName" to currentDisplayName(),
+                "updatedAtMillis" to System.currentTimeMillis(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!lampiranId.isNullOrBlank()) {
+                updates["lampiranIds"] = FieldValue.arrayRemove(lampiranId)
+            }
+            if (removeLegacyReceipt) {
+                updates["receiptPhotoBase64"] = ""
+            }
+            db.collection("transactions").document(transactionId).update(updates).await()
+            if (!lampiranId.isNullOrBlank()) {
+                deleteLampiranDoc(lampiranId, actorRole)
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unlinkLampiranFromOrder(
+        orderId: String,
+        remainingLampiranIds: List<String>,
+        lampiranIdToDelete: String,
+        actorRole: UserRole
+    ): Result<Unit> {
+        val docPath = "sales_orders/$orderId"
+        return try {
+            requireUserId()
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat menghapus lampiran pesanan."
+            }
+            val encoded = com.example.model.SalesOrder.encodeStringList(remainingLampiranIds.take(3))
+            db.collection("sales_orders").document(orderId).update(
+                mapOf(
+                    "lampiranIdsJson" to encoded,
+                    "updatedAtMillis" to System.currentTimeMillis(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            if (lampiranIdToDelete.isNotBlank()) {
+                deleteLampiranDoc(lampiranIdToDelete, actorRole)
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun logActivity(action: String, detail: String, actorRole: UserRole) {
         try {
             if (auth.currentUser == null) return
@@ -868,6 +1038,7 @@ class WarungRepository(
         targetPaymentMethod: PaymentMethod? = null,
         note: String,
         receiptPhotoBase64: String = "",
+        lampiranIds: List<String> = emptyList(),
         dateKey: String,
         transactionAtMillis: Long,
         actorRole: UserRole,
@@ -886,6 +1057,7 @@ class WarungRepository(
             val cleanCat = category.trim().take(40)
             val cleanNote = note.trim().take(200)
             val cleanPlat = platformName.trim().take(40)
+            val cleanLampiranIds = lampiranIds.filter { it.isNotBlank() }.distinct().take(3)
 
             val payload = mapOf(
                 "warungId" to WARUNG_ID,
@@ -908,6 +1080,7 @@ class WarungRepository(
                 "targetPaymentMethod" to (targetPaymentMethod?.label ?: ""),
                 "note" to cleanNote,
                 "receiptPhotoBase64" to receiptPhotoBase64,
+                "lampiranIds" to cleanLampiranIds,
                 "dateKey" to dateKey,
                 "transactionAtMillis" to transactionAtMillis,
                 "updatedAtMillis" to nowMillis,
@@ -972,6 +1145,7 @@ class WarungRepository(
                     targetPaymentMethod = targetPaymentMethod?.label ?: "",
                     note = cleanNote,
                     receiptPhotoBase64 = receiptPhotoBase64,
+                    lampiranIds = cleanLampiranIds,
                     dateKey = dateKey,
                     transactionAtMillis = transactionAtMillis,
                     updatedAtMillis = nowMillis
@@ -998,6 +1172,7 @@ class WarungRepository(
         paymentMethod: PaymentMethod,
         note: String,
         receiptPhotoBase64: String,
+        lampiranIds: List<String> = emptyList(),
         dateKey: String,
         transactionAtMillis: Long,
         actorRole: UserRole
@@ -1009,6 +1184,7 @@ class WarungRepository(
             val displayName = currentDisplayName()
             require(transactionId.isNotBlank()) { "ID transaksi tidak valid." }
             validateTransactionFields(amount, category, note, receiptPhotoBase64, dateKey, transactionAtMillis)
+            val cleanLampiranIds = lampiranIds.filter { it.isNotBlank() }.distinct().take(3)
 
             val docRef = db.collection("transactions").document(transactionId)
             docPath = docRef.path
@@ -1026,6 +1202,7 @@ class WarungRepository(
                     "paymentMethod" to paymentMethod.label,
                     "note" to note.trim().take(200),
                     "receiptPhotoBase64" to receiptPhotoBase64,
+                    "lampiranIds" to cleanLampiranIds,
                     "dateKey" to dateKey,
                     "transactionAtMillis" to transactionAtMillis,
                     "updatedByEmail" to email,

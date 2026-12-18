@@ -387,6 +387,7 @@ class PosViewModel(
         subtotal: Long,
         finalTotal: Long,
         note: String,
+        lampiranIds: List<String> = emptyList(),
         onSaved: (SalesOrder) -> Unit
     ) {
         val items = _cartItems.value
@@ -415,6 +416,7 @@ class PosViewModel(
                 discountAmount = discountAmount,
                 finalTotal = finalTotal,
                 note = note,
+                lampiranIds = lampiranIds,
                 actorRole = currentRole()
             )
             _isSaving.value = false
@@ -447,6 +449,7 @@ class PosViewModel(
         paymentSummaryLabel: String,
         walletSplits: List<OrderPaymentSplit>,
         note: String,
+        lampiranIds: List<String> = emptyList(),
         onPaid: (SalesOrder) -> Unit
     ) {
         val items = _cartItems.value
@@ -480,6 +483,7 @@ class PosViewModel(
                 paymentSummaryLabel = paymentSummaryLabel,
                 walletSplits = walletSplits,
                 note = note,
+                lampiranIds = lampiranIds,
                 menusSnapshot = menusState.value,
                 actorRole = role
             )

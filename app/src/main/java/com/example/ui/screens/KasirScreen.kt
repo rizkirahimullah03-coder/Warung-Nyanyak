@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Fastfood
+import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.RestaurantMenu
@@ -422,9 +423,10 @@ private fun KasirMenuTile(
     onOpenOptions: () -> Unit
 ) {
     val palette = LocalWarungColors.current
-    val decodedPhoto = remember(menu.photoBase64) {
-        ReceiptImageHelper.decodeBase64ToImageBitmap(menu.photoBase64)
+    val decodedPhoto = remember(menu.effectivePhotoBase64) {
+        ReceiptImageHelper.decodeBase64ToImageBitmap(menu.effectivePhotoBase64)
     }
+    val isDrinkCategory = menu.category.equals("Minuman", ignoreCase = true)
     val hasVariants = remember(menu.variantsJson) { menu.parseVariantGroups().isNotEmpty() }
     val grayscaleFilter = remember {
         ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
@@ -465,19 +467,23 @@ private fun KasirMenuTile(
                         contentScale = ContentScale.Crop,
                         colorFilter = if (menu.isOutOfStock) grayscaleFilter else null,
                         alpha = if (menu.isOutOfStock) 0.55f else 1f,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("kasir_tile_photo_${menu.id}")
                     )
                 } else {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         Icon(
-                            Icons.Outlined.Fastfood,
-                            contentDescription = null,
+                            imageVector = if (isDrinkCategory) Icons.Outlined.LocalCafe else Icons.Outlined.Fastfood,
+                            contentDescription = if (isDrinkCategory) "Ikon minuman ${menu.name}" else "Ikon makanan ${menu.name}",
                             tint = if (menu.isOutOfStock) {
                                 MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                             } else {
                                 MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("kasir_tile_fallback_icon_${menu.id}")
                         )
                     }
                 }
