@@ -112,6 +112,7 @@ service cloud.firestore {
              data.receiptPhotoBase64 is string &&
              data.receiptPhotoBase64.size() <= 300000 &&
              (!('lampiranIds' in data) || (data.lampiranIds is list && data.lampiranIds.size() <= 3)) &&
+             (!('viaStaffMode' in data) || data.viaStaffMode is bool) &&
              data.dateKey is string &&
              data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
              data.transactionAtMillis is int &&
@@ -134,6 +135,7 @@ service cloud.firestore {
              data.createdByUid is string &&
              data.createdByEmail is string &&
              data.createdByName is string &&
+             (!('viaStaffMode' in data) || data.viaStaffMode is bool) &&
              data.recordedAtMillis is int && data.recordedAtMillis > 0;
     }
 
@@ -220,6 +222,7 @@ service cloud.firestore {
              d.finalTotal is int && d.finalTotal >= 0 &&
              d.paidAmount is int && d.paidAmount >= 0 &&
              (!('lampiranIdsJson' in d) || (d.lampiranIdsJson is string && d.lampiranIdsJson.size() <= 1000)) &&
+             (!('viaStaffMode' in d) || d.viaStaffMode is bool) &&
              d.dateKey is string && d.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
              d.cashierUid is string && d.cashierEmail is string &&
              d.orderAtMillis is int && d.orderAtMillis > 0;

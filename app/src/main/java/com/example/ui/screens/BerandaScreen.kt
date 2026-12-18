@@ -82,6 +82,7 @@ fun BerandaScreen(
     onSeeAllHistory: () -> Unit,
     onOpenKasir: () -> Unit,
     onOpenKelolaTab: (KelolaSubTab) -> Unit,
+    hideRecentHistory: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -413,83 +414,85 @@ fun BerandaScreen(
             }
         }
 
-        // Transaksi Terbaru (CEO/Owner) atau Catatan Hari Ini (Staf)
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isStaf) "Catatan Hari Ini" else "Transaksi Terbaru",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                TextButton(onClick = onSeeAllHistory) {
-                    Text(
-                        text = if (isStaf) "Lihat Hari Ini" else "Lihat Semua",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-
-        if (summary.transaksiTerbaru.isEmpty()) {
+        if (!hideRecentHistory) {
+            // Transaksi Terbaru (CEO/Owner) atau Catatan Hari Ini (Staf)
             item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
+                    Text(
+                        text = if (isStaf) "Catatan Hari Ini" else "Transaksi Terbaru",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    TextButton(onClick = onSeeAllHistory) {
+                        Text(
+                            text = if (isStaf) "Lihat Hari Ini" else "Lihat Semua",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
                         Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                            modifier = Modifier.size(44.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = if (isStaf) "Belum ada catatan hari ini" else "Belum ada catatan transaksi",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Tekan tombol + Pemasukan atau - Pengeluaran di atas untuk mulai mencatat.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
-        } else {
-            items(summary.transaksiTerbaru, key = { it.id }) { tx ->
-                TransactionRowCard(
-                    transaction = tx,
-                    canEditOrDelete = userRole.canEditOrSoftDelete,
-                    canDeletePermanently = userRole.canDeletePermanently,
-                    showPrintAction = true,
-                    onEdit = { onEditTransaction(tx) },
-                    onDelete = { onSoftDeleteTransaction(tx) },
-                    onPrint = { onPrintTransaction(tx) },
-                    onViewPhoto = if (userRole != UserRole.STAF && tx.hasAttachments) {
-                        { onViewPhoto(tx) }
-                    } else null
-                )
+
+            if (summary.transaksiTerbaru.isEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = if (isStaf) "Belum ada catatan hari ini" else "Belum ada catatan transaksi",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Tekan tombol + Pemasukan atau - Pengeluaran di atas untuk mulai mencatat.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(summary.transaksiTerbaru, key = { it.id }) { tx ->
+                    TransactionRowCard(
+                        transaction = tx,
+                        canEditOrDelete = userRole.canEditOrSoftDelete,
+                        canDeletePermanently = userRole.canDeletePermanently,
+                        showPrintAction = true,
+                        onEdit = { onEditTransaction(tx) },
+                        onDelete = { onSoftDeleteTransaction(tx) },
+                        onPrint = { onPrintTransaction(tx) },
+                        onViewPhoto = if (userRole != UserRole.STAF && tx.hasAttachments) {
+                            { onViewPhoto(tx) }
+                        } else null
+                    )
+                }
             }
         }
     }

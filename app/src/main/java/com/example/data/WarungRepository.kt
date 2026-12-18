@@ -1042,6 +1042,7 @@ class WarungRepository(
         dateKey: String,
         transactionAtMillis: Long,
         actorRole: UserRole,
+        viaStaffMode: Boolean = false,
         emitNotification: Boolean = true
     ): Result<WarungTransaction> {
         var docPath = "transactions"
@@ -1081,6 +1082,7 @@ class WarungRepository(
                 "note" to cleanNote,
                 "receiptPhotoBase64" to receiptPhotoBase64,
                 "lampiranIds" to cleanLampiranIds,
+                "viaStaffMode" to viaStaffMode,
                 "dateKey" to dateKey,
                 "transactionAtMillis" to transactionAtMillis,
                 "updatedAtMillis" to nowMillis,
@@ -1093,13 +1095,14 @@ class WarungRepository(
             docRef.set(payload).await()
 
             val detailPlat = if (cleanPlat.isNotBlank()) " [$cleanPlat]" else ""
+            val staffModeSuffix = if (viaStaffMode) " (via Mode Staf)" else ""
             logActivity(
                 action = when (entryKind) {
                     EntryKind.PINDAH_DANA -> "PINDAH_DANA"
                     EntryKind.PRIBADI -> "UANG_PRIBADI"
                     else -> "TAMBAH_TRANSAKSI"
                 },
-                detail = "${type.label} $cleanCat$detailPlat ${Formatters.formatRupiah(amount)} via ${paymentMethod.label}",
+                detail = "${type.label} $cleanCat$detailPlat ${Formatters.formatRupiah(amount)} via ${paymentMethod.label}$staffModeSuffix",
                 actorRole = actorRole
             )
 
@@ -1115,7 +1118,7 @@ class WarungRepository(
                     title = if (type == TransactionType.PEMASUKAN) "Pemasukan Baru" else "Pengeluaran Baru",
                     prefixText = "${type.label} $cleanCat",
                     amount = amount,
-                    suffixText = "($bracketInfo) oleh $displayName, $timeDot",
+                    suffixText = "($bracketInfo) oleh $displayName$staffModeSuffix, $timeDot",
                     targetKind = NotificationTargetKind.TRANSACTION,
                     targetId = docRef.id,
                     actorRole = actorRole
@@ -1146,6 +1149,7 @@ class WarungRepository(
                     note = cleanNote,
                     receiptPhotoBase64 = receiptPhotoBase64,
                     lampiranIds = cleanLampiranIds,
+                    viaStaffMode = viaStaffMode,
                     dateKey = dateKey,
                     transactionAtMillis = transactionAtMillis,
                     updatedAtMillis = nowMillis
@@ -1366,7 +1370,8 @@ class WarungRepository(
         expectedCash: Long,
         actualCash: Long,
         note: String,
-        actorRole: UserRole
+        actorRole: UserRole,
+        viaStaffMode: Boolean = false
     ): Result<CashClosingRecord> {
         val docRef = db.collection("cash_closings").document()
         return try {
@@ -1377,6 +1382,7 @@ class WarungRepository(
             require(actualCash in 0L..100_000_000_000L) { "Uang fisik tidak valid." }
             val diff = actualCash - expectedCash
             val now = System.currentTimeMillis()
+            val staffModeSuffix = if (viaStaffMode) " (via Mode Staf)" else ""
 
             docRef.set(
                 mapOf(
@@ -1392,6 +1398,7 @@ class WarungRepository(
                     "createdByUid" to uid,
                     "createdByEmail" to email,
                     "createdByName" to name,
+                    "viaStaffMode" to viaStaffMode,
                     "recordedAtMillis" to now,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -1400,7 +1407,7 @@ class WarungRepository(
 
             logActivity(
                 "TUTUP_KAS",
-                "Tutup kas $dateKey • Fisik ${Formatters.formatRupiah(actualCash)} (Selisih ${Formatters.formatRupiah(diff)})",
+                "Tutup kas $dateKey • Fisik ${Formatters.formatRupiah(actualCash)} (Selisih ${Formatters.formatRupiah(diff)})$staffModeSuffix",
                 actorRole
             )
 
@@ -1411,7 +1418,7 @@ class WarungRepository(
                     title = "Selisih Tutup Kas",
                     prefixText = if (diff > 0L) "Tutup kas lebih" else "Tutup kas kurang",
                     amount = abs(diff),
-                    suffixText = "($dateKey) oleh $name, $timeDot",
+                    suffixText = "($dateKey) oleh $name$staffModeSuffix, $timeDot",
                     targetKind = NotificationTargetKind.CASH_CLOSING,
                     targetId = docRef.id,
                     actorRole = actorRole
@@ -1433,6 +1440,7 @@ class WarungRepository(
                     createdByUid = uid,
                     createdByEmail = email,
                     createdByName = name,
+                    viaStaffMode = viaStaffMode,
                     recordedAtMillis = now
                 )
             )

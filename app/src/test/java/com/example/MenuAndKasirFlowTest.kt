@@ -653,7 +653,8 @@ private class FakePosGateway : PosGateway {
         finalTotal: Long,
         note: String,
         lampiranIds: List<String>,
-        actorRole: UserRole
+        actorRole: UserRole,
+        viaStaffMode: Boolean
     ): Result<SalesOrder> {
         val draft = SalesOrder(
             id = existingDraftId ?: "ord_${nextId++}",
@@ -664,6 +665,7 @@ private class FakePosGateway : PosGateway {
             subtotal = subtotal,
             finalTotal = finalTotal,
             lampiranIdsJson = SalesOrder.encodeStringList(lampiranIds),
+            viaStaffMode = viaStaffMode,
             dateKey = Formatters.todayDateKey(),
             orderAtMillis = System.currentTimeMillis()
         )
@@ -695,7 +697,8 @@ private class FakePosGateway : PosGateway {
         note: String,
         lampiranIds: List<String>,
         menusSnapshot: List<MenuItem>,
-        actorRole: UserRole
+        actorRole: UserRole,
+        viaStaffMode: Boolean
     ): Result<SalesOrder> {
         val todayKey = Formatters.todayDateKey()
         val now = System.currentTimeMillis()
@@ -716,6 +719,7 @@ private class FakePosGateway : PosGateway {
                 category = txCategory,
                 paymentMethod = split.paymentMethodEnum.label,
                 lampiranIds = if (idx == 0) lampiranIds else emptyList(),
+                viaStaffMode = viaStaffMode,
                 dateKey = todayKey,
                 transactionAtMillis = now
             )
@@ -742,6 +746,7 @@ private class FakePosGateway : PosGateway {
             paymentsJson = SalesOrder.encodePaymentSplits(walletSplits),
             linkedTransactionIdsJson = SalesOrder.encodeStringList(createdTx.map { it.id }),
             lampiranIdsJson = SalesOrder.encodeStringList(lampiranIds),
+            viaStaffMode = viaStaffMode,
             dateKey = todayKey,
             orderAtMillis = now
         )

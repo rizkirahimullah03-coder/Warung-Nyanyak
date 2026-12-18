@@ -795,3 +795,141 @@ test("Menu uses foto field (<160KB) and lampiran allows Staf upload-today only w
   }));
   await assertSucceeds(ceo.collection("lampiran").doc("lamp_staf_1").delete());
 });
+
+test("viaStaffMode flag accepts boolean and rejects invalid types while preserving real actor identity", async () => {
+  await seedUsers();
+  const past = new Date(Date.now() - 4000);
+  const today = jakartaToday();
+  const ceo = ceoDb();
+  const owner = ownerDb();
+
+  await assertSucceeds(
+    ceo.collection("transactions").doc("tx_via_staff_ok").set({
+      warungId: "warung_nyanyak",
+      createdByUid: CEO_UID,
+      createdByEmail: CEO_EMAIL,
+      createdByName: "Rizki CEO",
+      createdByRole: "CEO",
+      updatedByEmail: CEO_EMAIL,
+      updatedByName: "Rizki CEO",
+      entryKind: "OPERASIONAL",
+      type: "PEMASUKAN",
+      amount: 25000,
+      grossAmount: 25000,
+      platformFee: 0,
+      platformName: "",
+      feeInputMode: "",
+      feeInputValue: 0,
+      category: "Makanan",
+      paymentMethod: "Tunai",
+      targetPaymentMethod: "",
+      note: "Order kasir",
+      receiptPhotoBase64: "",
+      viaStaffMode: true,
+      dateKey: today,
+      transactionAtMillis: Date.now() - 500,
+      updatedAtMillis: Date.now() - 500,
+      deletedAtMillis: 0,
+      deletedByEmail: "",
+      deletedByName: "",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertFails(
+    ceo.collection("transactions").doc("tx_via_staff_bad").set({
+      warungId: "warung_nyanyak",
+      createdByUid: CEO_UID,
+      createdByEmail: CEO_EMAIL,
+      createdByName: "Rizki CEO",
+      createdByRole: "CEO",
+      updatedByEmail: CEO_EMAIL,
+      updatedByName: "Rizki CEO",
+      entryKind: "OPERASIONAL",
+      type: "PEMASUKAN",
+      amount: 25000,
+      grossAmount: 25000,
+      platformFee: 0,
+      platformName: "",
+      feeInputMode: "",
+      feeInputValue: 0,
+      category: "Makanan",
+      paymentMethod: "Tunai",
+      targetPaymentMethod: "",
+      note: "Bad type",
+      receiptPhotoBase64: "",
+      viaStaffMode: "yes",
+      dateKey: today,
+      transactionAtMillis: Date.now() - 500,
+      updatedAtMillis: Date.now() - 500,
+      deletedAtMillis: 0,
+      deletedByEmail: "",
+      deletedByName: "",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    owner.collection("cash_closings").doc("close_via_staff_ok").set({
+      warungId: "warung_nyanyak",
+      dateKey: today,
+      openingCash: 100000,
+      cashInToday: 25000,
+      cashOutToday: 0,
+      expectedCash: 125000,
+      actualCash: 125000,
+      difference: 0,
+      note: "Tutup kas",
+      createdByUid: OWNER_UID,
+      createdByEmail: OWNER_EMAIL,
+      createdByName: "Istri Owner",
+      viaStaffMode: true,
+      recordedAtMillis: Date.now() - 500,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    owner.collection("sales_orders").doc("ord_via_staff_ok").set({
+      warungId: "warung_nyanyak",
+      receiptNumber: "WN-888",
+      status: "PAID",
+      orderType: "BAWA_PULANG",
+      tableNumber: "",
+      platformName: "",
+      platformFee: 0,
+      feeInputMode: "",
+      feeInputValue: 0,
+      pickupDateKey: "",
+      downPayment: 0,
+      itemsJson: "[]",
+      subtotal: 25000,
+      discountMode: "",
+      discountValue: 0,
+      discountAmount: 0,
+      finalTotal: 25000,
+      paidAmount: 25000,
+      changeAmount: 0,
+      paymentMethod: "Tunai",
+      paymentsJson: "[]",
+      linkedTransactionIdsJson: "[]",
+      note: "",
+      cashierUid: OWNER_UID,
+      cashierEmail: OWNER_EMAIL,
+      cashierName: "Istri Owner",
+      cashierRole: "OWNER",
+      viaStaffMode: true,
+      dateKey: today,
+      orderAtMillis: Date.now() - 500,
+      updatedAtMillis: Date.now() - 500,
+      cancelledByName: "",
+      cancelReason: "",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+});
+

@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.CashClosingRecord
+import com.example.ui.components.ViaStaffModeBadge
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.rupiahTextStyle
 import com.example.util.Formatters
@@ -305,11 +306,20 @@ fun TutupKasSection(
                                     text = Formatters.formatDateFullIndonesian(rec.dateKey),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                                 )
-                                Text(
-                                    text = "${rec.createdByName} • ${Formatters.formatDateTimeFromMillis(rec.recordedAtMillis)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "${rec.createdByName} • ${Formatters.formatDateTimeFromMillis(rec.recordedAtMillis)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (rec.viaStaffMode) {
+                                        ViaStaffModeBadge()
+                                    }
+                                }
                             }
                             IconButton(onClick = { onPrintClosing(rec) }) {
                                 Icon(

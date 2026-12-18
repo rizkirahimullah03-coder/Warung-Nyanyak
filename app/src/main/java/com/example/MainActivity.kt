@@ -32,11 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PointOfSale
@@ -94,6 +96,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.auth.PinVerifyResult
+import com.example.auth.StaffBiometricHelper
+import com.example.auth.StaffModeManager
 import com.example.auth.authStateFlow
 import com.example.auth.signOut
 import com.example.data.PosRepository
@@ -116,6 +121,10 @@ import com.example.ui.components.LampiranViewerDialog
 import com.example.ui.components.NotificationCenterSheet
 import com.example.ui.components.PrintFormatDialog
 import com.example.ui.components.PrintTarget
+import com.example.ui.components.StaffModeBadgePill
+import com.example.ui.components.StaffModeChangePinDialog
+import com.example.ui.components.StaffModePinSetupDialog
+import com.example.ui.components.StaffModeUnlockDialog
 import com.example.ui.components.TransactionFormSheet
 import com.example.ui.components.ViewerAttachmentItem
 import com.example.ui.screens.AccessDeniedScreen
@@ -384,8 +393,19 @@ private fun WarungAuthenticatedShell(
         }
 
         is AccessStatus.Authorized -> {
-            val role = status.role
+            val realRole = status.role
+            val canUseStaffMode = realRole == UserRole.CEO || realRole == UserRole.OWNER
+            val staffModeManager = remember(context, currentUserEmail) {
+                StaffModeManager(context = context, userEmail = currentUserEmail)
+            }
+            val staffModeState by staffModeManager.state.collectAsStateWithLifecycle()
+            val isStaffModeActive = canUseStaffMode && staffModeState.isActive
+            val role = if (isStaffModeActive) UserRole.STAF else realRole
             val isExecutive = role == UserRole.CEO || role == UserRole.OWNER
+            val biometricAvailable = remember(context) {
+                StaffBiometricHelper.canAuthenticate(context)
+            }
+
             val navController = rememberNavController()
             val navBackStackEntry by navController.currentBackStackEntryAsState()
             val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_BERANDA
@@ -403,6 +423,45 @@ private fun WarungAuthenticatedShell(
             var showKasirCartSheet by remember { mutableStateOf(false) }
             var showKasirOrdersSheet by remember { mutableStateOf(false) }
             var justPaidOrder by remember { mutableStateOf<SalesOrder?>(null) }
+
+            var showStaffPinSetupDialog by remember { mutableStateOf(false) }
+            var pendingActionAfterPinSetup by remember { mutableStateOf<String?>(null) } // "ENTER", "ALWAYS_ON", or null
+            var showStaffPinChangeDialog by remember { mutableStateOf(false) }
+            var showStaffUnlockDialog by remember { mutableStateOf(false) }
+
+            val requestEnterStaffMode: () -> Unit = {
+                if (canUseStaffMode) {
+                    showAccessSheet = false
+                    if (!staffModeState.hasPin) {
+                        pendingActionAfterPinSetup = "ENTER"
+                        showStaffPinSetupDialog = true
+                    } else if (staffModeManager.activateStaffMode()) {
+                        viewModel.logStaffModeEvent(
+                            action = "AKTIFKAN_MODE_STAF",
+                            detail = "${status.currentUser.displayName.ifBlank { currentUserName }} (${realRole.label}) beralih ke Mode Staf"
+                        )
+                    }
+                }
+            }
+
+            LaunchedEffect(isStaffModeActive) {
+                if (isStaffModeActive) {
+                    showNotificationsSheet = false
+                    showAccessSheet = false
+                    viewingPhotoTx = null
+                    viewingOrderLampiran = null
+                    editingTransaction = null
+                    kelolaSubTab = KelolaSubTab.TUTUP_KAS
+                    if (currentRoute == ROUTE_LAPORAN || currentRoute == ROUTE_TRANSAKSI) {
+                        navController.navigate(ROUTE_BERANDA) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                inclusive = false
+                            }
+                            launchSingleTop = true
+                        }
+                    }
+                }
+            }
 
             LaunchedEffect(isExecutive) {
                 if (isExecutive && !pushPermissionRequestedOnce &&
@@ -439,11 +498,13 @@ private fun WarungAuthenticatedShell(
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWideScreen = maxWidth >= 600.dp
 
-                val navItems = remember(role) {
+                val navItems = remember(role, isStaffModeActive) {
                     buildList {
                         add(Triple(ROUTE_BERANDA, "Beranda", Icons.Outlined.Home to Icons.Outlined.Home))
                         add(Triple(ROUTE_KASIR, "Kasir", Icons.Outlined.PointOfSale to Icons.Outlined.PointOfSale))
-                        add(Triple(ROUTE_TRANSAKSI, "Transaksi", Icons.AutoMirrored.Outlined.ReceiptLong to Icons.AutoMirrored.Outlined.ReceiptLong))
+                        if (!isStaffModeActive) {
+                            add(Triple(ROUTE_TRANSAKSI, "Transaksi", Icons.AutoMirrored.Outlined.ReceiptLong to Icons.AutoMirrored.Outlined.ReceiptLong))
+                        }
                         if (role.canViewReportsAndHistory) {
                             add(Triple(ROUTE_LAPORAN, "Laporan", Icons.Outlined.BarChart to Icons.Outlined.BarChart))
                         }
@@ -471,14 +532,21 @@ private fun WarungAuthenticatedShell(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            if (isStaffModeActive) {
+                                                StaffModeBadgePill(label = "Mode Staf")
+                                            } else {
+                                                Text(
+                                                    text = role.label,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = PutihBersih.copy(alpha = 0.94f)
+                                                )
+                                            }
                                             Text(
-                                                text = role.label,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = PutihBersih.copy(alpha = 0.94f)
-                                            )
-                                            Text(
-                                                text = " • Offline Siap",
+                                                text = "• Offline Siap",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = PutihBersih.copy(alpha = 0.82f),
                                                 maxLines = 1,
@@ -488,6 +556,28 @@ private fun WarungAuthenticatedShell(
                                     }
                                 },
                                 actions = {
+                                    if (canUseStaffMode && !isStaffModeActive) {
+                                        IconButton(
+                                            onClick = requestEnterStaffMode,
+                                            modifier = Modifier.testTag("header_staff_mode_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Badge,
+                                                contentDescription = "Ganti ke Mode Staf"
+                                            )
+                                        }
+                                    }
+                                    if (isStaffModeActive) {
+                                        IconButton(
+                                            onClick = { showStaffUnlockDialog = true },
+                                            modifier = Modifier.testTag("header_exit_staff_mode_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.LockOpen,
+                                                contentDescription = "Kembali ke Mode ${realRole.label}"
+                                            )
+                                        }
+                                    }
                                     if (isExecutive) {
                                         IconButton(
                                             onClick = { showNotificationsSheet = true },
@@ -528,14 +618,16 @@ private fun WarungAuthenticatedShell(
                                             contentDescription = if (darkMode) "Aktifkan Mode Terang" else "Aktifkan Mode Gelap"
                                         )
                                     }
-                                    IconButton(
-                                        onClick = { showAccessSheet = true },
-                                        modifier = Modifier.testTag("open_access_sheet_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Group,
-                                            contentDescription = if (role.canManageUsers) "Kelola Akun dan Peran" else "Profil Akun"
-                                        )
+                                    if (!isStaffModeActive) {
+                                        IconButton(
+                                            onClick = { showAccessSheet = true },
+                                            modifier = Modifier.testTag("open_access_sheet_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Group,
+                                                contentDescription = if (role.canManageUsers) "Kelola Akun dan Peran" else "Profil Akun"
+                                            )
+                                        }
                                     }
                                 }
                             )
@@ -766,9 +858,10 @@ private fun WarungAuthenticatedShell(
                                                 onSeeAllHistory = { navigateTo(ROUTE_TRANSAKSI) },
                                                 onOpenKasir = { navigateTo(ROUTE_KASIR) },
                                                 onOpenKelolaTab = { sub ->
-                                                    kelolaSubTab = sub
+                                                    kelolaSubTab = if (isStaffModeActive) KelolaSubTab.TUTUP_KAS else sub
                                                     navigateTo(ROUTE_LAINNYA)
-                                                }
+                                                },
+                                                hideRecentHistory = isStaffModeActive
                                             )
                                         }
 
@@ -792,46 +885,48 @@ private fun WarungAuthenticatedShell(
                                         }
 
                                         composable(ROUTE_TRANSAKSI) {
-                                            RiwayatScreen(
-                                                userRole = role,
-                                                transactions = filteredHistory,
-                                                deletedCount = deletedCount,
-                                                allCategories = categories,
-                                                searchQuery = searchQuery,
-                                                typeFilter = typeFilter,
-                                                paymentFilter = paymentFilter,
-                                                categoryFilter = categoryFilter,
-                                                onAddPemasukan = {
-                                                    editingTransaction = null
-                                                    formInitialType = TransactionType.PEMASUKAN
-                                                    showFormSheet = true
-                                                },
-                                                onAddPengeluaran = {
-                                                    editingTransaction = null
-                                                    formInitialType = TransactionType.PENGELUARAN
-                                                    showFormSheet = true
-                                                },
-                                                onSearchQueryChange = viewModel::setSearchQuery,
-                                                onTypeFilterChange = viewModel::setTypeFilter,
-                                                onPaymentFilterChange = viewModel::setPaymentFilter,
-                                                onCategoryFilterChange = viewModel::setCategoryFilter,
-                                                onEditTransaction = { tx ->
-                                                    if (role.canEditOrSoftDelete) {
-                                                        editingTransaction = tx
-                                                        formInitialType = tx.transactionType
+                                            if (!isStaffModeActive) {
+                                                RiwayatScreen(
+                                                    userRole = role,
+                                                    transactions = filteredHistory,
+                                                    deletedCount = deletedCount,
+                                                    allCategories = categories,
+                                                    searchQuery = searchQuery,
+                                                    typeFilter = typeFilter,
+                                                    paymentFilter = paymentFilter,
+                                                    categoryFilter = categoryFilter,
+                                                    onAddPemasukan = {
+                                                        editingTransaction = null
+                                                        formInitialType = TransactionType.PEMASUKAN
                                                         showFormSheet = true
+                                                    },
+                                                    onAddPengeluaran = {
+                                                        editingTransaction = null
+                                                        formInitialType = TransactionType.PENGELUARAN
+                                                        showFormSheet = true
+                                                    },
+                                                    onSearchQueryChange = viewModel::setSearchQuery,
+                                                    onTypeFilterChange = viewModel::setTypeFilter,
+                                                    onPaymentFilterChange = viewModel::setPaymentFilter,
+                                                    onCategoryFilterChange = viewModel::setCategoryFilter,
+                                                    onEditTransaction = { tx ->
+                                                        if (role.canEditOrSoftDelete) {
+                                                            editingTransaction = tx
+                                                            formInitialType = tx.transactionType
+                                                            showFormSheet = true
+                                                        }
+                                                    },
+                                                    onSoftDeleteTransaction = viewModel::softDeleteTransaction,
+                                                    onRestoreTransaction = viewModel::restoreTransaction,
+                                                    onDeletePermanentTransaction = viewModel::deleteTransactionPermanently,
+                                                    onPrintTransaction = { tx ->
+                                                        printTarget = PrintTarget.Transaction(tx)
+                                                    },
+                                                    onViewPhoto = { tx ->
+                                                        viewingPhotoTx = tx
                                                     }
-                                                },
-                                                onSoftDeleteTransaction = viewModel::softDeleteTransaction,
-                                                onRestoreTransaction = viewModel::restoreTransaction,
-                                                onDeletePermanentTransaction = viewModel::deleteTransactionPermanently,
-                                                onPrintTransaction = { tx ->
-                                                    printTarget = PrintTarget.Transaction(tx)
-                                                },
-                                                onViewPhoto = { tx ->
-                                                    viewingPhotoTx = tx
-                                                }
-                                            )
+                                                )
+                                            }
                                         }
 
                                         composable(ROUTE_LAPORAN) {
@@ -890,7 +985,15 @@ private fun WarungAuthenticatedShell(
                                                 activityLogs = activityLogs,
                                                 isSaving = isSaving || isPosSaving,
                                                 onSaveCashClosing = { dateKey, opening, cashIn, cashOut, actual, note ->
-                                                    viewModel.saveCashClosing(dateKey, opening, cashIn, cashOut, actual, note)
+                                                    viewModel.saveCashClosing(
+                                                        dateKey = dateKey,
+                                                        openingCash = opening,
+                                                        cashInToday = cashIn,
+                                                        cashOutToday = cashOut,
+                                                        actualCash = actual,
+                                                        note = note,
+                                                        viaStaffMode = isStaffModeActive
+                                                    )
                                                 },
                                                 onPrintCashClosing = { record ->
                                                     printTarget = PrintTarget.CashClosing(record)
@@ -916,7 +1019,7 @@ private fun WarungAuthenticatedShell(
                                                 },
                                                 onUpdatePlatform = viewModel::updatePlatform,
                                                 menus = menus,
-                                                menuCosts = menuCosts,
+                                                menuCosts = if (isStaffModeActive) emptyMap() else menuCosts,
                                                 menuCategories = menuCategories,
                                                 visibleMenuCategories = visibleMenuCats,
                                                 salesOrders = salesOrders,
@@ -947,7 +1050,12 @@ private fun WarungAuthenticatedShell(
                                                 onToggleMenuAvailability = posViewModel::toggleMenuAvailability,
                                                 onToggleMenuFavorite = posViewModel::toggleMenuFavorite,
                                                 onToggleMenuBestSeller = posViewModel::toggleMenuBestSeller,
-                                                onDeleteMenu = posViewModel::deleteMenuItem
+                                                onDeleteMenu = posViewModel::deleteMenuItem,
+                                                canUseStaffMode = canUseStaffMode,
+                                                isStaffModeActive = isStaffModeActive,
+                                                realRoleLabel = realRole.label,
+                                                onEnterStaffMode = requestEnterStaffMode,
+                                                onExitStaffMode = { showStaffUnlockDialog = true }
                                             )
                                         }
                                     }
@@ -1012,6 +1120,7 @@ private fun WarungAuthenticatedShell(
                             receiptPhotoBase64 = receiptPhotoBase64,
                             lampiranIds = lampiranIds,
                             dateKey = dateKey,
+                            viaStaffMode = isStaffModeActive,
                             onSuccess = {
                                 showFormSheet = false
                                 editingTransaction = null
@@ -1021,11 +1130,11 @@ private fun WarungAuthenticatedShell(
                 )
             }
 
-            if (showAccessSheet) {
+            if (showAccessSheet && !isStaffModeActive) {
                 AccessManagerSheet(
                     currentUserName = currentUserName,
                     currentUserEmail = currentUserEmail,
-                    currentRole = role,
+                    currentRole = realRole,
                     users = users,
                     darkMode = darkMode,
                     isSaving = isSaving,
@@ -1037,6 +1146,34 @@ private fun WarungAuthenticatedShell(
                         NotificationHelper.clearSessionRole(context)
                         signOut(credentialManager, scope)
                     },
+                    staffModeState = if (canUseStaffMode) staffModeState else null,
+                    onEnterStaffMode = if (canUseStaffMode) requestEnterStaffMode else null,
+                    onManageStaffPin = if (canUseStaffMode) {
+                        {
+                            showAccessSheet = false
+                            if (staffModeState.hasPin) {
+                                showStaffPinChangeDialog = true
+                            } else {
+                                pendingActionAfterPinSetup = null
+                                showStaffPinSetupDialog = true
+                            }
+                        }
+                    } else null,
+                    onToggleAlwaysStartStaffMode = if (canUseStaffMode) {
+                        { enabled ->
+                            if (enabled && !staffModeState.hasPin) {
+                                showAccessSheet = false
+                                pendingActionAfterPinSetup = "ALWAYS_ON"
+                                showStaffPinSetupDialog = true
+                            } else {
+                                staffModeManager.setAlwaysStartInStaffMode(enabled)
+                                viewModel.logStaffModeEvent(
+                                    action = "PENGATURAN_MODE_STAF",
+                                    detail = if (enabled) "Mengaktifkan selalu mulai di Mode Staf" else "Menonaktifkan selalu mulai di Mode Staf"
+                                )
+                            }
+                        }
+                    } else null,
                     onDismiss = { showAccessSheet = false }
                 )
             }
@@ -1156,6 +1293,7 @@ private fun WarungAuthenticatedShell(
                             finalTotal = finalTotal,
                             note = note,
                             lampiranIds = lampiranIds,
+                            viaStaffMode = isStaffModeActive,
                             onSaved = { showKasirCartSheet = false }
                         )
                     },
@@ -1180,6 +1318,7 @@ private fun WarungAuthenticatedShell(
                             walletSplits = walletSplits,
                             note = note,
                             lampiranIds = lampiranIds,
+                            viaStaffMode = isStaffModeActive,
                             onPaid = { paidOrder ->
                                 showKasirCartSheet = false
                                 justPaidOrder = paidOrder
@@ -1510,6 +1649,114 @@ private fun WarungAuthenticatedShell(
                         }
                     },
                     onDismiss = { viewingOrderLampiran = null }
+                )
+            }
+
+            if (showStaffPinSetupDialog && canUseStaffMode) {
+                StaffModePinSetupDialog(
+                    onSavePin = { newPin ->
+                        staffModeManager.setPin(newPin).onSuccess {
+                            viewModel.logStaffModeEvent(
+                                action = "BUAT_PIN_MODE_STAF",
+                                detail = "${status.currentUser.displayName.ifBlank { currentUserName }} (${realRole.label}) membuat PIN 6 angka Mode Staf"
+                            )
+                            val action = pendingActionAfterPinSetup
+                            pendingActionAfterPinSetup = null
+                            showStaffPinSetupDialog = false
+                            when (action) {
+                                "ENTER" -> {
+                                    if (staffModeManager.activateStaffMode()) {
+                                        viewModel.logStaffModeEvent(
+                                            action = "AKTIFKAN_MODE_STAF",
+                                            detail = "${status.currentUser.displayName.ifBlank { currentUserName }} (${realRole.label}) beralih ke Mode Staf"
+                                        )
+                                    }
+                                }
+                                "ALWAYS_ON" -> {
+                                    staffModeManager.setAlwaysStartInStaffMode(true)
+                                    viewModel.logStaffModeEvent(
+                                        action = "PENGATURAN_MODE_STAF",
+                                        detail = "Mengaktifkan selalu mulai di Mode Staf"
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onDismiss = {
+                        pendingActionAfterPinSetup = null
+                        showStaffPinSetupDialog = false
+                    }
+                )
+            }
+
+            if (showStaffPinChangeDialog && canUseStaffMode) {
+                StaffModeChangePinDialog(
+                    state = staffModeState,
+                    onChangePin = { oldPin, newPin ->
+                        val res = staffModeManager.changePin(oldPin, newPin)
+                        if (res is PinVerifyResult.Success) {
+                            viewModel.logStaffModeEvent(
+                                action = "GANTI_PIN_MODE_STAF",
+                                detail = "${status.currentUser.displayName.ifBlank { currentUserName }} (${realRole.label}) mengganti PIN Mode Staf"
+                            )
+                            Toast.makeText(context, "PIN Mode Staf diperbarui", Toast.LENGTH_SHORT).show()
+                        } else if (res is PinVerifyResult.LockedOut) {
+                            viewModel.logStaffModeEvent(
+                                action = "MODE_STAF_TERKUNCI",
+                                detail = "PIN salah 5 kali saat mengganti PIN (terkunci 5 menit)"
+                            )
+                        }
+                        res
+                    },
+                    onRefreshLockout = { staffModeManager.refreshLockout() },
+                    onDismiss = { showStaffPinChangeDialog = false }
+                )
+            }
+
+            if (showStaffUnlockDialog && isStaffModeActive) {
+                StaffModeUnlockDialog(
+                    targetRoleLabel = realRole.label,
+                    state = staffModeState,
+                    biometricAvailable = biometricAvailable,
+                    onVerifyPin = { pin ->
+                        val res = staffModeManager.verifyPinAndExitStaffMode(pin)
+                        when (res) {
+                            PinVerifyResult.Success -> {
+                                viewModel.logStaffModeEvent(
+                                    action = "KELUAR_MODE_STAF",
+                                    detail = "${status.currentUser.displayName.ifBlank { currentUserName }} kembali ke mode ${realRole.label} (dengan PIN)"
+                                )
+                            }
+                            is PinVerifyResult.LockedOut -> {
+                                viewModel.logStaffModeEvent(
+                                    action = "MODE_STAF_TERKUNCI",
+                                    detail = "Salah memasukkan PIN 5 kali (terkunci 5 menit)"
+                                )
+                            }
+                            else -> Unit
+                        }
+                        res
+                    },
+                    onRequestBiometric = if (biometricAvailable) {
+                        { onError ->
+                            StaffBiometricHelper.authenticate(
+                                context = context,
+                                title = "Kembali ke Mode ${realRole.label}",
+                                onSuccess = {
+                                    if (staffModeManager.exitStaffModeWithBiometric()) {
+                                        showStaffUnlockDialog = false
+                                        viewModel.logStaffModeEvent(
+                                            action = "KELUAR_MODE_STAF",
+                                            detail = "${status.currentUser.displayName.ifBlank { currentUserName }} kembali ke mode ${realRole.label} (dengan sidik jari)"
+                                        )
+                                    }
+                                },
+                                onError = onError
+                            )
+                        }
+                    } else null,
+                    onRefreshLockout = { staffModeManager.refreshLockout() },
+                    onDismiss = { showStaffUnlockDialog = false }
                 )
             }
         }

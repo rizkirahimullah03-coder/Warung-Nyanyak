@@ -190,6 +190,7 @@ data class WarungTransaction(
     val note: String = "",
     val receiptPhotoBase64: String = "",
     val lampiranIds: List<String> = emptyList(),
+    val viaStaffMode: Boolean = false,
     val dateKey: String = "",
     val transactionAtMillis: Long = 0L,
     val updatedAtMillis: Long = 0L,
@@ -272,6 +273,7 @@ data class CashClosingRecord(
     val createdByUid: String = "",
     val createdByEmail: String = "",
     val createdByName: String = "",
+    val viaStaffMode: Boolean = false,
     val recordedAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null

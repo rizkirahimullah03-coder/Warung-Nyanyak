@@ -223,6 +223,7 @@ data class SalesOrder(
     val cashierEmail: String = "",
     val cashierName: String = "",
     val cashierRole: String = UserRole.STAF.value,
+    val viaStaffMode: Boolean = false,
     val dateKey: String = "",
     val orderAtMillis: Long = 0L,
     val updatedAtMillis: Long = 0L,

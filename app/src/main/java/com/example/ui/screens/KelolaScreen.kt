@@ -20,11 +20,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -178,6 +180,11 @@ fun KelolaScreen(
     onToggleMenuFavorite: (MenuItem) -> Unit,
     onToggleMenuBestSeller: (MenuItem) -> Unit,
     onDeleteMenu: (MenuItem) -> Unit,
+    canUseStaffMode: Boolean = false,
+    isStaffModeActive: Boolean = false,
+    realRoleLabel: String = "",
+    onEnterStaffMode: (() -> Unit)? = null,
+    onExitStaffMode: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val allowedTabs = remember(userRole) {
@@ -240,24 +247,44 @@ fun KelolaScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
-                        onClick = onOpenAccountManager,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = secondaryOutlinedColors(),
-                        border = secondaryOutlinedBorder(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("lainnya_account_button")
-                    ) {
-                        Icon(Icons.Outlined.Group, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (userRole.canManageUsers) "Kelola Akun & Peran" else "Profil & Keluar",
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1
-                        )
+                    if (isStaffModeActive && onExitStaffMode != null) {
+                        Button(
+                            onClick = onExitStaffMode,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("lainnya_exit_staff_mode_button")
+                        ) {
+                            Icon(Icons.Outlined.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Kembali ke Mode ${realRoleLabel.ifBlank { "CEO/Owner" }}",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1
+                            )
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onOpenAccountManager,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = secondaryOutlinedColors(),
+                            border = secondaryOutlinedBorder(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("lainnya_account_button")
+                        ) {
+                            Icon(Icons.Outlined.Group, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (userRole.canManageUsers) "Kelola Akun & Peran" else "Profil & Keluar",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1
+                            )
+                        }
                     }
                     OutlinedButton(
                         onClick = { onToggleDarkMode(!darkMode) },
@@ -272,6 +299,26 @@ fun KelolaScreen(
                         Icon(Icons.Outlined.DarkMode, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(if (darkMode) "Terang" else "Gelap", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+
+                if (canUseStaffMode && !isStaffModeActive && onEnterStaffMode != null) {
+                    Button(
+                        onClick = onEnterStaffMode,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+                            .heightIn(min = 48.dp)
+                            .testTag("lainnya_staff_mode_button")
+                    ) {
+                        Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Ganti ke Mode Staf",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
                     }
                 }
             }

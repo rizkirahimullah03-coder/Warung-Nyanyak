@@ -227,10 +227,21 @@ fun KasirOrdersSheet(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "Kasir: ${order.cashierName} • ${order.paymentMethod}",
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = "Kasir: ${order.cashierName} • ${order.paymentMethod}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (order.viaStaffMode) {
+                                            ViaStaffModeBadge()
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = Formatters.formatRupiah(order.finalTotal),
                                         style = rupiahTextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),

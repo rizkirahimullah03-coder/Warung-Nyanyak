@@ -388,6 +388,7 @@ class PosViewModel(
         finalTotal: Long,
         note: String,
         lampiranIds: List<String> = emptyList(),
+        viaStaffMode: Boolean = false,
         onSaved: (SalesOrder) -> Unit
     ) {
         val items = _cartItems.value
@@ -417,7 +418,8 @@ class PosViewModel(
                 finalTotal = finalTotal,
                 note = note,
                 lampiranIds = lampiranIds,
-                actorRole = currentRole()
+                actorRole = currentRole(),
+                viaStaffMode = viaStaffMode
             )
             _isSaving.value = false
             res.onSuccess { savedDraft ->
@@ -450,6 +452,7 @@ class PosViewModel(
         walletSplits: List<OrderPaymentSplit>,
         note: String,
         lampiranIds: List<String> = emptyList(),
+        viaStaffMode: Boolean = false,
         onPaid: (SalesOrder) -> Unit
     ) {
         val items = _cartItems.value
@@ -485,12 +488,13 @@ class PosViewModel(
                 note = note,
                 lampiranIds = lampiranIds,
                 menusSnapshot = menusState.value,
-                actorRole = role
+                actorRole = role,
+                viaStaffMode = viaStaffMode
             )
             _isSaving.value = false
             res.onSuccess { paidOrder ->
                 clearCart()
-                _actionMessage.value = if (role == UserRole.STAF) {
+                _actionMessage.value = if (role == UserRole.STAF || viaStaffMode) {
                     "Tersimpan"
                 } else {
                     "Penjualan ${paidOrder.receiptNumber} berhasil dicatat"

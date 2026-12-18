@@ -24,11 +24,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -60,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.auth.StaffModeState
 import com.example.model.FIRST_CEO_EMAIL
 import com.example.model.UserRole
 import com.example.model.WarungUser
@@ -81,6 +84,10 @@ fun AccessManagerSheet(
     onSaveUserRole: (email: String, displayName: String, role: UserRole, active: Boolean) -> Unit,
     onRemoveUser: (email: String) -> Unit,
     onSignOut: () -> Unit,
+    staffModeState: StaffModeState? = null,
+    onEnterStaffMode: (() -> Unit)? = null,
+    onManageStaffPin: (() -> Unit)? = null,
+    onToggleAlwaysStartStaffMode: ((Boolean) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
@@ -188,6 +195,106 @@ fun AccessManagerSheet(
                         }
                     }
                     Switch(checked = darkMode, onCheckedChange = onToggleDarkMode)
+                }
+            }
+
+            if ((currentRole == UserRole.CEO || currentRole == UserRole.OWNER) && staffModeState != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.Badge,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Mode Staf & Keamanan PIN",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = if (staffModeState.hasPin) {
+                                        "PIN 6 angka aktif & tersimpan terenkripsi (hash)."
+                                    } else {
+                                        "Belum ada PIN. Buat PIN saat pertama kali memakai Mode Staf."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (onToggleAlwaysStartStaffMode != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Selalu mulai di Mode Staf",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                    Text(
+                                        text = "Cocok untuk HP yang dipakai kasir",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = staffModeState.alwaysStartInStaffMode,
+                                    onCheckedChange = onToggleAlwaysStartStaffMode,
+                                    modifier = Modifier.testTag("always_start_staff_mode_switch")
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (onManageStaffPin != null) {
+                                OutlinedButton(
+                                    onClick = onManageStaffPin,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = secondaryOutlinedColors(),
+                                    border = secondaryOutlinedBorder(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("manage_staff_mode_pin_button")
+                                ) {
+                                    Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(if (staffModeState.hasPin) "Ganti PIN" else "Buat PIN")
+                                }
+                            }
+                            if (onEnterStaffMode != null) {
+                                Button(
+                                    onClick = onEnterStaffMode,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("settings_enter_staff_mode_button")
+                                ) {
+                                    Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Mode Staf")
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

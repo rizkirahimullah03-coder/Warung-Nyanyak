@@ -234,11 +234,20 @@ fun TransactionRowCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     val createdStamp = Formatters.formatDateTimeFromMillis(transaction.transactionAtMillis)
-                    Text(
-                        text = "Dicatat: ${transaction.recorderDisplayName}${if (createdStamp.isNotBlank()) " ($createdStamp)" else ""}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Dicatat: ${transaction.recorderDisplayName}${if (createdStamp.isNotBlank()) " ($createdStamp)" else ""}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (transaction.viaStaffMode) {
+                            ViaStaffModeBadge()
+                        }
+                    }
                     if (transaction.updatedAtMillis > transaction.transactionAtMillis + 2000L &&
                         transaction.editorDisplayName.isNotBlank()
                     ) {

@@ -796,10 +796,11 @@ class WarungViewModel(
         receiptPhotoBase64: String,
         lampiranIds: List<String> = emptyList(),
         dateKey: String,
+        viaStaffMode: Boolean = false,
         onSuccess: (WarungTransaction?) -> Unit
     ) {
         val role = currentRole()
-        val effectiveDateKey = if (role == UserRole.STAF) Formatters.todayDateKey() else dateKey
+        val effectiveDateKey = if (role == UserRole.STAF || viaStaffMode) Formatters.todayDateKey() else dateKey
         viewModelScope.launch {
             _isSaving.value = true
             val transactionMillis = Formatters.millisFromDateKey(effectiveDateKey)
@@ -820,11 +821,12 @@ class WarungViewModel(
                     lampiranIds = lampiranIds,
                     dateKey = effectiveDateKey,
                     transactionAtMillis = transactionMillis,
-                    actorRole = role
+                    actorRole = role,
+                    viaStaffMode = viaStaffMode
                 )
                 _isSaving.value = false
                 result.onSuccess { savedTx ->
-                    _actionMessage.value = if (role == UserRole.STAF) "Tersimpan" else "${type.label} berhasil disimpan"
+                    _actionMessage.value = if (role == UserRole.STAF || viaStaffMode) "Tersimpan" else "${type.label} berhasil disimpan"
                     onSuccess(savedTx)
                 }.onFailure { err ->
                     _actionMessage.value = err.message ?: "Gagal menyimpan transaksi"
@@ -946,6 +948,17 @@ class WarungViewModel(
         }
     }
 
+    fun logStaffModeEvent(action: String, detail: String) {
+        val role = currentRole()
+        viewModelScope.launch {
+            repository.logActivity(
+                action = action,
+                detail = detail,
+                actorRole = role
+            )
+        }
+    }
+
     fun saveCashClosing(
         dateKey: String,
         openingCash: Long,
@@ -953,10 +966,11 @@ class WarungViewModel(
         cashOutToday: Long,
         actualCash: Long,
         note: String,
+        viaStaffMode: Boolean = false,
         onSaved: (CashClosingRecord) -> Unit = {}
     ) {
         val role = currentRole()
-        val effectiveDateKey = if (role == UserRole.STAF) Formatters.todayDateKey() else dateKey
+        val effectiveDateKey = if (role == UserRole.STAF || viaStaffMode) Formatters.todayDateKey() else dateKey
         val expectedCash = openingCash + cashInToday - cashOutToday
         viewModelScope.launch {
             _isSaving.value = true
@@ -968,11 +982,12 @@ class WarungViewModel(
                 expectedCash = expectedCash,
                 actualCash = actualCash,
                 note = note,
-                actorRole = role
+                actorRole = role,
+                viaStaffMode = viaStaffMode
             )
             _isSaving.value = false
             result.onSuccess { record ->
-                _actionMessage.value = if (role == UserRole.STAF) "Tersimpan" else "Riwayat Tutup Kas berhasil disimpan"
+                _actionMessage.value = if (role == UserRole.STAF || viaStaffMode) "Tersimpan" else "Riwayat Tutup Kas berhasil disimpan"
                 onSaved(record)
             }.onFailure { err ->
                 _actionMessage.value = err.message ?: "Gagal menyimpan tutup kas"

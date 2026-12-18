@@ -101,7 +101,8 @@ interface PosGateway {
         finalTotal: Long,
         note: String,
         lampiranIds: List<String> = emptyList(),
-        actorRole: UserRole
+        actorRole: UserRole,
+        viaStaffMode: Boolean = false
     ): Result<SalesOrder>
 
     suspend fun completeOrderPayment(
@@ -128,7 +129,8 @@ interface PosGateway {
         note: String,
         lampiranIds: List<String> = emptyList(),
         menusSnapshot: List<MenuItem>,
-        actorRole: UserRole
+        actorRole: UserRole,
+        viaStaffMode: Boolean = false
     ): Result<SalesOrder>
 
     suspend fun cancelOrReturnOrder(
@@ -510,7 +512,8 @@ class PosRepository(
         finalTotal: Long,
         note: String,
         lampiranIds: List<String>,
-        actorRole: UserRole
+        actorRole: UserRole,
+        viaStaffMode: Boolean
     ): Result<SalesOrder> {
         return try {
             val uid = requireUserId()
@@ -558,6 +561,7 @@ class PosRepository(
                 "cashierEmail" to email,
                 "cashierName" to name,
                 "cashierRole" to actorRole.value,
+                "viaStaffMode" to viaStaffMode,
                 "dateKey" to todayKey,
                 "orderAtMillis" to now,
                 "updatedAtMillis" to now,
@@ -572,9 +576,10 @@ class PosRepository(
                 awaitCommitOrOfflineQueued(docRef.update(payload))
             }
 
+            val staffModeSuffix = if (viaStaffMode) " (via Mode Staf)" else ""
             repository.logActivity(
                 action = "KASIR_DRAFT",
-                detail = "Simpan sementara pesanan $receipt (${Formatters.formatRupiah(finalTotal)})",
+                detail = "Simpan sementara pesanan $receipt (${Formatters.formatRupiah(finalTotal)})$staffModeSuffix",
                 actorRole = actorRole
             )
 
@@ -607,6 +612,7 @@ class PosRepository(
                     cashierEmail = email,
                     cashierName = name,
                     cashierRole = actorRole.value,
+                    viaStaffMode = viaStaffMode,
                     dateKey = todayKey,
                     orderAtMillis = now,
                     updatedAtMillis = now
@@ -643,7 +649,8 @@ class PosRepository(
         note: String,
         lampiranIds: List<String>,
         menusSnapshot: List<MenuItem>,
-        actorRole: UserRole
+        actorRole: UserRole,
+        viaStaffMode: Boolean
     ): Result<SalesOrder> {
         return try {
             val uid = requireUserId()
@@ -709,6 +716,7 @@ class PosRepository(
                     dateKey = todayKey,
                     transactionAtMillis = now,
                     actorRole = actorRole,
+                    viaStaffMode = viaStaffMode,
                     emitNotification = false
                 )
                 txResult.getOrThrow().let { createdTx ->
@@ -760,6 +768,7 @@ class PosRepository(
                 "cashierEmail" to email,
                 "cashierName" to name,
                 "cashierRole" to actorRole.value,
+                "viaStaffMode" to viaStaffMode,
                 "dateKey" to todayKey,
                 "orderAtMillis" to now,
                 "updatedAtMillis" to now,
@@ -778,6 +787,7 @@ class PosRepository(
             adjustMenuStockForItems(items = items, menusSnapshot = menusSnapshot, isRestoring = false)
 
             // Kirim 1 notifikasi ringkas penjualan kasir
+            val staffModeSuffix = if (viaStaffMode) " (via Mode Staf)" else ""
             val timeDot = Formatters.formatTimeDotFromMillis(now)
             val detailBracket = if (orderType == OrderType.MAKOL && platformName.isNotBlank()) {
                 "$platformName • Kasir $receipt"
@@ -789,7 +799,7 @@ class PosRepository(
                 title = "Penjualan Kasir Baru",
                 prefixText = "Pemasukan $txCategory",
                 amount = totalSplitsNet,
-                suffixText = "($detailBracket) oleh $name, $timeDot",
+                suffixText = "($detailBracket) oleh $name$staffModeSuffix, $timeDot",
                 targetKind = NotificationTargetKind.TRANSACTION,
                 targetId = linkedTxIds.firstOrNull().orEmpty(),
                 actorRole = actorRole
@@ -797,7 +807,7 @@ class PosRepository(
 
             repository.logActivity(
                 action = "KASIR_BAYAR",
-                detail = "Penjualan $receipt ($contextTag) ${Formatters.formatRupiah(totalSplitsNet)} via $paymentSummaryLabel",
+                detail = "Penjualan $receipt ($contextTag) ${Formatters.formatRupiah(totalSplitsNet)} via $paymentSummaryLabel$staffModeSuffix",
                 actorRole = actorRole
             )
 
@@ -832,6 +842,7 @@ class PosRepository(
                     cashierEmail = email,
                     cashierName = name,
                     cashierRole = actorRole.value,
+                    viaStaffMode = viaStaffMode,
                     dateKey = todayKey,
                     orderAtMillis = now,
                     updatedAtMillis = now
