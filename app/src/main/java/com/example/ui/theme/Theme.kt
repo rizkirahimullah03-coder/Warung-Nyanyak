@@ -1,6 +1,9 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -15,12 +18,23 @@ import androidx.compose.ui.unit.dp
 @Immutable
 data class WarungSemanticColors(
     val isDark: Boolean,
+    val primaryDark: Color,
     val income: Color,
+    val incomeText: Color,
     val incomeContainer: Color,
     val expense: Color,
+    val expenseText: Color,
     val expenseContainer: Color,
+    val goldAccent: Color,
     val gold: Color,
     val goldContainer: Color,
+    val warning: Color,
+    val warningText: Color,
+    val warningContainer: Color,
+    val info: Color,
+    val infoText: Color,
+    val infoContainer: Color,
+    val disabledCard: Color,
     val heroStart: Color,
     val heroEnd: Color,
     val cardElevated: Color
@@ -29,77 +43,100 @@ data class WarungSemanticColors(
 val LocalWarungColors = staticCompositionLocalOf {
     WarungSemanticColors(
         isDark = false,
-        income = HijauPemasukan,
-        incomeContainer = HijauPemasukanLatar,
-        expense = MerahPengeluaran,
-        expenseContainer = MerahPengeluaranLatar,
-        gold = EmasGelap,
-        goldContainer = EmasLatar,
-        heroStart = MaroonPrimary,
-        heroEnd = MaroonGelap,
-        cardElevated = PutihBersih
+        primaryDark = WarungColorVars.LightPrimaryDark,
+        income = WarungColorVars.LightIncome,
+        incomeText = WarungColorVars.LightIncomeText,
+        incomeContainer = WarungColorVars.LightIncomeContainer,
+        expense = WarungColorVars.LightExpense,
+        expenseText = WarungColorVars.LightExpenseText,
+        expenseContainer = WarungColorVars.LightExpenseContainer,
+        goldAccent = WarungColorVars.LightGoldAccent,
+        gold = WarungColorVars.LightGoldText,
+        goldContainer = WarungColorVars.LightGoldContainer,
+        warning = WarungColorVars.LightWarning,
+        warningText = WarungColorVars.LightWarningText,
+        warningContainer = WarungColorVars.LightWarningContainer,
+        info = WarungColorVars.LightInfo,
+        infoText = WarungColorVars.LightInfoText,
+        infoContainer = WarungColorVars.LightInfoContainer,
+        disabledCard = WarungColorVars.LightDisabledCard,
+        heroStart = WarungColorVars.LightPrimary,
+        heroEnd = WarungColorVars.LightPrimaryDark,
+        cardElevated = WarungColorVars.LightBackground
     )
 }
 
-private val LightFintechColorScheme = lightColorScheme(
-    primary = MaroonPrimary,
-    onPrimary = PutihBersih,
-    primaryContainer = MaroonLembut,
-    onPrimaryContainer = MaroonTinta,
-    secondary = MaroonGelap,
-    onSecondary = PutihBersih,
-    secondaryContainer = PermukaanSekunder,
-    onSecondaryContainer = TeksGelap,
-    tertiary = EmasAksen,
-    onTertiary = TeksGelap,
-    tertiaryContainer = EmasLatar,
-    onTertiaryContainer = EmasGelap,
-    background = LatarPutihFintech,
-    onBackground = TeksGelap,
-    surface = PermukaanKartu,
-    onSurface = TeksGelap,
-    surfaceVariant = PermukaanSekunder,
-    onSurfaceVariant = TeksAbu,
-    outline = GarisTepi,
-    outlineVariant = GarisTepi,
-    error = MerahPengeluaran,
-    onError = PutihBersih,
-    errorContainer = MerahPengeluaranLatar,
-    onErrorContainer = MaroonTinta
+private val LightWarmColorScheme = lightColorScheme(
+    primary = WarungColorVars.LightPrimary,
+    onPrimary = WarungColorVars.LightCard,
+    primaryContainer = WarungColorVars.LightPrimarySoft,
+    onPrimaryContainer = WarungColorVars.LightPrimaryInk,
+    secondary = WarungColorVars.LightPrimaryDark,
+    onSecondary = WarungColorVars.LightCard,
+    secondaryContainer = WarungColorVars.LightSurfaceVariant,
+    onSecondaryContainer = WarungColorVars.LightTextPrimary,
+    tertiary = WarungColorVars.LightGoldAccent,
+    onTertiary = WarungColorVars.LightTextPrimary,
+    tertiaryContainer = WarungColorVars.LightGoldContainer,
+    onTertiaryContainer = WarungColorVars.LightGoldText,
+    background = WarungColorVars.LightBackground,
+    onBackground = WarungColorVars.LightTextPrimary,
+    surface = WarungColorVars.LightCard,
+    onSurface = WarungColorVars.LightTextPrimary,
+    surfaceVariant = WarungColorVars.LightSurfaceVariant,
+    onSurfaceVariant = WarungColorVars.LightTextSecondary,
+    outline = WarungColorVars.LightDivider,
+    outlineVariant = WarungColorVars.LightDivider,
+    error = WarungColorVars.LightExpense,
+    onError = WarungColorVars.LightCard,
+    errorContainer = WarungColorVars.LightExpenseContainer,
+    onErrorContainer = WarungColorVars.LightExpenseText
 )
 
-private val DarkFintechColorScheme = darkColorScheme(
-    primary = DarkMaroonPrimary,
-    onPrimary = PutihBersih,
-    primaryContainer = DarkMaroonContainer,
-    onPrimaryContainer = Color(0xFFFFD9E0),
-    secondary = DarkGoldAccent,
-    onSecondary = Color(0xFF281E00),
-    secondaryContainer = DarkSurfaceVariant,
-    onSecondaryContainer = DarkTeksUtama,
-    tertiary = DarkGoldAccent,
-    onTertiary = Color(0xFF281E00),
-    tertiaryContainer = DarkGoldContainer,
-    onTertiaryContainer = DarkGoldAccent,
-    background = DarkBackground,
-    onBackground = DarkTeksUtama,
-    surface = DarkSurface,
-    onSurface = DarkTeksUtama,
-    surfaceVariant = DarkSurfaceVariant,
-    onSurfaceVariant = DarkTeksAbu,
-    outline = DarkOutline,
-    outlineVariant = DarkOutline,
-    error = MerahPengeluaranDark,
-    onError = Color(0xFF420808),
-    errorContainer = MerahPengeluaranLatarDark,
-    onErrorContainer = Color(0xFFFFDAD6)
+private val DarkWarmColorScheme = darkColorScheme(
+    primary = WarungColorVars.DarkPrimary,
+    onPrimary = WarungColorVars.LightCard,
+    primaryContainer = WarungColorVars.DarkPrimaryContainer,
+    onPrimaryContainer = WarungColorVars.DarkPrimaryInk,
+    secondary = WarungColorVars.DarkGoldAccent,
+    onSecondary = WarungColorVars.DarkBackground,
+    secondaryContainer = WarungColorVars.DarkSurfaceVariant,
+    onSecondaryContainer = WarungColorVars.DarkTextPrimary,
+    tertiary = WarungColorVars.DarkGoldAccent,
+    onTertiary = WarungColorVars.DarkBackground,
+    tertiaryContainer = WarungColorVars.DarkGoldContainer,
+    onTertiaryContainer = WarungColorVars.DarkGoldAccent,
+    background = WarungColorVars.DarkBackground,
+    onBackground = WarungColorVars.DarkTextPrimary,
+    surface = WarungColorVars.DarkCard,
+    onSurface = WarungColorVars.DarkTextPrimary,
+    surfaceVariant = WarungColorVars.DarkSurfaceVariant,
+    onSurfaceVariant = WarungColorVars.DarkTextSecondary,
+    outline = WarungColorVars.DarkDivider,
+    outlineVariant = WarungColorVars.DarkDivider,
+    error = WarungColorVars.DarkExpense,
+    onError = WarungColorVars.DarkBackground,
+    errorContainer = WarungColorVars.DarkExpenseContainer,
+    onErrorContainer = WarungColorVars.DarkTextPrimary
 )
 
 private val WarungShapes = Shapes(
     small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp)
+)
+
+@Composable
+fun secondaryOutlinedColors(): ButtonColors = ButtonDefaults.outlinedButtonColors(
+    containerColor = MaterialTheme.colorScheme.surface,
+    contentColor = MaterialTheme.colorScheme.primary
+)
+
+@Composable
+fun secondaryOutlinedBorder(enabled: Boolean = true): BorderStroke = BorderStroke(
+    width = 1.dp,
+    color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
 )
 
 @Composable
@@ -107,32 +144,54 @@ fun KasWarungTheme(
     darkTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkFintechColorScheme else LightFintechColorScheme
+    val colorScheme = if (darkTheme) DarkWarmColorScheme else LightWarmColorScheme
     val semanticColors = if (darkTheme) {
         WarungSemanticColors(
             isDark = true,
-            income = HijauPemasukanDark,
-            incomeContainer = HijauPemasukanLatarDark,
-            expense = MerahPengeluaranDark,
-            expenseContainer = MerahPengeluaranLatarDark,
-            gold = DarkGoldAccent,
-            goldContainer = DarkGoldContainer,
-            heroStart = Color(0xFF6B0B24),
-            heroEnd = Color(0xFF3E0413),
-            cardElevated = DarkSurface
+            primaryDark = WarungColorVars.DarkPrimaryDark,
+            income = WarungColorVars.DarkIncome,
+            incomeText = WarungColorVars.DarkIncome,
+            incomeContainer = WarungColorVars.DarkIncomeContainer,
+            expense = WarungColorVars.DarkExpense,
+            expenseText = WarungColorVars.DarkExpense,
+            expenseContainer = WarungColorVars.DarkExpenseContainer,
+            goldAccent = WarungColorVars.DarkGoldAccent,
+            gold = WarungColorVars.DarkGoldAccent,
+            goldContainer = WarungColorVars.DarkGoldContainer,
+            warning = WarungColorVars.DarkWarning,
+            warningText = WarungColorVars.DarkWarning,
+            warningContainer = WarungColorVars.DarkWarningContainer,
+            info = WarungColorVars.DarkInfo,
+            infoText = WarungColorVars.DarkInfo,
+            infoContainer = WarungColorVars.DarkInfoContainer,
+            disabledCard = WarungColorVars.DarkDisabledCard,
+            heroStart = WarungColorVars.DarkPrimaryDark,
+            heroEnd = Color(0xFF6B1C19),
+            cardElevated = WarungColorVars.DarkSurfaceVariant
         )
     } else {
         WarungSemanticColors(
             isDark = false,
-            income = HijauPemasukan,
-            incomeContainer = HijauPemasukanLatar,
-            expense = MerahPengeluaran,
-            expenseContainer = MerahPengeluaranLatar,
-            gold = EmasGelap,
-            goldContainer = EmasLatar,
-            heroStart = MaroonPrimary,
-            heroEnd = MaroonGelap,
-            cardElevated = PutihBersih
+            primaryDark = WarungColorVars.LightPrimaryDark,
+            income = WarungColorVars.LightIncome,
+            incomeText = WarungColorVars.LightIncomeText,
+            incomeContainer = WarungColorVars.LightIncomeContainer,
+            expense = WarungColorVars.LightExpense,
+            expenseText = WarungColorVars.LightExpenseText,
+            expenseContainer = WarungColorVars.LightExpenseContainer,
+            goldAccent = WarungColorVars.LightGoldAccent,
+            gold = WarungColorVars.LightGoldText,
+            goldContainer = WarungColorVars.LightGoldContainer,
+            warning = WarungColorVars.LightWarning,
+            warningText = WarungColorVars.LightWarningText,
+            warningContainer = WarungColorVars.LightWarningContainer,
+            info = WarungColorVars.LightInfo,
+            infoText = WarungColorVars.LightInfoText,
+            infoContainer = WarungColorVars.LightInfoContainer,
+            disabledCard = WarungColorVars.LightDisabledCard,
+            heroStart = WarungColorVars.LightPrimary,
+            heroEnd = WarungColorVars.LightPrimaryDark,
+            cardElevated = WarungColorVars.LightBackground
         )
     }
 

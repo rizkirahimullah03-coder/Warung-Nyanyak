@@ -19,10 +19,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.DeliveryDining
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.DeliveryDining
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
@@ -104,9 +104,9 @@ fun PindahDanaSection(
     ) {
         item {
             Surface(
-                color = palette.goldContainer,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.35f)),
+                color = palette.infoContainer,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, palette.info.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -114,9 +114,9 @@ fun PindahDanaSection(
                     verticalAlignment = Alignment.Top
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Info,
+                        imageVector = Icons.Outlined.Info,
                         contentDescription = null,
-                        tint = palette.gold,
+                        tint = palette.infoText,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -158,9 +158,10 @@ fun PindahDanaSection(
 
         item {
             Card(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -182,14 +183,14 @@ fun PindahDanaSection(
                             },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Default.DeliveryDining,
+                                    imageVector = Icons.Outlined.DeliveryDining,
                                     contentDescription = null,
                                     tint = palette.gold,
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
                             colors = AssistChipDefaults.assistChipColors(containerColor = palette.goldContainer),
-                            border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.45f))
+                            border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.6f))
                         )
 
                         Text("Dari Dompet:", style = MaterialTheme.typography.labelLarge)
@@ -265,7 +266,7 @@ fun PindahDanaSection(
                                 .heightIn(min = 54.dp)
                                 .testTag("save_transfer_button")
                         ) {
-                            Icon(Icons.Default.SwapHoriz, contentDescription = null)
+                            Icon(Icons.Outlined.SwapHoriz, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("SIMPAN PINDAH DANA", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                         }
@@ -353,7 +354,7 @@ fun PindahDanaSection(
                                 .heightIn(min = 54.dp)
                                 .testTag("save_personal_button")
                         ) {
-                            Icon(Icons.Default.AccountBalanceWallet, contentDescription = null)
+                            Icon(Icons.Outlined.AccountBalanceWallet, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (isDeposit) "SIMPAN SETORAN PRIBADI" else "SIMPAN PENGAMBILAN PRIBADI",

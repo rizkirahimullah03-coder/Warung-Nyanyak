@@ -17,9 +17,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,10 +41,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.CashClosingRecord
 import com.example.ui.theme.LocalWarungColors
+import com.example.ui.theme.rupiahTextStyle
 import com.example.util.Formatters
 import kotlin.math.abs
 
@@ -96,9 +97,10 @@ fun TutupKasSection(
     ) {
         item {
             Card(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -142,8 +144,8 @@ fun TutupKasSection(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            ClosingInfoRow("Tunai Masuk Hari Ini", Formatters.formatRupiah(cashInToday), palette.income)
-                            ClosingInfoRow("Tunai Keluar Hari Ini", Formatters.formatRupiah(cashOutToday), palette.expense)
+                            ClosingInfoRow("Tunai Masuk Hari Ini", Formatters.formatRupiah(cashInToday), palette.incomeText)
+                            ClosingInfoRow("Tunai Keluar Hari Ini", Formatters.formatRupiah(cashOutToday), palette.expenseText)
                             ClosingInfoRow("Kas Tunai Seharusnya", Formatters.formatRupiah(expectedCash), MaterialTheme.colorScheme.onSurface, bold = true)
                         }
                     }
@@ -169,7 +171,7 @@ fun TutupKasSection(
 
                     if (hasActualInput) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        val diffColor = if (difference >= 0L) palette.income else palette.expense
+                        val diffColor = if (difference >= 0L) palette.incomeText else palette.expenseText
                         val diffBg = if (difference >= 0L) palette.incomeContainer else palette.expenseContainer
                         val diffText = when {
                             difference == 0L -> "PAS / KLOP (Selisih Rp 0)"
@@ -186,7 +188,7 @@ fun TutupKasSection(
                                 modifier = Modifier.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = diffColor)
+                                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = diffColor)
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
                                     Text("Hasil Hitung Selisih", style = MaterialTheme.typography.labelMedium)
@@ -244,7 +246,7 @@ fun TutupKasSection(
                             .heightIn(min = 56.dp)
                             .testTag("save_tutup_kas_button")
                     ) {
-                        Icon(Icons.Default.Save, contentDescription = null)
+                        Icon(Icons.Outlined.Save, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("SIMPAN TUTUP KAS", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                     }
@@ -289,6 +291,7 @@ fun TutupKasSection(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
@@ -310,7 +313,7 @@ fun TutupKasSection(
                             }
                             IconButton(onClick = { onPrintClosing(rec) }) {
                                 Icon(
-                                    imageVector = Icons.Default.Print,
+                                    imageVector = Icons.Outlined.Print,
                                     contentDescription = "Cetak tutup kas",
                                     tint = MaterialTheme.colorScheme.primary
                                 )
@@ -328,7 +331,7 @@ fun TutupKasSection(
                         ClosingInfoRow(
                             "Selisih",
                             diffLabel,
-                            if (rec.difference >= 0L) palette.income else palette.expense,
+                            if (rec.difference >= 0L) palette.incomeText else palette.expenseText,
                             bold = true
                         )
                         if (rec.note.isNotBlank()) {
@@ -364,11 +367,11 @@ private fun ClosingInfoRow(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(
+            style = rupiahTextStyle(
+                fontSize = 14.sp,
                 fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold
             ),
-            color = valueColor,
-            textAlign = TextAlign.End
+            color = valueColor
         )
     }
 }

@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,15 +33,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Fastfood
-import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.RestaurantMenu
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Fastfood
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.RestaurantMenu
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -64,13 +70,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.MenuItem
 import com.example.model.MenuOptionChoice
 import com.example.model.OrderItemLine
@@ -79,6 +88,9 @@ import com.example.model.SalesOrder
 import com.example.model.UserRole
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.rupiahTextStyle
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 import com.example.util.ReceiptImageHelper
 
@@ -154,7 +166,7 @@ fun KasirScreen(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = { Text("Cari menu...") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -164,6 +176,8 @@ fun KasirScreen(
                     OutlinedButton(
                         onClick = onOpenOrdersSheet,
                         shape = RoundedCornerShape(14.dp),
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier
                             .heightIn(min = 52.dp)
@@ -176,7 +190,7 @@ fun KasirScreen(
                                 }
                             }
                         ) {
-                            Icon(Icons.Default.ReceiptLong, contentDescription = "Pesanan & Draft", modifier = Modifier.size(20.dp))
+                            Icon(Icons.AutoMirrored.Outlined.ReceiptLong, contentDescription = "Pesanan & Draft", modifier = Modifier.size(20.dp))
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Pesanan", style = MaterialTheme.typography.labelLarge)
@@ -187,7 +201,7 @@ fun KasirScreen(
                             modifier = Modifier.testTag("kasir_manage_menu_button")
                         ) {
                             Icon(
-                                Icons.Default.RestaurantMenu,
+                                Icons.Outlined.RestaurantMenu,
                                 contentDescription = "Kelola Menu Produk",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -198,8 +212,8 @@ fun KasirScreen(
                 if (editingDraftOrder != null) {
                     Surface(
                         color = palette.goldContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, palette.gold),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, palette.goldAccent),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -266,9 +280,10 @@ fun KasirScreen(
                 if (filteredMenus.isEmpty()) {
                     item(span = { GridItemSpan(columnCount) }) {
                         Card(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -278,9 +293,9 @@ fun KasirScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Icon(
-                                    Icons.Default.Fastfood,
+                                    Icons.Outlined.Fastfood,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                                    tint = palette.goldAccent,
                                     modifier = Modifier.size(44.dp)
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
@@ -327,7 +342,11 @@ fun KasirScreen(
         }
 
         // Bar Bawah Keranjang Aktif
-        if (cartItems.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = cartItems.isNotEmpty(),
+            enter = fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 2 },
+            exit = fadeOut(tween(150)) + slideOutVertically(tween(180)) { it / 2 }
+        ) {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 8.dp,
@@ -352,7 +371,11 @@ fun KasirScreen(
                         )
                         Text(
                             text = Formatters.formatRupiah(cartSubtotal),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            style = rupiahTextStyle(
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Start
+                            ),
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -367,7 +390,7 @@ fun KasirScreen(
                             .heightIn(min = 52.dp)
                             .testTag("open_kasir_cart_button")
                     ) {
-                        Icon(Icons.Default.ShoppingCart, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.ShoppingCart, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Bayar",
@@ -403,19 +426,27 @@ private fun KasirMenuTile(
         ReceiptImageHelper.decodeBase64ToImageBitmap(menu.photoBase64)
     }
     val hasVariants = remember(menu.variantsJson) { menu.parseVariantGroups().isNotEmpty() }
+    val grayscaleFilter = remember {
+        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+    }
 
     Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(
-            width = if (qtyInCart > 0) 2.dp else 1.dp,
-            color = if (qtyInCart > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (menu.isOutOfStock) palette.disabledCard else MaterialTheme.colorScheme.surface
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(
+            width = if (qtyInCart > 0 && !menu.isOutOfStock) 2.dp else 1.dp,
+            color = if (qtyInCart > 0 && !menu.isOutOfStock) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outline
+            }
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (menu.isOutOfStock) 0.dp else 2.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (menu.isOutOfStock) 0.55f else 1f)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(enabled = !menu.isOutOfStock, onClick = onTap)
             .testTag("kasir_menu_tile_${menu.id}")
     ) {
@@ -432,14 +463,20 @@ private fun KasirMenuTile(
                         bitmap = decodedPhoto,
                         contentDescription = menu.name,
                         contentScale = ContentScale.Crop,
+                        colorFilter = if (menu.isOutOfStock) grayscaleFilter else null,
+                        alpha = if (menu.isOutOfStock) 0.55f else 1f,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         Icon(
-                            Icons.Default.Fastfood,
+                            Icons.Outlined.Fastfood,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                            tint = if (menu.isOutOfStock) {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                            },
                             modifier = Modifier.size(34.dp)
                         )
                     }
@@ -451,10 +488,10 @@ private fun KasirMenuTile(
                         .padding(6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (menu.bestSeller) {
+                    if (menu.bestSeller && !menu.isOutOfStock) {
                         Surface(color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(6.dp)) {
                             Icon(
-                                Icons.Default.LocalFireDepartment,
+                                Icons.Outlined.LocalFireDepartment,
                                 contentDescription = "Terlaris",
                                 tint = PutihBersih,
                                 modifier = Modifier
@@ -463,12 +500,12 @@ private fun KasirMenuTile(
                             )
                         }
                     }
-                    if (menu.favorite) {
-                        Surface(color = palette.gold, shape = RoundedCornerShape(6.dp)) {
+                    if (menu.favorite && !menu.isOutOfStock) {
+                        Surface(color = palette.goldAccent, shape = RoundedCornerShape(6.dp)) {
                             Icon(
-                                Icons.Default.Star,
+                                Icons.Outlined.Star,
                                 contentDescription = "Favorit",
-                                tint = PutihBersih,
+                                tint = MaterialTheme.colorScheme.onTertiary,
                                 modifier = Modifier
                                     .padding(4.dp)
                                     .size(14.dp)
@@ -477,7 +514,7 @@ private fun KasirMenuTile(
                     }
                 }
 
-                if (qtyInCart > 0) {
+                if (qtyInCart > 0 && !menu.isOutOfStock) {
                     Surface(
                         color = MaterialTheme.colorScheme.primary,
                         shape = RoundedCornerShape(10.dp),
@@ -496,7 +533,7 @@ private fun KasirMenuTile(
 
                 if (menu.isOutOfStock) {
                     Surface(
-                        color = palette.expense.copy(alpha = 0.9f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
@@ -505,12 +542,15 @@ private fun KasirMenuTile(
                             text = "HABIS",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = PutihBersih,
-                            modifier = Modifier.padding(vertical = 3.dp).align(Alignment.Center)
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp)
                         )
                     }
                 } else if (menu.isLowStock) {
                     Surface(
-                        color = palette.gold.copy(alpha = 0.92f),
+                        color = palette.warningContainer.copy(alpha = 0.95f),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
@@ -518,8 +558,11 @@ private fun KasirMenuTile(
                         Text(
                             text = "Sisa ${menu.stockQty}",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = PutihBersih,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            color = palette.warningText,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -529,6 +572,7 @@ private fun KasirMenuTile(
                 Text(
                     text = menu.name,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (menu.isOutOfStock) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     minLines = 2
@@ -549,8 +593,12 @@ private fun KasirMenuTile(
             ) {
                 Text(
                     text = Formatters.formatRupiah(menu.sellPrice),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.primary,
+                    style = rupiahTextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Start
+                    ),
+                    color = if (menu.isOutOfStock) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 if (!menu.isOutOfStock) {
@@ -559,7 +607,7 @@ private fun KasirMenuTile(
                         modifier = Modifier.testTag("kasir_menu_options_${menu.id}")
                     ) {
                         Icon(
-                            Icons.Default.Add,
+                            Icons.Outlined.Add,
                             contentDescription = "Atur varian & catatan ${menu.name}",
                             tint = MaterialTheme.colorScheme.primary
                         )
@@ -718,7 +766,7 @@ private fun MenuVariantPickerDialog(
                     Text("Jumlah", style = MaterialTheme.typography.titleSmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { if (qty > 1) qty-- }) {
-                            Icon(Icons.Default.Remove, contentDescription = "Kurangi")
+                            Icon(Icons.Outlined.Remove, contentDescription = "Kurangi")
                         }
                         Text(
                             text = qty.toString(),
@@ -726,7 +774,7 @@ private fun MenuVariantPickerDialog(
                             modifier = Modifier.padding(horizontal = 8.dp)
                         )
                         IconButton(onClick = { qty++ }) {
-                            Icon(Icons.Default.Add, contentDescription = "Tambah")
+                            Icon(Icons.Outlined.Add, contentDescription = "Tambah")
                         }
                     }
                 }

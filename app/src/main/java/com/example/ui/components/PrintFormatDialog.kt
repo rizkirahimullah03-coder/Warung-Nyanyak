@@ -15,10 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +47,8 @@ import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
 import com.example.model.SalesOrder
 import com.example.model.WarungTransaction
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.PrintHelper
 import com.example.util.PrintPaperFormat
 import com.example.util.ReportExporter
@@ -123,7 +125,7 @@ fun PrintFormatDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         icon = {
             Icon(
-                imageVector = Icons.Default.Print,
+                imageVector = Icons.Outlined.Print,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp)
@@ -170,9 +172,9 @@ fun PrintFormatDialog(
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
                                 imageVector = if (format == PrintPaperFormat.A4) {
-                                    Icons.Default.Description
+                                    Icons.Outlined.Description
                                 } else {
-                                    Icons.Default.Receipt
+                                    Icons.Outlined.Receipt
                                 },
                                 contentDescription = null,
                                 tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -209,11 +211,13 @@ fun PrintFormatDialog(
                     },
                     enabled = !isBusy,
                     shape = RoundedCornerShape(14.dp),
+                    colors = secondaryOutlinedColors(),
+                    border = secondaryOutlinedBorder(enabled = !isBusy),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Buka / Kirim ke App Printer Bluetooth")
                 }
@@ -231,7 +235,7 @@ fun PrintFormatDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier.testTag("confirm_print_button")
             ) {
-                Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(if (isBusy) "Menyiapkan..." else "Cetak")
             }

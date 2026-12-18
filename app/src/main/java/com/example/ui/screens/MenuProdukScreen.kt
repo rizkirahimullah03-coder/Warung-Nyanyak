@@ -21,17 +21,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Fastfood
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SortByAlpha
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Fastfood
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.MenuCategory
 import com.example.model.MenuItem
 import com.example.model.OrderStatus
@@ -71,6 +72,9 @@ import com.example.model.UserRole
 import com.example.ui.components.MenuFormSheet
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.rupiahTextStyle
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 import com.example.util.ReceiptImageHelper
 
@@ -204,9 +208,9 @@ fun MenuProdukScreen(
 
                     if (canManageMenu && lowStockCount > 0) {
                         Surface(
-                            color = palette.goldContainer,
+                            color = palette.warningContainer,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, palette.gold),
+                            border = BorderStroke(1.dp, palette.warning),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -215,15 +219,15 @@ fun MenuProdukScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    Icons.Default.Inventory2,
+                                    Icons.Outlined.Inventory2,
                                     contentDescription = null,
-                                    tint = palette.gold,
+                                    tint = palette.warningText,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
                                     text = "$lowStockCount menu stok menipis atau habis",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = palette.gold
+                                    color = palette.warningText
                                 )
                             }
                         }
@@ -233,7 +237,7 @@ fun MenuProdukScreen(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = { Text("Cari menu makanan/minuman...") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -256,9 +260,9 @@ fun MenuProdukScreen(
                                 leadingIcon = {
                                     Icon(
                                         imageVector = if (option == MenuSortOption.NAMA) {
-                                            Icons.Default.SortByAlpha
+                                            Icons.AutoMirrored.Outlined.Sort
                                         } else {
-                                            Icons.Default.LocalFireDepartment
+                                            Icons.Outlined.LocalFireDepartment
                                         },
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp)
@@ -275,6 +279,8 @@ fun MenuProdukScreen(
                             OutlinedButton(
                                 onClick = { showCategoryManager = true },
                                 shape = RoundedCornerShape(12.dp),
+                                colors = secondaryOutlinedColors(),
+                                border = secondaryOutlinedBorder(),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
@@ -331,9 +337,10 @@ fun MenuProdukScreen(
             if (filteredMenus.isEmpty()) {
                 item {
                     Card(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -343,9 +350,9 @@ fun MenuProdukScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
-                                Icons.Default.Fastfood,
+                                Icons.Outlined.Fastfood,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                tint = palette.goldAccent,
                                 modifier = Modifier.size(44.dp)
                             )
                             Spacer(modifier = Modifier.height(10.dp))
@@ -377,7 +384,7 @@ fun MenuProdukScreen(
                                         .heightIn(min = 50.dp)
                                         .testTag("add_first_menu_button")
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Tambah Menu Pertama", fontWeight = FontWeight.Bold)
                                 }
@@ -413,11 +420,11 @@ fun MenuProdukScreen(
                     editingMenu = null
                     showMenuForm = true
                 },
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
                 text = { Text("Tambah Menu", fontWeight = FontWeight.Bold) },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = PutihBersih,
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(16.dp)
@@ -514,9 +521,10 @@ private fun MenuProdukCard(
     val variants = remember(menu.variantsJson) { menu.parseVariantGroups() }
 
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("menu_card_${menu.id}")
@@ -544,7 +552,7 @@ private fun MenuProdukCard(
                     } else {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                             Icon(
-                                Icons.Default.Fastfood,
+                                Icons.Outlined.Fastfood,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
                                 modifier = Modifier.size(30.dp)
@@ -574,7 +582,7 @@ private fun MenuProdukCard(
                             Text(
                                 text = if (menu.isOutOfStock) "Habis" else "Tersedia",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (menu.isOutOfStock) palette.expense else palette.income,
+                                color = if (menu.isOutOfStock) palette.expenseText else palette.incomeText,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
@@ -598,7 +606,11 @@ private fun MenuProdukCard(
                     ) {
                         Text(
                             text = Formatters.formatRupiah(menu.sellPrice),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            style = rupiahTextStyle(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Start
+                            ),
                             color = MaterialTheme.colorScheme.primary
                         )
                         if (canManageMenu && costPrice != null) {
@@ -613,8 +625,8 @@ private fun MenuProdukCard(
 
                     if (menu.trackStock) {
                         val stockColor = when {
-                            menu.stockQty <= 0 -> palette.expense
-                            menu.isLowStock -> palette.gold
+                            menu.stockQty <= 0 -> palette.expenseText
+                            menu.isLowStock -> palette.warningText
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                         Text(
@@ -639,14 +651,14 @@ private fun MenuProdukCard(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         IconButton(onClick = onToggleFavorite) {
                             Icon(
-                                imageVector = Icons.Default.Star,
+                                imageVector = Icons.Outlined.Star,
                                 contentDescription = if (menu.favorite) "Hapus dari favorit" else "Tandai favorit",
-                                tint = if (menu.favorite) palette.gold else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                tint = if (menu.favorite) palette.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                             )
                         }
                         IconButton(onClick = onToggleBestSeller) {
                             Icon(
-                                imageVector = Icons.Default.LocalFireDepartment,
+                                imageVector = Icons.Outlined.LocalFireDepartment,
                                 contentDescription = if (menu.bestSeller) "Hapus tanda terlaris" else "Tandai terlaris",
                                 tint = if (menu.bestSeller) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                             )
@@ -655,7 +667,7 @@ private fun MenuProdukCard(
                             Text(
                                 text = if (menu.available) "Tersedia" else "Habis",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (menu.available) palette.income else palette.expense
+                                color = if (menu.available) palette.incomeText else palette.expenseText
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Switch(
@@ -672,13 +684,15 @@ private fun MenuProdukCard(
                     ) {
                         OutlinedButton(
                             onClick = onEdit,
+                            colors = secondaryOutlinedColors(),
+                            border = secondaryOutlinedBorder(),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("edit_menu_${menu.id}")
                         ) {
-                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Ubah", style = MaterialTheme.typography.labelMedium)
                         }
@@ -686,7 +700,7 @@ private fun MenuProdukCard(
                             onClick = onDelete,
                             modifier = Modifier.testTag("delete_menu_${menu.id}")
                         ) {
-                            Icon(Icons.Default.Delete, contentDescription = "Hapus menu ${menu.name}", tint = palette.expense)
+                            Icon(Icons.Outlined.Delete, contentDescription = "Hapus menu ${menu.name}", tint = palette.expense)
                         }
                     }
                 }
@@ -760,14 +774,14 @@ private fun MenuCategoryManagerDialog(
                             }
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Edit,
+                                imageVector = Icons.Outlined.Edit,
                                 contentDescription = "Ubah nama kategori ${cat.name}",
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                         IconButton(onClick = { onUpdateCategory(cat.id, cat.name, !cat.hidden) }) {
                             Icon(
-                                imageVector = if (cat.hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                imageVector = if (cat.hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                                 contentDescription = if (cat.hidden) "Tampilkan kategori" else "Sembunyikan kategori",
                                 tint = if (cat.hidden) palette.expense else palette.income
                             )

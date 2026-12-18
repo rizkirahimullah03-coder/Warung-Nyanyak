@@ -19,14 +19,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DeliveryDining
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeliveryDining
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -69,6 +69,8 @@ import com.example.model.WarungTransaction
 import com.example.ui.components.RoleBadgePill
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 
 enum class KelolaSubTab(val label: String) {
@@ -241,13 +243,15 @@ fun KelolaScreen(
                     OutlinedButton(
                         onClick = onOpenAccountManager,
                         shape = RoundedCornerShape(12.dp),
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .testTag("lainnya_account_button")
                     ) {
-                        Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Group, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (userRole.canManageUsers) "Kelola Akun & Peran" else "Profil & Keluar",
@@ -258,12 +262,14 @@ fun KelolaScreen(
                     OutlinedButton(
                         onClick = { onToggleDarkMode(!darkMode) },
                         shape = RoundedCornerShape(12.dp),
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("lainnya_dark_mode_button")
                     ) {
-                        Icon(Icons.Default.DarkMode, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.DarkMode, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(if (darkMode) "Terang" else "Gelap", style = MaterialTheme.typography.labelLarge)
                     }
@@ -419,7 +425,7 @@ private fun InlineKategoriDanPlatformSection(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.heightIn(min = 54.dp)
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Tambah kategori")
+                    Icon(Icons.Outlined.Add, contentDescription = "Tambah kategori")
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Tambah")
                 }
@@ -429,7 +435,8 @@ private fun InlineKategoriDanPlatformSection(
         items(filtered, key = { it.id }) { cat ->
             Surface(
                 color = if (cat.hidden) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
+                shadowElevation = 1.dp,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -445,7 +452,7 @@ private fun InlineKategoriDanPlatformSection(
                         Text(
                             text = if (cat.hidden) "Disembunyikan" else "Aktif saat catat transaksi",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (cat.hidden) palette.expense else palette.income
+                            color = if (cat.hidden) palette.expenseText else palette.incomeText
                         )
                     }
                     IconButton(
@@ -454,13 +461,13 @@ private fun InlineKategoriDanPlatformSection(
                             editName = cat.name
                         }
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = "Ubah nama kategori", modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.Edit, contentDescription = "Ubah nama kategori", modifier = Modifier.size(20.dp))
                     }
                     IconButton(
                         onClick = { onUpdateCategory(cat.id, cat.name, !cat.hidden) }
                     ) {
                         Icon(
-                            imageVector = if (cat.hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            imageVector = if (cat.hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                             contentDescription = if (cat.hidden) "Tampilkan" else "Sembunyikan",
                             tint = if (cat.hidden) palette.expense else palette.income,
                             modifier = Modifier.size(20.dp)
@@ -474,7 +481,7 @@ private fun InlineKategoriDanPlatformSection(
         item {
             Spacer(modifier = Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.DeliveryDining, contentDescription = null, tint = palette.gold)
+                Icon(Icons.Outlined.DeliveryDining, contentDescription = null, tint = palette.goldAccent)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Platform Makol (Makan Online)",
@@ -513,7 +520,7 @@ private fun InlineKategoriDanPlatformSection(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.heightIn(min = 54.dp)
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Tambah platform")
+                    Icon(Icons.Outlined.Add, contentDescription = "Tambah platform")
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Tambah")
                 }
@@ -523,7 +530,8 @@ private fun InlineKategoriDanPlatformSection(
         items(platforms, key = { "plat_${it.id}" }) { plat ->
             Surface(
                 color = if (plat.hidden) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
+                shadowElevation = 1.dp,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -536,7 +544,7 @@ private fun InlineKategoriDanPlatformSection(
                         Text(
                             text = if (plat.hidden) "Disembunyikan" else "Aktif untuk Makol",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (plat.hidden) palette.expense else palette.income
+                            color = if (plat.hidden) palette.expenseText else palette.incomeText
                         )
                     }
                     IconButton(
@@ -545,13 +553,13 @@ private fun InlineKategoriDanPlatformSection(
                             editPlatformName = plat.name
                         }
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = "Ubah nama platform", modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.Edit, contentDescription = "Ubah nama platform", modifier = Modifier.size(20.dp))
                     }
                     IconButton(
                         onClick = { onUpdatePlatform(plat.id, plat.name, !plat.hidden) }
                     ) {
                         Icon(
-                            imageVector = if (plat.hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            imageVector = if (plat.hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                             contentDescription = if (plat.hidden) "Tampilkan platform" else "Sembunyikan platform",
                             tint = if (plat.hidden) palette.expense else palette.income,
                             modifier = Modifier.size(20.dp)
@@ -634,7 +642,7 @@ private fun ActivityLogsSection(logs: List<ActivityLogEntry>) {
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
@@ -655,6 +663,7 @@ private fun ActivityLogsSection(logs: List<ActivityLogEntry>) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
+                    shadowElevation = 2.dp,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -670,7 +679,8 @@ private fun ActivityLogsSection(logs: List<ActivityLogEntry>) {
             items(logs, key = { it.id }) { entry ->
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    shadowElevation = 1.dp,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth()
                 ) {

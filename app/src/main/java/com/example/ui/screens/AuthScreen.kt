@@ -23,12 +23,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.LockPerson
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.automirrored.outlined.Login
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.LockPerson
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -49,7 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -63,9 +62,10 @@ import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOut
-import com.example.ui.theme.EmasAksen
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 
 @Composable
 fun AuthScreen(
@@ -98,16 +98,7 @@ fun AuthScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        palette.heroStart,
-                        palette.heroEnd,
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.background
-                    )
-                )
-            )
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center
@@ -125,9 +116,9 @@ fun AuthScreen(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    shadowElevation = 10.dp,
-                    border = BorderStroke(2.dp, EmasAksen.copy(alpha = 0.7f)),
+                    shape = RoundedCornerShape(22.dp),
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(2.dp, palette.goldAccent),
                     color = PutihBersih,
                     modifier = Modifier.size(92.dp)
                 ) {
@@ -138,23 +129,23 @@ fun AuthScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(6.dp)
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(16.dp))
                     )
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
                 Text(
                     text = "Kas Warung Nyanyak",
                     style = MaterialTheme.typography.displayMedium,
-                    color = PutihBersih,
+                    color = if (palette.isDark) MaterialTheme.colorScheme.onBackground else palette.primaryDark,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Keuangan Warung Makan Modern • Tunai, QRIS, Rekening & Makol",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = PutihBersih.copy(alpha = 0.9f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
             }
@@ -163,10 +154,10 @@ fun AuthScreen(
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(24.dp),
@@ -178,15 +169,15 @@ fun AuthScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     FeatureBullet(
-                        icon = Icons.Default.Sync,
+                        icon = Icons.Outlined.Sync,
                         text = "Sinkron otomatis real-time & tetap bisa mencatat saat sinyal jelek"
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     FeatureBullet(
-                        icon = Icons.Default.VerifiedUser,
+                        icon = Icons.Outlined.VerifiedUser,
                         text = "Akses khusus email terdaftar: CEO, Owner, dan Staf dengan hak akses terkunci"
                     )
 
@@ -194,19 +185,19 @@ fun AuthScreen(
                         Spacer(modifier = Modifier.height(16.dp))
                         Surface(
                             color = palette.expenseContainer,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = errorMessage ?: "",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = palette.expense,
+                                color = palette.expenseText,
                                 modifier = Modifier.padding(14.dp)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(22.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
 
                     Button(
                         onClick = {
@@ -230,21 +221,21 @@ fun AuthScreen(
                             )
                         },
                         enabled = !isLoading && !isCheckingAutoSignIn,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = PutihBersih
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(58.dp)
+                            .height(56.dp)
                             .testTag("google_sign_in_button")
                     ) {
                         if (isLoading || isCheckingAutoSignIn) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(22.dp),
                                 color = PutihBersih,
-                                strokeWidth = 3.dp
+                                strokeWidth = 2.5.dp
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
@@ -253,11 +244,11 @@ fun AuthScreen(
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Login,
+                                imageVector = Icons.AutoMirrored.Outlined.Login,
                                 contentDescription = null,
                                 modifier = Modifier.size(22.dp)
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = "Masuk dengan Google",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
@@ -277,6 +268,7 @@ private fun FeatureBullet(
     icon: ImageVector,
     text: String
 ) {
+    val palette = LocalWarungColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -285,14 +277,14 @@ private fun FeatureBullet(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .background(palette.goldContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
+                tint = palette.gold,
+                modifier = Modifier.size(20.dp)
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -326,28 +318,28 @@ fun AccessDeniedScreen(
     ) {
         Card(
             modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
         ) {
             Column(
                 modifier = Modifier
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
                     modifier = Modifier
-                        .size(68.dp)
+                        .size(64.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.LockPerson,
+                        imageVector = Icons.Outlined.LockPerson,
                         contentDescription = "Akses Ditolak",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(32.dp)
                     )
                 }
 
@@ -380,13 +372,17 @@ fun AccessDeniedScreen(
 
                 Button(
                     onClick = onRetry,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = PutihBersih
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
                         .testTag("retry_access_button")
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null)
+                    Icon(Icons.Outlined.Refresh, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Coba Cek Lagi", style = MaterialTheme.typography.titleMedium)
                 }
@@ -397,13 +393,15 @@ fun AccessDeniedScreen(
                     onClick = {
                         signOut(credentialManager, scope, onSignedOut)
                     },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = secondaryOutlinedColors(),
+                    border = secondaryOutlinedBorder(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
                         .testTag("switch_account_button")
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Ganti Akun Google", style = MaterialTheme.typography.titleMedium)
                 }

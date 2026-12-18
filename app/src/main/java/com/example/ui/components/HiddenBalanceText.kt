@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -15,10 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,10 +36,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.EmasAksen
 import com.example.ui.theme.EmasLatar
-import com.example.ui.theme.MaroonGelap
-import com.example.ui.theme.MaroonPrimary
+import com.example.ui.theme.InterFamily
+import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.util.Formatters
 
@@ -55,7 +54,7 @@ fun HiddenBalanceText(
     modifier: Modifier = Modifier,
     showEyeIcon: Boolean = false,
     eyeTint: Color = color,
-    textAlign: TextAlign = TextAlign.Start
+    textAlign: TextAlign = TextAlign.End
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -66,16 +65,20 @@ fun HiddenBalanceText(
     ) {
         AnimatedContent(
             targetState = isVisible,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(180)) },
             label = "hidden_balance"
         ) { revealed ->
             Text(
                 text = if (revealed) Formatters.formatRupiah(amount) else MASKED_RUPIAH,
-                style = style,
+                style = style.copy(
+                    fontFamily = InterFamily,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = color,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = textAlign
+                textAlign = textAlign,
+                modifier = Modifier.weight(1f, fill = false)
             )
         }
         if (showEyeIcon) {
@@ -87,7 +90,7 @@ fun HiddenBalanceText(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                    imageVector = if (isVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
                     contentDescription = if (isVisible) "Sembunyikan saldo" else "Tampilkan saldo selama 10 detik",
                     tint = eyeTint,
                     modifier = Modifier.size(20.dp)
@@ -102,12 +105,25 @@ fun BalanceEyePill(
     isVisible: Boolean,
     countdownSeconds: Int,
     onToggle: () -> Unit,
-    onLightBackground: Boolean = false,
+    onLightBackground: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val bgColor = if (onLightBackground) MaterialTheme.colorScheme.primaryContainer else PutihBersih.copy(alpha = 0.16f)
-    val contentColor = if (onLightBackground) MaterialTheme.colorScheme.primary else PutihBersih
-    val borderColor = if (onLightBackground) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else EmasAksen.copy(alpha = 0.55f)
+    val palette = LocalWarungColors.current
+    val bgColor = if (onLightBackground) {
+        palette.goldContainer
+    } else {
+        PutihBersih.copy(alpha = 0.16f)
+    }
+    val contentColor = if (onLightBackground) {
+        palette.gold
+    } else {
+        PutihBersih
+    }
+    val borderColor = if (onLightBackground) {
+        palette.goldAccent
+    } else {
+        palette.goldAccent.copy(alpha = 0.7f)
+    }
 
     Surface(
         onClick = onToggle,
@@ -118,10 +134,10 @@ fun BalanceEyePill(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
         ) {
             Icon(
-                imageVector = if (isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                imageVector = if (isVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
                 contentDescription = if (isVisible) "Sembunyikan saldo" else "Tampilkan saldo",
                 tint = contentColor,
                 modifier = Modifier.size(16.dp)
@@ -141,16 +157,17 @@ fun WnMonogramLogo(
     size: Dp = 36.dp,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalWarungColors.current
     Surface(
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.5.dp, EmasAksen),
+        border = BorderStroke(1.5.dp, palette.goldAccent),
         color = Color.Transparent,
         modifier = modifier.size(size)
     ) {
         Box(
             modifier = Modifier
                 .background(
-                    Brush.linearGradient(listOf(MaroonPrimary, MaroonGelap))
+                    Brush.linearGradient(listOf(palette.heroStart, palette.heroEnd))
                 ),
             contentAlignment = Alignment.Center
         ) {

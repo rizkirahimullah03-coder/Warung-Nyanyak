@@ -23,22 +23,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.Calculate
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.EventBusy
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.Calculate
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EventBusy
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -61,12 +61,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.NotificationKind
 import com.example.model.NotificationPreferences
 import com.example.model.WarungNotification
 import com.example.ui.theme.LocalWarungColors
+import com.example.ui.theme.rupiahTextStyle
 import com.example.util.Formatters
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,7 +115,7 @@ fun NotificationCenterSheet(
                         modifier = Modifier.testTag("notif_settings_back_button")
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Kembali ke daftar notifikasi"
                         )
                     }
@@ -150,7 +153,7 @@ fun NotificationCenterSheet(
                         modifier = Modifier.testTag("notif_settings_toggle_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Settings,
+                            imageVector = Icons.Outlined.Settings,
                             contentDescription = "Pengaturan notifikasi"
                         )
                     }
@@ -160,7 +163,7 @@ fun NotificationCenterSheet(
                     modifier = Modifier.testTag("notif_close_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
+                        imageVector = Icons.Outlined.Close,
                         contentDescription = "Tutup pemberitahuan"
                     )
                 }
@@ -186,7 +189,7 @@ fun NotificationCenterSheet(
                             modifier = Modifier.testTag("mark_all_notifications_read_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.DoneAll,
+                                imageVector = Icons.Outlined.DoneAll,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -272,15 +275,15 @@ private fun NotificationCardItem(
 
     val (icon, tint, iconBg) = when (kind) {
         NotificationKind.NEW_TX -> if (isIncomeLike) {
-            Triple(Icons.Default.AddCircle, palette.income, palette.incomeContainer)
+            Triple(Icons.Outlined.AddCircleOutline, palette.incomeText, palette.incomeContainer)
         } else {
-            Triple(Icons.Default.AddCircle, palette.expense, palette.expenseContainer)
+            Triple(Icons.Outlined.AddCircleOutline, palette.expenseText, palette.expenseContainer)
         }
-        NotificationKind.EDIT_TX -> Triple(Icons.Default.Edit, palette.gold, palette.goldContainer)
-        NotificationKind.DELETE_TX -> Triple(Icons.Default.DeleteOutline, palette.expense, palette.expenseContainer)
-        NotificationKind.RESTORE_TX -> Triple(Icons.Default.Restore, palette.income, palette.incomeContainer)
-        NotificationKind.DEBT_DUE -> Triple(Icons.Default.EventBusy, palette.gold, palette.goldContainer)
-        NotificationKind.CASH_CLOSING_DIFF -> Triple(Icons.Default.Calculate, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
+        NotificationKind.EDIT_TX -> Triple(Icons.Outlined.Edit, palette.gold, palette.goldContainer)
+        NotificationKind.DELETE_TX -> Triple(Icons.Outlined.DeleteOutline, palette.expenseText, palette.expenseContainer)
+        NotificationKind.RESTORE_TX -> Triple(Icons.Outlined.Restore, palette.incomeText, palette.incomeContainer)
+        NotificationKind.DEBT_DUE -> Triple(Icons.Outlined.EventBusy, palette.gold, palette.goldContainer)
+        NotificationKind.CASH_CLOSING_DIFF -> Triple(Icons.Outlined.Calculate, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
     }
 
     Surface(
@@ -374,7 +377,7 @@ private fun NotificationCardItem(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Icon(
-                                imageVector = if (nominalVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                imageVector = if (nominalVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
                                 contentDescription = if (nominalVisible) "Sembunyikan nominal" else "Lihat nominal",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(14.dp)
@@ -382,7 +385,7 @@ private fun NotificationCardItem(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = if (nominalVisible) Formatters.formatRupiahNoSpace(notification.amount) else "Rp •••••",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                style = rupiahTextStyle(fontSize = 11.sp, textAlign = TextAlign.Start),
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -395,7 +398,7 @@ private fun NotificationCardItem(
                             modifier = Modifier.testTag("mark_notif_read_${notification.id}")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.CheckCircle,
+                                imageVector = Icons.Outlined.CheckCircle,
                                 contentDescription = "Tandai dibaca",
                                 modifier = Modifier.size(15.dp)
                             )
@@ -491,9 +494,9 @@ private fun NotificationSettingsContent(
             Column(modifier = Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = if (hasPushPermission) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                        imageVector = if (hasPushPermission) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
                         contentDescription = null,
-                        tint = if (hasPushPermission) LocalWarungColors.current.income else MaterialTheme.colorScheme.primary,
+                        tint = if (hasPushPermission) LocalWarungColors.current.incomeText else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))

@@ -15,11 +15,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,12 +47,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.OrderStatus
 import com.example.model.OrderType
 import com.example.model.SalesOrder
 import com.example.model.UserRole
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.rupiahTextStyle
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -111,7 +115,7 @@ fun KasirOrdersSheet(
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Tutup")
+                    Icon(Icons.Outlined.Close, contentDescription = "Tutup")
                 }
             }
 
@@ -187,6 +191,7 @@ fun KasirOrdersSheet(
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -226,7 +231,7 @@ fun KasirOrdersSheet(
                                     )
                                     Text(
                                         text = Formatters.formatRupiah(order.finalTotal),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        style = rupiahTextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
@@ -235,7 +240,7 @@ fun KasirOrdersSheet(
                                     Text(
                                         text = "${order.orderStatusEnum.label} oleh ${order.cancelledByName}: ${order.cancelReason}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = palette.expense
+                                        color = palette.expenseText
                                     )
                                 }
 
@@ -251,7 +256,7 @@ fun KasirOrdersSheet(
                                                     .fillMaxWidth()
                                                     .heightIn(min = 48.dp)
                                             ) {
-                                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text("Lanjutkan di Kasir")
                                             }
@@ -259,11 +264,13 @@ fun KasirOrdersSheet(
                                         OrderStatus.PAID -> {
                                             OutlinedButton(
                                                 onClick = { onPrintOrder(order) },
+                                                colors = secondaryOutlinedColors(),
+                                                border = secondaryOutlinedBorder(),
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .heightIn(min = 48.dp)
                                             ) {
-                                                Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Outlined.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text("Cetak Struk")
                                             }
@@ -273,20 +280,24 @@ fun KasirOrdersSheet(
                                                         reasonInput = ""
                                                         actionTarget = order to OrderStatus.CANCELLED
                                                     },
+                                                    colors = secondaryOutlinedColors(),
+                                                    border = secondaryOutlinedBorder(),
                                                     modifier = Modifier.heightIn(min = 48.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Cancel, contentDescription = "Batalkan pesanan", tint = palette.expense, modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Outlined.Cancel, contentDescription = "Batalkan pesanan", tint = palette.expenseText, modifier = Modifier.size(18.dp))
                                                     Spacer(modifier = Modifier.width(4.dp))
-                                                    Text("Batal", color = palette.expense)
+                                                    Text("Batal", color = palette.expenseText)
                                                 }
                                                 OutlinedButton(
                                                     onClick = {
                                                         reasonInput = ""
                                                         actionTarget = order to OrderStatus.RETURNED
                                                     },
+                                                    colors = secondaryOutlinedColors(),
+                                                    border = BorderStroke(1.dp, palette.goldAccent),
                                                     modifier = Modifier.heightIn(min = 48.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Undo, contentDescription = "Retur pesanan", tint = palette.gold, modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Retur pesanan", tint = palette.gold, modifier = Modifier.size(18.dp))
                                                     Spacer(modifier = Modifier.width(4.dp))
                                                     Text("Retur", color = palette.gold)
                                                 }

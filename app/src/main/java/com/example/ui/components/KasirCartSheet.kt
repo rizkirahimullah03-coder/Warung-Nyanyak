@@ -19,13 +19,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.DiscountMode
 import com.example.model.FeeInputMode
 import com.example.model.OrderItemLine
@@ -69,6 +70,9 @@ import com.example.model.SalesOrder
 import com.example.model.UserRole
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.rupiahTextStyle
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 import java.util.Calendar
 import java.util.TimeZone
@@ -244,7 +248,7 @@ fun KasirCartSheet(
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Tutup")
+                    Icon(Icons.Outlined.Close, contentDescription = "Tutup")
                 }
             }
 
@@ -296,12 +300,12 @@ fun KasirCartSheet(
                                     }
                                 ) {
                                     Icon(
-                                        Icons.Default.EditNote,
+                                        Icons.AutoMirrored.Outlined.NoteAdd,
                                         contentDescription = "Tambah catatan ${item.menuName}"
                                     )
                                 }
                                 IconButton(onClick = { onUpdateQty(item.cartKey, -1) }) {
-                                    Icon(Icons.Default.Remove, contentDescription = "Kurangi ${item.menuName}")
+                                    Icon(Icons.Outlined.Remove, contentDescription = "Kurangi ${item.menuName}")
                                 }
                                 Text(
                                     text = item.qty.toString(),
@@ -309,7 +313,7 @@ fun KasirCartSheet(
                                     modifier = Modifier.padding(horizontal = 4.dp)
                                 )
                                 IconButton(onClick = { onUpdateQty(item.cartKey, 1) }) {
-                                    Icon(Icons.Default.Add, contentDescription = "Tambah ${item.menuName}")
+                                    Icon(Icons.Outlined.Add, contentDescription = "Tambah ${item.menuName}")
                                 }
                             }
                         }
@@ -403,11 +407,13 @@ fun KasirCartSheet(
                         OutlinedButton(
                             onClick = { showPickupDatePicker = true },
                             shape = RoundedCornerShape(12.dp),
+                            colors = secondaryOutlinedColors(),
+                            border = secondaryOutlinedBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
                         ) {
-                            Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Tanggal Ambil: ${Formatters.formatDateFullIndonesian(pickupDateKey)}")
                         }
@@ -565,8 +571,8 @@ fun KasirCartSheet(
                                 text = Formatters.formatRupiah(
                                     if (cashReceived >= targetCollectNow) singleChange else (targetCollectNow - cashReceived)
                                 ),
-                                fontWeight = FontWeight.Bold,
-                                color = if (cashReceived >= targetCollectNow) palette.income else palette.expense
+                                style = rupiahTextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                                color = if (cashReceived >= targetCollectNow) palette.incomeText else palette.expenseText
                             )
                         }
                     }
@@ -621,7 +627,8 @@ fun KasirCartSheet(
                                 text = Formatters.formatRupiah(
                                     if (splitTotalEntered >= targetCollectNow) splitChange else (targetCollectNow - splitTotalEntered)
                                 ),
-                                fontWeight = FontWeight.Bold
+                                style = rupiahTextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                                color = if (splitTotalEntered >= targetCollectNow) palette.incomeText else palette.expenseText
                             )
                         }
                     }
@@ -654,12 +661,14 @@ fun KasirCartSheet(
                     },
                     enabled = !isSaving,
                     shape = RoundedCornerShape(14.dp),
+                    colors = secondaryOutlinedColors(),
+                    border = secondaryOutlinedBorder(enabled = !isSaving),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 52.dp)
                         .testTag("kasir_save_draft_button")
                 ) {
-                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Simpan Sementara")
                 }
@@ -754,7 +763,7 @@ fun KasirCartSheet(
                         .heightIn(min = 52.dp)
                         .testTag("kasir_pay_button")
                 ) {
-                    Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(if (isSaving) "Menyimpan..." else "Bayar & Simpan")
                 }
@@ -861,8 +870,10 @@ private fun SummaryPairRow(label: String, value: String, bold: Boolean = false) 
         )
         Text(
             text = value,
-            style = if (bold) MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
-            else MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+            style = rupiahTextStyle(
+                fontSize = if (bold) 16.sp else 14.sp,
+                fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.SemiBold
+            )
         )
     }
 }

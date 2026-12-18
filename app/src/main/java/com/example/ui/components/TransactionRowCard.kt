@@ -16,25 +16,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.DeliveryDining
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Fastfood
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.LocalCafe
-import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.ShoppingBag
-import androidx.compose.material.icons.filled.ShoppingBasket
-import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DeliveryDining
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Fastfood
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.LocalCafe
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.ShoppingBasket
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,10 +53,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.EntryKind
 import com.example.model.TransactionType
 import com.example.model.WarungTransaction
 import com.example.ui.theme.LocalWarungColors
+import com.example.ui.theme.rupiahTextStyle
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 
 @Composable
@@ -78,8 +82,8 @@ fun TransactionRowCard(
     val isIncome = transaction.transactionType == TransactionType.PEMASUKAN
     val accentColor = when {
         isTransfer -> palette.gold
-        isIncome -> palette.income
-        else -> palette.expense
+        isIncome -> palette.incomeText
+        else -> palette.expenseText
     }
     val accentBg = when {
         isTransfer -> palette.goldContainer
@@ -93,10 +97,10 @@ fun TransactionRowCard(
                 onEdit()
             }
         },
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -194,9 +198,8 @@ fun TransactionRowCard(
                     }
                     Text(
                         text = prefix + Formatters.formatRupiah(transaction.amount),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = accentColor,
-                        textAlign = TextAlign.End
+                        style = rupiahTextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                        color = accentColor
                     )
                     if (transaction.isMakol && transaction.platformFee > 0L) {
                         Text(
@@ -258,10 +261,11 @@ fun TransactionRowCard(
                         onClick = onViewPhoto,
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder()
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Image,
+                            imageVector = Icons.Outlined.Image,
                             contentDescription = "Lihat Foto Nota",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
@@ -281,12 +285,15 @@ fun TransactionRowCard(
                     if (onRestore != null) {
                         OutlinedButton(
                             onClick = onRestore,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.income),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = palette.incomeText
+                            ),
                             border = BorderStroke(1.dp, palette.income),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Pulihkan")
                         }
@@ -294,12 +301,12 @@ fun TransactionRowCard(
                     if (canDeletePermanently && onDeletePermanent != null) {
                         OutlinedButton(
                             onClick = onDeletePermanent,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                            colors = secondaryOutlinedColors(),
+                            border = secondaryOutlinedBorder(),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Hapus Permanen")
                         }
@@ -314,7 +321,7 @@ fun TransactionRowCard(
                     if (showPrintAction && onPrint != null) {
                         IconButton(onClick = onPrint) {
                             Icon(
-                                imageVector = Icons.Default.Print,
+                                imageVector = Icons.Outlined.Print,
                                 contentDescription = "Cetak struk transaksi",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -323,7 +330,7 @@ fun TransactionRowCard(
                     if (canEditOrDelete && transaction.entryKindEnum == EntryKind.OPERASIONAL) {
                         IconButton(onClick = onEdit) {
                             Icon(
-                                imageVector = Icons.Default.Edit,
+                                imageVector = Icons.Outlined.Edit,
                                 contentDescription = "Ubah transaksi",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -332,7 +339,7 @@ fun TransactionRowCard(
                     if (canEditOrDelete) {
                         IconButton(onClick = onDelete) {
                             Icon(
-                                imageVector = Icons.Default.DeleteOutline,
+                                imageVector = Icons.Outlined.DeleteOutline,
                                 contentDescription = "Hapus transaksi",
                                 tint = palette.expense
                             )
@@ -345,19 +352,19 @@ fun TransactionRowCard(
 }
 
 private fun categoryIcon(category: String, entryKind: EntryKind): ImageVector {
-    if (entryKind == EntryKind.PINDAH_DANA) return Icons.Default.SwapHoriz
-    if (entryKind == EntryKind.PRIBADI) return Icons.Default.AccountBalanceWallet
+    if (entryKind == EntryKind.PINDAH_DANA) return Icons.Outlined.SwapHoriz
+    if (entryKind == EntryKind.PRIBADI) return Icons.Outlined.AccountBalanceWallet
     return when {
-        category.equals("Makol", ignoreCase = true) -> Icons.Default.DeliveryDining
-        category == "Makanan" -> Icons.Default.Fastfood
-        category == "Minuman" -> Icons.Default.LocalCafe
-        category == "Pesanan" -> Icons.Default.ShoppingBag
-        category == "Bahan Baku" -> Icons.Default.ShoppingBasket
-        category == "Gas" -> Icons.Default.LocalFireDepartment
-        category == "Gaji" -> Icons.Default.Groups
-        category == "Listrik & Air" -> Icons.Default.Bolt
-        category == "Sewa" -> Icons.Default.Home
-        category == "Kemasan" -> Icons.Default.Inventory2
-        else -> Icons.AutoMirrored.Filled.ReceiptLong
+        category.equals("Makol", ignoreCase = true) -> Icons.Outlined.DeliveryDining
+        category == "Makanan" -> Icons.Outlined.Fastfood
+        category == "Minuman" -> Icons.Outlined.LocalCafe
+        category == "Pesanan" -> Icons.Outlined.ShoppingBag
+        category == "Bahan Baku" -> Icons.Outlined.ShoppingBasket
+        category == "Gas" -> Icons.Outlined.LocalFireDepartment
+        category == "Gaji" -> Icons.Outlined.Groups
+        category == "Listrik & Air" -> Icons.Outlined.Bolt
+        category == "Sewa" -> Icons.Outlined.Home
+        category == "Kemasan" -> Icons.Outlined.Inventory2
+        else -> Icons.AutoMirrored.Outlined.ReceiptLong
     }
 }

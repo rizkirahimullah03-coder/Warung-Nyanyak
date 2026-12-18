@@ -21,15 +21,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,6 +65,8 @@ import com.example.model.UserRole
 import com.example.model.WarungUser
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,7 +116,7 @@ fun AccessManagerSheet(
                     style = MaterialTheme.typography.headlineMedium
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Tutup")
+                    Icon(Icons.Outlined.Close, contentDescription = "Tutup")
                 }
             }
 
@@ -137,7 +139,7 @@ fun AccessManagerSheet(
                             .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Person, contentDescription = null, tint = PutihBersih)
+                        Icon(Icons.Outlined.Person, contentDescription = null, tint = PutihBersih)
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -171,7 +173,7 @@ fun AccessManagerSheet(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Icon(
-                            imageVector = Icons.Default.DarkMode,
+                            imageVector = Icons.Outlined.DarkMode,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary
                         )
@@ -203,7 +205,7 @@ fun AccessManagerSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
-                        Icon(Icons.Default.Info, contentDescription = null, tint = palette.gold, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Info, contentDescription = null, tint = palette.gold, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Aturan peran dikunci langsung di server Firestore. CEO utama ($FIRST_CEO_EMAIL) otomatis aktif sejak login pertama.",
@@ -230,7 +232,7 @@ fun AccessManagerSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Default.AdminPanelSettings,
+                                imageVector = Icons.Outlined.AdminPanelSettings,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp)
@@ -257,7 +259,7 @@ fun AccessManagerSheet(
                                             Text(
                                                 text = "Nonaktif",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = palette.expense,
+                                                color = palette.expenseText,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
@@ -266,10 +268,10 @@ fun AccessManagerSheet(
                             }
                             if (!isMainCeo) {
                                 IconButton(onClick = { editingUser = u }, enabled = !isSaving) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Ubah peran ${u.email}", modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Outlined.Edit, contentDescription = "Ubah peran ${u.email}", modifier = Modifier.size(20.dp))
                                 }
                                 IconButton(onClick = { deletingUser = u }, enabled = !isSaving) {
-                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus ${u.email}", tint = palette.expense, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus ${u.email}", tint = palette.expenseText, modifier = Modifier.size(20.dp))
                                 }
                             }
                         }
@@ -343,7 +345,7 @@ fun AccessManagerSheet(
                         .heightIn(min = 52.dp)
                         .testTag("add_email_button")
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
+                    Icon(Icons.Outlined.Add, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Simpan Akun & Peran", style = MaterialTheme.typography.titleMedium)
                 }
@@ -356,14 +358,14 @@ fun AccessManagerSheet(
             OutlinedButton(
                 onClick = onSignOut,
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                border = secondaryOutlinedBorder(),
+                colors = secondaryOutlinedColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)
                     .testTag("sign_out_button")
             ) {
-                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
+                Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Keluar dari Akun", style = MaterialTheme.typography.titleMedium)
             }

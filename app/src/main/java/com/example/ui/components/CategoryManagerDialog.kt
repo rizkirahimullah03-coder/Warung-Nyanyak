@@ -16,11 +16,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -81,7 +81,7 @@ fun CategoryManagerDialog(
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Tutup")
+                    Icon(Icons.Outlined.Close, contentDescription = "Tutup")
                 }
             }
         },
@@ -134,7 +134,7 @@ fun CategoryManagerDialog(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
                         modifier = Modifier.heightIn(min = 52.dp)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Tambah kategori")
+                        Icon(Icons.Outlined.Add, contentDescription = "Tambah kategori")
                     }
                 }
 
@@ -182,7 +182,7 @@ fun CategoryManagerDialog(
                                     enabled = !isSaving
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Edit,
+                                        imageVector = Icons.Outlined.Edit,
                                         contentDescription = "Ubah nama ${cat.name}",
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -194,9 +194,9 @@ fun CategoryManagerDialog(
                                     enabled = !isSaving
                                 ) {
                                     Icon(
-                                        imageVector = if (cat.hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        imageVector = if (cat.hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                                         contentDescription = if (cat.hidden) "Tampilkan ${cat.name}" else "Sembunyikan ${cat.name}",
-                                        tint = if (cat.hidden) MaterialTheme.colorScheme.primary else palette.income,
+                                        tint = if (cat.hidden) MaterialTheme.colorScheme.primary else palette.incomeText,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -288,7 +288,7 @@ fun QuickAddCategoryDialog(
                 enabled = name.isNotBlank() && !isSaving,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Tambah")
             }

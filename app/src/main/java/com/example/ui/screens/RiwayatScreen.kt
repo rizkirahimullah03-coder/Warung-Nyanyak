@@ -19,13 +19,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.PaymentMethod
 import com.example.model.TransactionType
 import com.example.model.UserRole
@@ -59,6 +60,7 @@ import com.example.model.WarungTransaction
 import com.example.ui.components.TransactionRowCard
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.rupiahTextStyle
 import com.example.util.Formatters
 import com.example.viewmodel.HistoryTypeFilter
 
@@ -124,7 +126,7 @@ fun RiwayatScreen(
                                 .heightIn(min = 52.dp)
                                 .testTag("staf_add_income_button")
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Pemasukan", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -137,7 +139,7 @@ fun RiwayatScreen(
                                 .heightIn(min = 52.dp)
                                 .testTag("staf_add_expense_button")
                         ) {
-                            Icon(Icons.Default.Remove, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.Remove, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Pengeluaran", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -154,9 +156,9 @@ fun RiwayatScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                        imageVector = Icons.AutoMirrored.Outlined.ReceiptLong,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                        tint = palette.goldAccent,
                         modifier = Modifier.size(54.dp)
                     )
                     Spacer(modifier = Modifier.height(10.dp))
@@ -237,7 +239,7 @@ fun RiwayatScreen(
                             .heightIn(min = 48.dp)
                             .testTag("tx_add_income_button")
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Pemasukan", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -251,7 +253,7 @@ fun RiwayatScreen(
                             .heightIn(min = 48.dp)
                             .testTag("tx_add_expense_button")
                     ) {
-                        Icon(Icons.Default.Remove, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Remove, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Pengeluaran", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -269,12 +271,12 @@ fun RiwayatScreen(
                         )
                     },
                     leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = "Cari", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Outlined.Search, contentDescription = "Cari", tint = MaterialTheme.colorScheme.primary)
                     },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Bersihkan pencarian")
+                                Icon(Icons.Outlined.Clear, contentDescription = "Bersihkan pencarian")
                             }
                         }
                     },
@@ -303,7 +305,7 @@ fun RiwayatScreen(
                             selected = typeFilter == filter,
                             onClick = { onTypeFilterChange(filter) },
                             leadingIcon = if (filter == HistoryTypeFilter.SAMPAH) {
-                                { Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                { Icon(Icons.Outlined.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp)) }
                             } else null,
                             label = { Text(chipLabel, style = MaterialTheme.typography.labelLarge) },
                             colors = FilterChipDefaults.filterChipColors(
@@ -397,13 +399,13 @@ fun RiwayatScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "+${Formatters.formatCompactRupiah(totalMasuk)}",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = palette.income
+                        style = rupiahTextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                        color = palette.incomeText
                     )
                     Text(
                         text = "-${Formatters.formatCompactRupiah(totalKeluar)}",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = palette.expense
+                        style = rupiahTextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                        color = palette.expenseText
                     )
                 }
             }
@@ -418,9 +420,9 @@ fun RiwayatScreen(
                 verticalArrangement = Arrangement.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.SearchOff,
+                    imageVector = Icons.Outlined.SearchOff,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                    tint = palette.goldAccent,
                     modifier = Modifier.size(56.dp)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -485,7 +487,7 @@ fun RiwayatScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = Formatters.formatRupiah(tx.amount),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = rupiahTextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Start),
                         color = MaterialTheme.colorScheme.primary
                     )
                     if (tx.note.isNotBlank()) {

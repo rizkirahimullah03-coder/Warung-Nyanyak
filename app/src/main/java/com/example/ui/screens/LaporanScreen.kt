@@ -26,18 +26,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.DeliveryDining
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.TableView
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.DeliveryDining
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.TableView
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.ActivityLogEntry
 import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
@@ -92,6 +93,9 @@ import com.example.model.WarungTransaction
 import com.example.model.WarungUser
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.rupiahTextStyle
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 import com.example.util.ReportExporter
 import com.example.viewmodel.CategoryBreakdown
@@ -252,6 +256,7 @@ fun LaporanScreen(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -276,7 +281,7 @@ fun LaporanScreen(
                             }
                         }
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Sebelumnya")
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Sebelumnya")
                     }
 
                     Row(
@@ -290,7 +295,7 @@ fun LaporanScreen(
                     ) {
                         if (period == ReportPeriod.HARIAN) {
                             Icon(
-                                imageVector = Icons.Default.CalendarToday,
+                                imageVector = Icons.Outlined.CalendarToday,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
@@ -319,7 +324,7 @@ fun LaporanScreen(
                             }
                         }
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Berikutnya")
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Berikutnya")
                     }
                 }
             }
@@ -343,19 +348,19 @@ fun LaporanScreen(
                     ReportMetricBox(
                         label = "Pemasukan",
                         amount = totalPemasukan,
-                        color = palette.income,
+                        color = palette.incomeText,
                         modifier = Modifier.weight(1f)
                     )
                     ReportMetricBox(
                         label = "Pengeluaran",
                         amount = totalPengeluaran,
-                        color = palette.expense,
+                        color = palette.expenseText,
                         modifier = Modifier.weight(1f)
                     )
                 }
                 Surface(
                     color = if (labaBersih >= 0) palette.incomeContainer else palette.expenseContainer,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(
                         1.dp,
                         (if (labaBersih >= 0) palette.income else palette.expense).copy(alpha = 0.35f)
@@ -383,9 +388,8 @@ fun LaporanScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = Formatters.formatRupiah(labaBersih),
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                            color = if (labaBersih >= 0) palette.income else palette.expense,
-                            textAlign = TextAlign.End
+                            style = rupiahTextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
+                            color = if (labaBersih >= 0) palette.incomeText else palette.expenseText
                         )
                     }
                 }
@@ -412,9 +416,10 @@ fun LaporanScreen(
         // Ekspor Excel, PDF, Cetak (A4/58mm), dan Cadangan Data JSON (CEO)
         item {
             Card(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -476,7 +481,7 @@ fun LaporanScreen(
                                 .heightIn(min = 54.dp)
                                 .testTag("export_excel_button")
                         ) {
-                            Icon(Icons.Default.TableView, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.TableView, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Ekspor Excel",
@@ -524,7 +529,7 @@ fun LaporanScreen(
                                 .heightIn(min = 54.dp)
                                 .testTag("export_pdf_button")
                         ) {
-                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Ekspor PDF",
@@ -540,14 +545,14 @@ fun LaporanScreen(
                     OutlinedButton(
                         onClick = { onPrintReport(period.label, periodSubtitle) },
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                        border = secondaryOutlinedBorder(),
+                        colors = secondaryOutlinedColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
                             .testTag("print_report_button")
                     ) {
-                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Cetak Laporan (A4 / Thermal 58 mm)")
                     }
@@ -587,12 +592,14 @@ fun LaporanScreen(
                             },
                             enabled = !isExporting,
                             shape = RoundedCornerShape(14.dp),
+                            border = secondaryOutlinedBorder(enabled = !isExporting),
+                            colors = secondaryOutlinedColors(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp)
                                 .testTag("download_backup_button")
                         ) {
-                            Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Unduh Cadangan Data Lengkap (.json)")
                         }
@@ -605,7 +612,8 @@ fun LaporanScreen(
             CategoryBreakdownCard(
                 title = "Rincian Pemasukan per Kategori",
                 items = incomeBreakdown,
-                accentColor = palette.income
+                accentColor = palette.income,
+                textColor = palette.incomeText
             )
         }
 
@@ -613,7 +621,8 @@ fun LaporanScreen(
             CategoryBreakdownCard(
                 title = "Rincian Pengeluaran per Kategori",
                 items = expenseBreakdown,
-                accentColor = palette.expense
+                accentColor = palette.expense,
+                textColor = palette.expenseText
             )
         }
         }
@@ -661,7 +670,7 @@ fun LaporanScreen(
             containerColor = MaterialTheme.colorScheme.surface,
             icon = {
                 Icon(
-                    imageVector = Icons.Default.Description,
+                    imageVector = Icons.Outlined.Description,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(34.dp)
@@ -681,7 +690,7 @@ fun LaporanScreen(
                         readyReportFile = null
                     }
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Kirim / Buka")
                 }
@@ -690,9 +699,11 @@ fun LaporanScreen(
                 OutlinedButton(
                     onClick = {
                         saveDocumentLauncher.launch(report.file.name)
-                    }
+                    },
+                    colors = secondaryOutlinedColors(),
+                    border = secondaryOutlinedBorder()
                 ) {
-                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Simpan ke HP")
                 }
@@ -711,9 +722,10 @@ private fun MakolSummaryCard(
     val totalNet = remember(makolBreakdown) { makolBreakdown.sumOf { it.netTotal } }
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.5f)),
+        border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.6f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("makol_report_card")
@@ -727,7 +739,7 @@ private fun MakolSummaryCard(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Default.DeliveryDining,
+                            imageVector = Icons.Outlined.DeliveryDining,
                             contentDescription = null,
                             tint = palette.gold,
                             modifier = Modifier.size(20.dp)
@@ -767,9 +779,9 @@ private fun MakolSummaryCard(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         MakolMetricLine("Total Kotor Makol", Formatters.formatRupiah(totalGross), MaterialTheme.colorScheme.onSurface)
-                        MakolMetricLine("Total Potongan Platform", "-${Formatters.formatRupiah(totalFee)}", palette.expense)
-                        HorizontalDivider(color = palette.gold.copy(alpha = 0.35f))
-                        MakolMetricLine("Total Bersih Makol", Formatters.formatRupiah(totalNet), palette.income, bold = true)
+                        MakolMetricLine("Total Potongan Platform", "-${Formatters.formatRupiah(totalFee)}", palette.expenseText)
+                        HorizontalDivider(color = palette.goldAccent.copy(alpha = 0.35f))
+                        MakolMetricLine("Total Bersih Makol", Formatters.formatRupiah(totalNet), palette.incomeText, bold = true)
                     }
                 }
 
@@ -807,9 +819,8 @@ private fun MakolSummaryCard(
                             )
                             Text(
                                 text = Formatters.formatRupiah(row.netTotal),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = palette.income,
-                                textAlign = TextAlign.End
+                                style = rupiahTextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                                color = palette.incomeText
                             )
                         }
                     }
@@ -837,11 +848,11 @@ private fun MakolMetricLine(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(
+            style = rupiahTextStyle(
+                fontSize = 14.sp,
                 fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold
             ),
-            color = color,
-            textAlign = TextAlign.End
+            color = color
         )
     }
 }
@@ -854,9 +865,10 @@ private fun ReportMetricBox(
     modifier: Modifier = Modifier
 ) {
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = modifier
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -868,9 +880,8 @@ private fun ReportMetricBox(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = Formatters.formatRupiah(amount),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                style = rupiahTextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold),
                 color = color,
-                textAlign = TextAlign.End,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth()
@@ -896,9 +907,10 @@ private fun ReportBarChartCard(
     val emptyBarColor = MaterialTheme.colorScheme.surfaceVariant
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -923,9 +935,9 @@ private fun ReportBarChartCard(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(
-                        imageVector = Icons.Default.BarChart,
+                        imageVector = Icons.Outlined.BarChart,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                        tint = palette.goldAccent,
                         modifier = Modifier.size(42.dp)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -1046,12 +1058,14 @@ private fun LegendDot(label: String, color: Color) {
 private fun CategoryBreakdownCard(
     title: String,
     items: List<CategoryBreakdown>,
-    accentColor: Color
+    accentColor: Color,
+    textColor: Color = accentColor
 ) {
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -1079,9 +1093,8 @@ private fun CategoryBreakdownCard(
                             )
                             Text(
                                 text = "${Formatters.formatRupiah(item.total)} (${(item.percentage * 100).toInt()}%)",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = accentColor,
-                                textAlign = TextAlign.End
+                                style = rupiahTextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                                color = textColor
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))

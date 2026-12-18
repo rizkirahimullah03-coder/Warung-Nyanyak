@@ -30,18 +30,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeliveryDining
-import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DeliveryDining
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -86,6 +86,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,6 +99,9 @@ import com.example.model.WarungCategory
 import com.example.model.WarungTransaction
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.rupiahTextStyle
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 import com.example.util.ReceiptImageHelper
 import kotlinx.coroutines.Dispatchers
@@ -301,7 +305,7 @@ fun TransactionFormSheet(
                     style = MaterialTheme.typography.headlineMedium
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Tutup")
+                    Icon(Icons.Outlined.Close, contentDescription = "Tutup")
                 }
             }
 
@@ -393,7 +397,8 @@ fun TransactionFormSheet(
                 onClick = { if (userRole != UserRole.STAF) showDatePicker = true },
                 enabled = userRole != UserRole.STAF,
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                colors = secondaryOutlinedColors(),
+                border = secondaryOutlinedBorder(enabled = userRole != UserRole.STAF),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -401,7 +406,7 @@ fun TransactionFormSheet(
                     .testTag("date_picker_button")
             ) {
                 Icon(
-                    imageVector = Icons.Default.CalendarToday,
+                    imageVector = Icons.Outlined.CalendarToday,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
@@ -436,13 +441,13 @@ fun TransactionFormSheet(
                     Text(
                         text = "Rp ",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = if (selectedType == TransactionType.PEMASUKAN) palette.income else MaterialTheme.colorScheme.primary
+                        color = if (selectedType == TransactionType.PEMASUKAN) palette.incomeText else MaterialTheme.colorScheme.primary
                     )
                 },
                 placeholder = { Text("0", style = MaterialTheme.typography.headlineMedium) },
-                textStyle = MaterialTheme.typography.headlineLarge.copy(
+                textStyle = rupiahTextStyle(
                     fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold
+                    textAlign = TextAlign.Start
                 ),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -519,7 +524,7 @@ fun TransactionFormSheet(
                         onClick = { showCategoryManager = true },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Kelola Kategori", style = MaterialTheme.typography.labelMedium)
                     }
@@ -551,12 +556,12 @@ fun TransactionFormSheet(
                             )
                         },
                         leadingIcon = if (isSelected) {
-                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                            { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
                         } else null,
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = if (selectedType == TransactionType.PEMASUKAN) palette.incomeContainer else MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = if (selectedType == TransactionType.PEMASUKAN) palette.income else MaterialTheme.colorScheme.primary,
-                            selectedLeadingIconColor = if (selectedType == TransactionType.PEMASUKAN) palette.income else MaterialTheme.colorScheme.primary
+                            selectedLabelColor = if (selectedType == TransactionType.PEMASUKAN) palette.incomeText else MaterialTheme.colorScheme.primary,
+                            selectedLeadingIconColor = if (selectedType == TransactionType.PEMASUKAN) palette.incomeText else MaterialTheme.colorScheme.primary
                         )
                     )
                 }
@@ -573,7 +578,7 @@ fun TransactionFormSheet(
                         },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Default.Add,
+                                imageVector = Icons.Outlined.Add,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
@@ -602,7 +607,7 @@ fun TransactionFormSheet(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.DeliveryDining,
+                                imageVector = Icons.Outlined.DeliveryDining,
                                 contentDescription = null,
                                 tint = palette.gold,
                                 modifier = Modifier.size(20.dp)
@@ -642,7 +647,7 @@ fun TransactionFormSheet(
                                     label = { Text("+ Platform", color = MaterialTheme.colorScheme.primary) },
                                     leadingIcon = {
                                         Icon(
-                                            Icons.Default.Add,
+                                            Icons.Outlined.Add,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(16.dp)
@@ -716,9 +721,9 @@ fun TransactionFormSheet(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 MakolPreviewRow("Pemasukan Kotor", Formatters.formatRupiah(grossAmount), MaterialTheme.colorScheme.onSurface)
-                                MakolPreviewRow("Potongan ($selectedPlatform)", "-${Formatters.formatRupiah(computedPlatformFee)}", palette.expense)
+                                MakolPreviewRow("Potongan ($selectedPlatform)", "-${Formatters.formatRupiah(computedPlatformFee)}", palette.expenseText)
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                                MakolPreviewRow("Pemasukan Bersih", Formatters.formatRupiah(computedNetAmount), palette.income, bold = true)
+                                MakolPreviewRow("Pemasukan Bersih", Formatters.formatRupiah(computedNetAmount), palette.incomeText, bold = true)
                             }
                         }
                     }
@@ -744,10 +749,10 @@ fun TransactionFormSheet(
                         rowMethods.forEach { method ->
                             val selected = selectedPayment == method
                             val icon = when (method) {
-                                PaymentMethod.TUNAI -> Icons.Default.Payments
-                                PaymentMethod.QRIS -> Icons.Default.QrCode2
-                                PaymentMethod.TRANSFER -> Icons.Default.AccountBalance
-                                PaymentMethod.SALDO_PLATFORM -> Icons.Default.DeliveryDining
+                                PaymentMethod.TUNAI -> Icons.Outlined.Payments
+                                PaymentMethod.QRIS -> Icons.Outlined.QrCode2
+                                PaymentMethod.TRANSFER -> Icons.Outlined.AccountBalance
+                                PaymentMethod.SALDO_PLATFORM -> Icons.Outlined.DeliveryDining
                             }
                             OutlinedButton(
                                 onClick = { selectedPayment = method },
@@ -830,13 +835,15 @@ fun TransactionFormSheet(
                     },
                     enabled = !isProcessingPhoto,
                     shape = RoundedCornerShape(14.dp),
+                    colors = secondaryOutlinedColors(),
+                    border = secondaryOutlinedBorder(enabled = !isProcessingPhoto),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 50.dp)
                         .testTag("pick_receipt_photo_button")
                 ) {
-                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Galeri Foto", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -853,13 +860,15 @@ fun TransactionFormSheet(
                     },
                     enabled = !isProcessingPhoto,
                     shape = RoundedCornerShape(14.dp),
+                    colors = secondaryOutlinedColors(),
+                    border = secondaryOutlinedBorder(enabled = !isProcessingPhoto),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 50.dp)
                         .testTag("take_receipt_photo_button")
                 ) {
-                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Kamera", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -903,7 +912,7 @@ fun TransactionFormSheet(
                             )
                         }
                         IconButton(onClick = { receiptPhotoBase64 = "" }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Hapus foto nota", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus foto nota", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -1082,7 +1091,8 @@ private fun MakolPreviewRow(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(
+            style = rupiahTextStyle(
+                fontSize = 14.sp,
                 fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold
             ),
             color = color

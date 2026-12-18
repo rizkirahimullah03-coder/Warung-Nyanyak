@@ -20,12 +20,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,13 +52,16 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.OrderStatus
 import com.example.model.SalesOrder
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.rupiahTextStyle
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 import com.example.viewmodel.HourlySalesPoint
 import com.example.viewmodel.MenuCategorySalesRow
@@ -138,6 +141,7 @@ private fun SalesOverviewCard(summary: SalesReportSummary) {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(16.dp),
+                shadowElevation = 2.dp,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.weight(1f)
             ) {
@@ -150,9 +154,8 @@ private fun SalesOverviewCard(summary: SalesReportSummary) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = Formatters.formatRupiah(summary.netRevenue),
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = palette.income,
-                        textAlign = TextAlign.End,
+                        style = rupiahTextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                        color = palette.incomeText,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
@@ -166,6 +169,7 @@ private fun SalesOverviewCard(summary: SalesReportSummary) {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(16.dp),
+                shadowElevation = 2.dp,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.weight(1f)
             ) {
@@ -178,16 +182,15 @@ private fun SalesOverviewCard(summary: SalesReportSummary) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = Formatters.formatRupiah(summary.totalCost),
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = palette.expense,
-                        textAlign = TextAlign.End,
+                        style = rupiahTextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                        color = palette.expenseText,
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (summary.cancelledOrReturnedCount > 0) {
                         Text(
                             text = "${summary.cancelledOrReturnedCount} batal/retur",
                             style = MaterialTheme.typography.labelSmall,
-                            color = palette.expense
+                            color = palette.expenseText
                         )
                     } else {
                         Text(
@@ -202,7 +205,7 @@ private fun SalesOverviewCard(summary: SalesReportSummary) {
 
         Surface(
             color = if (summary.grossProfit >= 0) palette.incomeContainer else palette.expenseContainer,
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             border = BorderStroke(
                 1.dp,
                 (if (summary.grossProfit >= 0) palette.income else palette.expense).copy(alpha = 0.35f)
@@ -231,9 +234,8 @@ private fun SalesOverviewCard(summary: SalesReportSummary) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = Formatters.formatRupiah(summary.grossProfit),
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = if (summary.grossProfit >= 0) palette.income else palette.expense,
-                    textAlign = TextAlign.End
+                    style = rupiahTextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
+                    color = if (summary.grossProfit >= 0) palette.incomeText else palette.expenseText
                 )
             }
         }
@@ -247,14 +249,15 @@ private fun HourlySalesCard(points: List<HourlySalesPoint>) {
     val peakHour = remember(points) { points.filter { it.revenue > 0L }.maxByOrNull { it.revenue } }
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text("Penjualan per Jam", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
@@ -295,7 +298,7 @@ private fun HourlySalesCard(points: List<HourlySalesPoint>) {
                                 Text(
                                     text = Formatters.formatCompactRupiah(pt.revenue),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = palette.income,
+                                    color = palette.incomeText,
                                     maxLines = 1
                                 )
                             } else {
@@ -344,14 +347,15 @@ private fun CategorySalesCard(rows: List<MenuCategorySalesRow>) {
     val totalRev = remember(rows) { rows.sumOf { it.netRevenue }.coerceAtLeast(1L) }
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Restaurant, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.Restaurant, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Penjualan per Kategori Menu", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
             }
@@ -376,7 +380,7 @@ private fun CategorySalesCard(rows: List<MenuCategorySalesRow>) {
                             )
                             Text(
                                 text = Formatters.formatRupiah(row.netRevenue),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                style = rupiahTextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             )
                         }
                         LinearProgressIndicator(
@@ -404,14 +408,15 @@ private fun CategorySalesCard(rows: List<MenuCategorySalesRow>) {
 private fun MenuRankingCard(rows: List<MenuSalesRow>) {
     val palette = LocalWarungColors.current
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.LocalFireDepartment, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Menu Terlaris & Laba per Menu", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
             }
@@ -466,12 +471,12 @@ private fun MenuRankingCard(rows: List<MenuSalesRow>) {
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 text = Formatters.formatRupiah(row.netRevenue),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                style = rupiahTextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             )
                             Text(
                                 text = "Laba ${Formatters.formatRupiah(row.grossProfit)}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (row.grossProfit >= 0) palette.income else palette.expense
+                                color = if (row.grossProfit >= 0) palette.incomeText else palette.expenseText
                             )
                         }
                     }
@@ -494,6 +499,7 @@ private fun SalesOrderReportRow(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -518,9 +524,9 @@ private fun SalesOrderReportRow(
                         text = order.orderStatusEnum.label,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = when (order.orderStatusEnum) {
-                            OrderStatus.PAID -> palette.income
+                            OrderStatus.PAID -> palette.incomeText
                             OrderStatus.DRAFT -> palette.gold
-                            else -> palette.expense
+                            else -> palette.expenseText
                         },
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
@@ -541,34 +547,40 @@ private fun SalesOrderReportRow(
                 )
                 Text(
                     text = Formatters.formatRupiah(order.finalTotal),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    style = rupiahTextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 )
             }
             if (order.orderStatusEnum == OrderStatus.PAID) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = onPrint,
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
                     ) {
-                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Cetak")
                     }
                     OutlinedButton(
                         onClick = onCancel,
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Icon(Icons.Default.Cancel, contentDescription = null, tint = palette.expense, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Cancel, contentDescription = null, tint = palette.expenseText, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Batal", color = palette.expense)
+                        Text("Batal", color = palette.expenseText)
                     }
                     OutlinedButton(
                         onClick = onReturn,
+                        colors = secondaryOutlinedColors(),
+                        border = BorderStroke(1.dp, palette.goldAccent),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Icon(Icons.Default.Undo, contentDescription = null, tint = palette.gold, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null, tint = palette.gold, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Retur", color = palette.gold)
                     }

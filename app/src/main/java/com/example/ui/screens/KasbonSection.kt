@@ -23,11 +23,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,13 +60,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.DebtKind
 import com.example.model.DebtRecord
 import com.example.model.PaymentMethod
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.rupiahTextStyle
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -139,9 +142,8 @@ fun KasbonSection(
                         Text("Piutang & Kasbon", style = MaterialTheme.typography.labelMedium)
                         Text(
                             text = Formatters.formatRupiah(totalPiutangBelum),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = palette.income,
-                            textAlign = TextAlign.End,
+                            style = rupiahTextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                            color = palette.incomeText,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -155,9 +157,8 @@ fun KasbonSection(
                         Text("Utang Pemasok", style = MaterialTheme.typography.labelMedium)
                         Text(
                             text = Formatters.formatRupiah(totalUtangBelum),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = palette.expense,
-                            textAlign = TextAlign.End,
+                            style = rupiahTextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                            color = palette.expenseText,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -175,7 +176,7 @@ fun KasbonSection(
                     .heightIn(min = 56.dp)
                     .testTag("add_debt_button")
             ) {
-                Icon(Icons.Default.Add, contentDescription = null)
+                Icon(Icons.Outlined.Add, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Catat Kasbon / Utang", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
             }
@@ -319,9 +320,10 @@ private fun DebtItemCard(
     val isOverdue = !debt.settled && debt.dueDateKey.isNotBlank() && debt.dueDateKey < todayKey
 
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -352,16 +354,16 @@ private fun DebtItemCard(
                         Text(
                             text = if (debt.settled) "LUNAS" else "BELUM LUNAS",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (debt.settled) palette.income else palette.expense,
+                            color = if (debt.settled) palette.incomeText else palette.expenseText,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
                 IconButton(onClick = onPrintClick) {
-                    Icon(Icons.Default.Print, contentDescription = "Cetak nota kasbon", tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Outlined.Print, contentDescription = "Cetak nota kasbon", tint = MaterialTheme.colorScheme.primary)
                 }
                 IconButton(onClick = onDeleteClick) {
-                    Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus kasbon", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus kasbon", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -380,7 +382,7 @@ private fun DebtItemCard(
                 Text(
                     text = "Jatuh tempo: ${Formatters.formatDateIndonesian(debt.dueDateKey)}${if (isOverdue) " (Lewat tempo!)" else ""}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (isOverdue) palette.expense else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isOverdue) palette.expenseText else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -392,18 +394,18 @@ private fun DebtItemCard(
             ) {
                 Column {
                     Text("Total", style = MaterialTheme.typography.labelSmall)
-                    Text(Formatters.formatRupiah(debt.totalAmount), style = MaterialTheme.typography.titleSmall)
+                    Text(Formatters.formatRupiah(debt.totalAmount), style = rupiahTextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
                 }
                 Column {
                     Text("Dibayar", style = MaterialTheme.typography.labelSmall)
-                    Text(Formatters.formatRupiah(debt.paidAmount), style = MaterialTheme.typography.titleSmall, color = palette.income)
+                    Text(Formatters.formatRupiah(debt.paidAmount), style = rupiahTextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = palette.incomeText)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("Sisa", style = MaterialTheme.typography.labelSmall)
                     Text(
                         Formatters.formatRupiah(debt.remainingAmount),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = if (debt.settled) palette.income else palette.expense
+                        style = rupiahTextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                        color = if (debt.settled) palette.incomeText else palette.expenseText
                     )
                 }
             }
@@ -446,12 +448,15 @@ private fun DebtItemCard(
                     onClick = onPayClick,
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, palette.income),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.income),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = palette.incomeText
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
-                    Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Catat Cicilan / Pelunasan", style = MaterialTheme.typography.labelLarge)
                 }
@@ -544,9 +549,11 @@ private fun AddDebtDialog(
                 OutlinedButton(
                     onClick = { showDatePicker = true },
                     shape = RoundedCornerShape(12.dp),
+                    colors = secondaryOutlinedColors(),
+                    border = secondaryOutlinedBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         if (dueDateKey.isBlank()) "Pilih Jatuh Tempo (Opsional)"

@@ -11,6 +11,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,19 +31,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -130,6 +128,10 @@ import com.example.ui.screens.RiwayatScreen
 import com.example.ui.theme.KasWarungTheme
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.WarungColorVars
+import com.example.ui.theme.rupiahTextStyle
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 import com.example.util.PrintHelper
 import com.example.util.PrintPaperFormat
@@ -437,13 +439,13 @@ private fun WarungAuthenticatedShell(
 
                 val navItems = remember(role) {
                     buildList {
-                        add(Triple(ROUTE_BERANDA, "Beranda", Icons.Filled.Home to Icons.Outlined.Home))
-                        add(Triple(ROUTE_KASIR, "Kasir", Icons.Filled.PointOfSale to Icons.Outlined.PointOfSale))
-                        add(Triple(ROUTE_TRANSAKSI, "Transaksi", Icons.AutoMirrored.Filled.ReceiptLong to Icons.AutoMirrored.Outlined.ReceiptLong))
+                        add(Triple(ROUTE_BERANDA, "Beranda", Icons.Outlined.Home to Icons.Outlined.Home))
+                        add(Triple(ROUTE_KASIR, "Kasir", Icons.Outlined.PointOfSale to Icons.Outlined.PointOfSale))
+                        add(Triple(ROUTE_TRANSAKSI, "Transaksi", Icons.AutoMirrored.Outlined.ReceiptLong to Icons.AutoMirrored.Outlined.ReceiptLong))
                         if (role.canViewReportsAndHistory) {
-                            add(Triple(ROUTE_LAPORAN, "Laporan", Icons.Filled.BarChart to Icons.Outlined.BarChart))
+                            add(Triple(ROUTE_LAPORAN, "Laporan", Icons.Outlined.BarChart to Icons.Outlined.BarChart))
                         }
-                        add(Triple(ROUTE_LAINNYA, "Lainnya", Icons.Filled.MoreHoriz to Icons.Outlined.MoreHoriz))
+                        add(Triple(ROUTE_LAINNYA, "Lainnya", Icons.Outlined.MoreHoriz to Icons.Outlined.MoreHoriz))
                     }
                 }
 
@@ -452,120 +454,129 @@ private fun WarungAuthenticatedShell(
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     topBar = {
-                        TopAppBar(
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = palette.heroStart,
-                                titleContentColor = PutihBersih,
-                                actionIconContentColor = PutihBersih
-                            ),
-                            title = {
-                                Column {
-                                    Text(
-                                        text = "Kas Warung Nyanyak",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column {
+                            TopAppBar(
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    titleContentColor = PutihBersih,
+                                    actionIconContentColor = PutihBersih
+                                ),
+                                title = {
+                                    Column {
                                         Text(
-                                            text = role.label,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = PutihBersih.copy(alpha = 0.92f)
-                                        )
-                                        Text(
-                                            text = " • Offline Siap",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = PutihBersih.copy(alpha = 0.78f),
+                                            text = "Kas Warung Nyanyak",
+                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                    }
-                                }
-                            },
-                            actions = {
-                                if (isExecutive) {
-                                    IconButton(
-                                        onClick = { showNotificationsSheet = true },
-                                        modifier = Modifier.testTag("open_notifications_button")
-                                    ) {
-                                        BadgedBox(
-                                            badge = {
-                                                if (unreadNotificationCount > 0) {
-                                                    Badge {
-                                                        Text(
-                                                            text = if (unreadNotificationCount > 99) "99+" else unreadNotificationCount.toString(),
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Notifications,
-                                                contentDescription = if (unreadNotificationCount > 0) {
-                                                    "Notifikasi ($unreadNotificationCount belum dibaca)"
-                                                } else {
-                                                    "Notifikasi"
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                                IconButton(
-                                    onClick = { viewModel.toggleDarkMode(!darkMode) },
-                                    modifier = Modifier.testTag("toggle_dark_mode_button")
-                                ) {
-                                    Icon(
-                                        imageVector = if (darkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                        contentDescription = if (darkMode) "Aktifkan Mode Terang" else "Aktifkan Mode Gelap"
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { showAccessSheet = true },
-                                    modifier = Modifier.testTag("open_access_sheet_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Group,
-                                        contentDescription = if (role.canManageUsers) "Kelola Akun dan Peran" else "Profil Akun"
-                                    )
-                                }
-                            }
-                        )
-                    },
-                    bottomBar = {
-                        if (!isWideScreen) {
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                tonalElevation = 4.dp
-                            ) {
-                                navItems.forEach { (route, label, icons) ->
-                                    val selected = currentRoute == route
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { navigateTo(route) },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) icons.first else icons.second,
-                                                contentDescription = label
-                                            )
-                                        },
-                                        label = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
-                                                text = label,
-                                                style = MaterialTheme.typography.labelMedium,
+                                                text = role.label,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = PutihBersih.copy(alpha = 0.94f)
+                                            )
+                                            Text(
+                                                text = " • Offline Siap",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = PutihBersih.copy(alpha = 0.82f),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        modifier = Modifier.testTag("nav_$route")
-                                    )
+                                        }
+                                    }
+                                },
+                                actions = {
+                                    if (isExecutive) {
+                                        IconButton(
+                                            onClick = { showNotificationsSheet = true },
+                                            modifier = Modifier.testTag("open_notifications_button")
+                                        ) {
+                                            BadgedBox(
+                                                badge = {
+                                                    if (unreadNotificationCount > 0) {
+                                                        Badge(
+                                                            containerColor = palette.goldAccent,
+                                                            contentColor = WarungColorVars.LightTextPrimary
+                                                        ) {
+                                                            Text(
+                                                                text = if (unreadNotificationCount > 99) "99+" else unreadNotificationCount.toString(),
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Notifications,
+                                                    contentDescription = if (unreadNotificationCount > 0) {
+                                                        "Notifikasi ($unreadNotificationCount belum dibaca)"
+                                                    } else {
+                                                        "Notifikasi"
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.toggleDarkMode(!darkMode) },
+                                        modifier = Modifier.testTag("toggle_dark_mode_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (darkMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                                            contentDescription = if (darkMode) "Aktifkan Mode Terang" else "Aktifkan Mode Gelap"
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { showAccessSheet = true },
+                                        modifier = Modifier.testTag("open_access_sheet_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Group,
+                                            contentDescription = if (role.canManageUsers) "Kelola Akun dan Peran" else "Profil Akun"
+                                        )
+                                    }
+                                }
+                            )
+                            HorizontalDivider(thickness = 2.dp, color = palette.goldAccent)
+                        }
+                    },
+                    bottomBar = {
+                        if (!isWideScreen) {
+                            Column {
+                                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 0.dp
+                                ) {
+                                    navItems.forEach { (route, label, icons) ->
+                                        val selected = currentRoute == route
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { navigateTo(route) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) icons.first else icons.second,
+                                                    contentDescription = label
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                            ),
+                                            modifier = Modifier.testTag("nav_$route")
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -711,6 +722,10 @@ private fun WarungAuthenticatedShell(
                                     NavHost(
                                         navController = navController,
                                         startDestination = ROUTE_BERANDA,
+                                        enterTransition = { fadeIn(tween(200)) },
+                                        exitTransition = { fadeOut(tween(180)) },
+                                        popEnterTransition = { fadeIn(tween(200)) },
+                                        popExitTransition = { fadeOut(tween(180)) },
                                         modifier = Modifier
                                             .widthIn(max = 780.dp)
                                             .fillMaxSize()
@@ -1252,19 +1267,25 @@ private fun WarungAuthenticatedShell(
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Total (${order.paymentMethod})", fontWeight = FontWeight.Bold)
-                                Text(Formatters.formatRupiah(order.finalTotal), fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    text = Formatters.formatRupiah(order.finalTotal),
+                                    style = rupiahTextStyle(fontWeight = FontWeight.ExtraBold)
+                                )
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Dibayar", style = MaterialTheme.typography.bodySmall)
-                                Text(Formatters.formatRupiah(order.paidAmount), style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    text = Formatters.formatRupiah(order.paidAmount),
+                                    style = rupiahTextStyle(fontSize = MaterialTheme.typography.bodySmall.fontSize, fontWeight = FontWeight.SemiBold)
+                                )
                             }
                             if (order.changeAmount > 0L) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Kembalian", fontWeight = FontWeight.Bold, color = palette.income)
+                                    Text("Kembalian", fontWeight = FontWeight.Bold, color = palette.incomeText)
                                     Text(
                                         text = Formatters.formatRupiah(order.changeAmount),
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.income
+                                        style = rupiahTextStyle(fontWeight = FontWeight.Bold),
+                                        color = palette.incomeText
                                     )
                                 }
                             }
@@ -1291,6 +1312,7 @@ private fun WarungAuthenticatedShell(
                                         }
                                     }
                                 },
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("receipt_print_58mm_button")
@@ -1302,6 +1324,9 @@ private fun WarungAuthenticatedShell(
                                     pendingPdfOrder = order
                                     saveReceiptPdfLauncher.launch("Struk_${order.receiptNumber}.pdf")
                                 },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = secondaryOutlinedColors(),
+                                border = secondaryOutlinedBorder(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("receipt_save_pdf_button")

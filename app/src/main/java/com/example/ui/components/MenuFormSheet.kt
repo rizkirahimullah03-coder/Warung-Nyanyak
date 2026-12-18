@@ -28,15 +28,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Fastfood
-import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Fastfood
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,11 +77,15 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.MenuItem
 import com.example.model.MenuOptionChoice
 import com.example.model.MenuOptionGroup
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.rupiahTextStyle
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 import com.example.util.ReceiptImageHelper
 import kotlinx.coroutines.Dispatchers
@@ -221,7 +225,7 @@ fun MenuFormSheet(
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Tutup")
+                    Icon(Icons.Outlined.Close, contentDescription = "Tutup")
                 }
             }
 
@@ -257,7 +261,7 @@ fun MenuFormSheet(
                     } else {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                             Icon(
-                                imageVector = Icons.Default.Fastfood,
+                                imageVector = Icons.Outlined.Fastfood,
                                 contentDescription = "Belum ada foto menu",
                                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
                                 modifier = Modifier.size(34.dp)
@@ -282,13 +286,15 @@ fun MenuFormSheet(
                             },
                             enabled = !isProcessingPhoto,
                             shape = RoundedCornerShape(12.dp),
+                            colors = secondaryOutlinedColors(),
+                            border = secondaryOutlinedBorder(enabled = !isProcessingPhoto),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("menu_gallery_button")
                         ) {
-                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Galeri", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -304,13 +310,15 @@ fun MenuFormSheet(
                             },
                             enabled = !isProcessingPhoto,
                             shape = RoundedCornerShape(12.dp),
+                            colors = secondaryOutlinedColors(),
+                            border = secondaryOutlinedBorder(enabled = !isProcessingPhoto),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("menu_camera_button")
                         ) {
-                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Kamera", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -323,7 +331,7 @@ fun MenuFormSheet(
                         }
                     } else if (photoBase64.isNotBlank()) {
                         TextButton(onClick = { photoBase64 = "" }) {
-                            Text("Hapus Foto", color = palette.expense)
+                            Text("Hapus Foto", color = palette.expenseText)
                         }
                     }
                 }
@@ -372,7 +380,7 @@ fun MenuFormSheet(
                     FilterChip(
                         selected = false,
                         onClick = { showNewCategoryDialog = true },
-                        leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         label = { Text("Kategori Baru") },
                         modifier = Modifier.testTag("menu_new_category_chip")
                     )
@@ -436,8 +444,8 @@ fun MenuFormSheet(
                     )
                     Text(
                         text = Formatters.formatRupiah(marginPerPortion),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = if (marginPerPortion >= 0) palette.income else palette.expense
+                        style = rupiahTextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                        color = if (marginPerPortion >= 0) palette.incomeText else palette.expenseText
                     )
                 }
             }
@@ -467,13 +475,13 @@ fun MenuFormSheet(
                 FilterChip(
                     selected = favorite,
                     onClick = { favorite = !favorite },
-                    leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    leadingIcon = { Icon(Icons.Outlined.Star, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     label = { Text("Menu Favorit") }
                 )
                 FilterChip(
                     selected = bestSeller,
                     onClick = { bestSeller = !bestSeller },
-                    leadingIcon = { Icon(Icons.Default.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    leadingIcon = { Icon(Icons.Outlined.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     label = { Text("Terlaris") }
                 )
             }
@@ -543,6 +551,8 @@ fun MenuFormSheet(
                                 )
                             )
                         },
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) { Text("+ Porsi Jumbo") }
                     OutlinedButton(
@@ -560,6 +570,8 @@ fun MenuFormSheet(
                                 )
                             )
                         },
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) { Text("+ Pedas") }
                     OutlinedButton(
@@ -575,6 +587,8 @@ fun MenuFormSheet(
                                 )
                             )
                         },
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) { Text("+ Es / Panas") }
                     OutlinedButton(
@@ -590,6 +604,8 @@ fun MenuFormSheet(
                                 )
                             )
                         },
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) { Text("+ Tambahan") }
                 }
@@ -621,7 +637,7 @@ fun MenuFormSheet(
                                 )
                                 IconButton(onClick = { variantGroups.removeAt(groupIdx) }) {
                                     Icon(
-                                        Icons.Default.Delete,
+                                        Icons.Outlined.Delete,
                                         contentDescription = "Hapus grup varian",
                                         tint = palette.expense
                                     )
@@ -667,7 +683,7 @@ fun MenuFormSheet(
                                         }
                                     ) {
                                         Icon(
-                                            Icons.Default.Close,
+                                            Icons.Outlined.Close,
                                             contentDescription = "Hapus opsi ${choice.label}",
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -682,7 +698,7 @@ fun MenuFormSheet(
                                     editingChoiceTargetIndex = groupIdx
                                 }
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Tambah Pilihan di ${group.title}")
                             }
@@ -706,15 +722,15 @@ fun MenuFormSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ErrorOutline,
+                            imageVector = Icons.Outlined.ErrorOutline,
                             contentDescription = null,
-                            tint = palette.expense,
+                            tint = palette.expenseText,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
                             text = activeError,
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = palette.expense
+                            color = palette.expenseText
                         )
                     }
                 }
