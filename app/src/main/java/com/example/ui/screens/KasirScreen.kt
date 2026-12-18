@@ -131,7 +131,7 @@ fun KasirScreen(
     }
 
     val categoryTabs = remember(visibleMenuCategories) {
-        listOf("Semua", "Favorit", "Terlaris") + visibleMenuCategories
+        (listOf("Semua") + visibleMenuCategories + listOf("Favorit", "Terlaris")).distinct()
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -240,7 +240,8 @@ fun KasirScreen(
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = PutihBersih
-                            )
+                            ),
+                            modifier = Modifier.testTag("kasir_category_${cat.lowercase()}")
                         )
                     }
                 }
@@ -284,7 +285,7 @@ fun KasirScreen(
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = if (menus.isEmpty()) "Belum ada menu produk" else "Menu tidak cocok",
+                                    text = if (menus.isEmpty()) "Belum ada menu" else "Menu tidak cocok",
                                     style = MaterialTheme.typography.titleMedium
                                 )
                                 if (menus.isEmpty() && userRole.canManageCategoriesAndPlatforms) {
@@ -331,7 +332,10 @@ fun KasirScreen(
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 8.dp,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenCartSheet)
+                    .testTag("kasir_cart_bar")
             ) {
                 Row(
                     modifier = Modifier
@@ -366,7 +370,7 @@ fun KasirScreen(
                         Icon(Icons.Default.ShoppingCart, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Bayar / Detail",
+                            text = "Bayar",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
                     }
@@ -413,6 +417,7 @@ private fun KasirMenuTile(
             .alpha(if (menu.isOutOfStock) 0.55f else 1f)
             .clip(RoundedCornerShape(18.dp))
             .clickable(enabled = !menu.isOutOfStock, onClick = onTap)
+            .testTag("kasir_menu_tile_${menu.id}")
     ) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
@@ -549,7 +554,10 @@ private fun KasirMenuTile(
                     modifier = Modifier.weight(1f)
                 )
                 if (!menu.isOutOfStock) {
-                    IconButton(onClick = onOpenOptions) {
+                    IconButton(
+                        onClick = onOpenOptions,
+                        modifier = Modifier.testTag("kasir_menu_options_${menu.id}")
+                    ) {
                         Icon(
                             Icons.Default.Add,
                             contentDescription = "Atur varian & catatan ${menu.name}",

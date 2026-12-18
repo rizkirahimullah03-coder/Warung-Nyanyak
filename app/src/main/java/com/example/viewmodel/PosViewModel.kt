@@ -3,7 +3,7 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.PosRepository
+import com.example.data.PosGateway
 import com.example.model.AccessStatus
 import com.example.model.DefaultMenuCategories
 import com.example.model.DiscountMode
@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PosViewModel(
-    private val posRepository: PosRepository,
+    private val posRepository: PosGateway,
     private val accessStatusFlow: StateFlow<AccessStatus>
 ) : ViewModel() {
 
@@ -41,6 +41,9 @@ class PosViewModel(
 
     private val _actionMessage = MutableStateFlow<String?>(null)
     val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
+
+    private val _menuFormError = MutableStateFlow<String?>(null)
+    val menuFormError: StateFlow<String?> = _menuFormError.asStateFlow()
 
     // Keranjang Kasir aktif
     private val _cartItems = MutableStateFlow<List<OrderItemLine>>(emptyList())
@@ -140,6 +143,10 @@ class PosViewModel(
         _actionMessage.value = null
     }
 
+    fun clearMenuFormError() {
+        _menuFormError.value = null
+    }
+
     fun visibleMenuCategories(list: List<MenuCategory>): List<String> {
         val active = list.filter { !it.hidden && it.name.isNotBlank() }.map { it.name }.distinct()
         return active.ifEmpty { DefaultMenuCategories.initial }
@@ -197,12 +204,26 @@ class PosViewModel(
         variantsJson: String,
         onSuccess: () -> Unit
     ) {
+        val cleanedName = name.trim()
+        if (cleanedName.isBlank()) {
+            _menuFormError.value = "Nama menu tidak boleh kosong."
+            return
+        }
+        if (sellPrice <= 0L) {
+            _menuFormError.value = "Harga jual harus diisi angka lebih dari Rp 0."
+            return
+        }
+        if (category.trim().isBlank()) {
+            _menuFormError.value = "Kategori menu wajib dipilih."
+            return
+        }
+        _menuFormError.value = null
         viewModelScope.launch {
             _isSaving.value = true
             val res = posRepository.saveMenuItem(
                 existingId = existingId,
-                name = name,
-                category = category,
+                name = cleanedName,
+                category = category.trim(),
                 sellPrice = sellPrice,
                 costPrice = costPrice,
                 available = available,
@@ -217,10 +238,13 @@ class PosViewModel(
             )
             _isSaving.value = false
             res.onSuccess {
+                _menuFormError.value = null
                 _actionMessage.value = if (existingId.isNullOrBlank()) "Menu baru disimpan" else "Menu berhasil diperbarui"
                 onSuccess()
             }.onFailure { err ->
-                _actionMessage.value = err.message ?: "Gagal menyimpan menu"
+                val msg = err.message ?: "Gagal menyimpan menu ke server"
+                _menuFormError.value = msg
+                _actionMessage.value = msg
             }
         }
     }

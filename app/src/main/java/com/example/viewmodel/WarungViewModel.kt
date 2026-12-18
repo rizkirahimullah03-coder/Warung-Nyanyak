@@ -1112,39 +1112,8 @@ class WarungViewModel(
         }
     }
 
-    fun computeWalletBalances(transactions: List<WarungTransaction>): WalletBalances {
-        var tunai = 0L
-        var qris = 0L
-        var rekening = 0L
-        var saldoPlatform = 0L
-
-        fun applyDelta(method: PaymentMethod, delta: Long) {
-            when (method) {
-                PaymentMethod.TUNAI -> tunai += delta
-                PaymentMethod.QRIS -> qris += delta
-                PaymentMethod.TRANSFER -> rekening += delta
-                PaymentMethod.SALDO_PLATFORM -> saldoPlatform += delta
-            }
-        }
-
-        transactions.filter { !it.softDeleted }.forEach { tx ->
-            if (tx.entryKindEnum == EntryKind.PINDAH_DANA) {
-                applyDelta(tx.paymentMethodEnum, -tx.amount)
-                tx.targetPaymentMethodEnum?.let { target ->
-                    applyDelta(target, tx.amount)
-                }
-            } else {
-                val sign = if (tx.transactionType == TransactionType.PEMASUKAN) 1L else -1L
-                applyDelta(tx.paymentMethodEnum, tx.amount * sign)
-            }
-        }
-        return WalletBalances(
-            tunai = tunai,
-            qris = qris,
-            rekening = rekening,
-            saldoPlatform = saldoPlatform
-        )
-    }
+    fun computeWalletBalances(transactions: List<WarungTransaction>): WalletBalances =
+        calculateWalletBalances(transactions)
 
     fun computeTodayTunaiInOut(
         transactions: List<WarungTransaction>,
@@ -1164,31 +1133,8 @@ class WarungViewModel(
         return tunaiIn to tunaiOut
     }
 
-    fun computeDashboardSummary(transactions: List<WarungTransaction>): DashboardSummary {
-        val active = transactions.filter { !it.softDeleted }
-        val wallets = computeWalletBalances(active)
-        val todayKey = Formatters.todayDateKey()
-        val todayActive = active.filter { it.dateKey == todayKey }
-        val todayWallets = computeWalletBalances(todayActive)
-        val todayOperational = todayActive.filter { it.entryKindEnum == EntryKind.OPERASIONAL }
-
-        val todayMasuk = todayOperational
-            .filter { it.transactionType == TransactionType.PEMASUKAN }
-            .sumOf { it.amount }
-        val todayKeluar = todayOperational
-            .filter { it.transactionType == TransactionType.PENGELUARAN }
-            .sumOf { it.amount }
-
-        return DashboardSummary(
-            wallets = wallets,
-            todayWallets = todayWallets,
-            pemasukanHariIni = todayMasuk,
-            pengeluaranHariIni = todayKeluar,
-            labaHariIni = todayMasuk - todayKeluar,
-            transaksiHariIniCount = todayOperational.size,
-            transaksiTerbaru = active.take(6)
-        )
-    }
+    fun computeDashboardSummary(transactions: List<WarungTransaction>): DashboardSummary =
+        calculateDashboardSummary(transactions)
 
     fun filterHistory(transactions: List<WarungTransaction>): List<WarungTransaction> {
         val q = _searchQuery.value.trim().lowercase()
@@ -1342,9 +1288,71 @@ class WarungViewModel(
             .sortedByDescending { it.netTotal }
     }
 
-    private companion object {
-        const val TAG = "WarungVM"
-        const val STOP_TIMEOUT_MILLIS = 5000L
-        const val FCM_ALERTS_TOPIC = "warung_nyanyak_alerts"
+    companion object {
+        private const val TAG = "WarungVM"
+        private const val STOP_TIMEOUT_MILLIS = 5000L
+        private const val FCM_ALERTS_TOPIC = "warung_nyanyak_alerts"
+
+        fun calculateWalletBalances(transactions: List<WarungTransaction>): WalletBalances {
+            var tunai = 0L
+            var qris = 0L
+            var rekening = 0L
+            var saldoPlatform = 0L
+
+            fun applyDelta(method: PaymentMethod, delta: Long) {
+                when (method) {
+                    PaymentMethod.TUNAI -> tunai += delta
+                    PaymentMethod.QRIS -> qris += delta
+                    PaymentMethod.TRANSFER -> rekening += delta
+                    PaymentMethod.SALDO_PLATFORM -> saldoPlatform += delta
+                }
+            }
+
+            transactions.filter { !it.softDeleted }.forEach { tx ->
+                if (tx.entryKindEnum == EntryKind.PINDAH_DANA) {
+                    applyDelta(tx.paymentMethodEnum, -tx.amount)
+                    tx.targetPaymentMethodEnum?.let { target ->
+                        applyDelta(target, tx.amount)
+                    }
+                } else {
+                    val sign = if (tx.transactionType == TransactionType.PEMASUKAN) 1L else -1L
+                    applyDelta(tx.paymentMethodEnum, tx.amount * sign)
+                }
+            }
+            return WalletBalances(
+                tunai = tunai,
+                qris = qris,
+                rekening = rekening,
+                saldoPlatform = saldoPlatform
+            )
+        }
+
+        fun calculateDashboardSummary(
+            transactions: List<WarungTransaction>,
+            todayKey: String = Formatters.todayDateKey()
+        ): DashboardSummary {
+            val active = transactions.filter { !it.softDeleted }
+            val wallets = calculateWalletBalances(active)
+            val todayActive = active.filter { it.dateKey == todayKey }
+            val todayWallets = calculateWalletBalances(todayActive)
+            val todayOperational = todayActive.filter { it.entryKindEnum == EntryKind.OPERASIONAL }
+
+            val todayMasuk = todayOperational
+                .filter { it.transactionType == TransactionType.PEMASUKAN }
+                .sumOf { it.amount }
+            val todayKeluar = todayOperational
+                .filter { it.transactionType == TransactionType.PENGELUARAN }
+                .sumOf { it.amount }
+
+            return DashboardSummary(
+                wallets = wallets,
+                todayWallets = todayWallets,
+                pemasukanHariIni = todayMasuk,
+                pengeluaranHariIni = todayKeluar,
+                labaHariIni = todayMasuk - todayKeluar,
+                transaksiHariIniCount = todayOperational.size,
+                transaksiTerbaru = active.take(6)
+            )
+        }
     }
 }

@@ -338,7 +338,7 @@
       "schema": { "$ref": "#/entities/MenuCategory" },
       "description": "Kategori menu makanan & minuman."
     },
-    "/menus/{menuId}": {
+    "/menu/{menuId}": {
       "schema": { "$ref": "#/entities/MenuItem" },
       "description": "Daftar produk menu untuk kasir."
     },

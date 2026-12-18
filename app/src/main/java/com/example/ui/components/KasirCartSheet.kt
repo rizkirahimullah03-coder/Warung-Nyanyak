@@ -533,7 +533,9 @@ fun KasirCartSheet(
                         label = { Text("Uang Tunai Diterima (Kosong = Pas)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("kasir_cash_received_input")
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(

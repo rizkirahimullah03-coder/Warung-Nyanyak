@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -18,11 +19,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
@@ -44,6 +48,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,11 +57,13 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -97,6 +104,7 @@ import com.example.messaging.NotificationHelper
 import com.example.model.AccessStatus
 import com.example.model.EntryKind
 import com.example.model.NotificationTargetKind
+import com.example.model.OrderType
 import com.example.model.SalesOrder
 import com.example.model.TransactionType
 import com.example.model.UiState
@@ -123,6 +131,8 @@ import com.example.ui.theme.KasWarungTheme
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.util.Formatters
+import com.example.util.PrintHelper
+import com.example.util.PrintPaperFormat
 import com.example.util.ReceiptImageHelper
 import com.example.viewmodel.HistoryTypeFilter
 import com.example.viewmodel.PosAnalytics
@@ -130,6 +140,9 @@ import com.example.viewmodel.PosViewModel
 import com.example.viewmodel.WarungViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val ROUTE_BERANDA = "beranda"
 private const val ROUTE_KASIR = "kasir"
@@ -299,6 +312,7 @@ private fun WarungAuthenticatedShell(
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
     val posActionMessage by posViewModel.actionMessage.collectAsStateWithLifecycle()
     val isPosSaving by posViewModel.isSaving.collectAsStateWithLifecycle()
+    val menuFormError by posViewModel.menuFormError.collectAsStateWithLifecycle()
     val menus by posViewModel.menusState.collectAsStateWithLifecycle()
     val menuCosts by posViewModel.menuCostsState.collectAsStateWithLifecycle()
     val menuCategories by posViewModel.menuCategoriesState.collectAsStateWithLifecycle()
@@ -888,6 +902,9 @@ private fun WarungAuthenticatedShell(
                                                 menuCosts = menuCosts,
                                                 menuCategories = menuCategories,
                                                 visibleMenuCategories = visibleMenuCats,
+                                                salesOrders = salesOrders,
+                                                menuFormError = menuFormError,
+                                                onClearMenuFormError = posViewModel::clearMenuFormError,
                                                 onAddMenuCategory = { name, onAdded ->
                                                     posViewModel.addMenuCategory(name, onAdded)
                                                 },
@@ -1157,32 +1174,153 @@ private fun WarungAuthenticatedShell(
                 )
             }
 
+            var pendingPdfOrder by remember { mutableStateOf<SalesOrder?>(null) }
+            val saveReceiptPdfLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/pdf")
+            ) { destUri ->
+                val targetOrder = pendingPdfOrder
+                pendingPdfOrder = null
+                if (destUri != null && targetOrder != null) {
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                val tempPdf = PrintHelper.generatePosOrderPdf(
+                                    context = context,
+                                    order = targetOrder,
+                                    format = PrintPaperFormat.THERMAL_58MM
+                                )
+                                context.contentResolver.openOutputStream(destUri)?.use { out ->
+                                    tempPdf.inputStream().use { input -> input.copyTo(out) }
+                                }
+                            }
+                            Toast.makeText(context, "Struk PDF berhasil disimpan.", Toast.LENGTH_SHORT).show()
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Gagal menyimpan PDF: ${e.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+
             justPaidOrder?.let { order ->
+                val receiptItems = remember(order.id, order.itemsJson) { order.parseItems() }
+                val typeLabel = when (order.orderTypeEnum) {
+                    OrderType.MAKAN_DI_TEMPAT -> if (order.tableNumber.isNotBlank()) "Makan di Tempat (Meja ${order.tableNumber})" else "Makan di Tempat"
+                    OrderType.MAKOL -> "Makol (${order.platformName})"
+                    OrderType.PRE_ORDER -> "Pre-Order (${Formatters.formatDateIndonesian(order.pickupDateKey)})"
+                    OrderType.BAWA_PULANG -> "Bawa Pulang"
+                }
                 AlertDialog(
                     onDismissRequest = { justPaidOrder = null },
-                    title = { Text("Penjualan Tersimpan") },
+                    title = { Text("Struk Penjualan ${order.receiptNumber}") },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("No. Struk: ${order.receiptNumber}")
-                            Text("Total: ${Formatters.formatRupiah(order.finalTotal)}")
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "$typeLabel • Kasir: ${order.cashierName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            HorizontalDivider()
+                            receiptItems.forEach { item ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${item.qty}x ${item.menuName}" +
+                                            if (item.variantsLabel.isNotBlank()) " (${item.variantsLabel})" else "",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = Formatters.formatRupiah(item.lineTotal),
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                }
+                            }
+                            HorizontalDivider()
+                            if (order.discountAmount > 0L) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Diskon", style = MaterialTheme.typography.bodySmall)
+                                    Text("-${Formatters.formatRupiah(order.discountAmount)}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Total (${order.paymentMethod})", fontWeight = FontWeight.Bold)
+                                Text(Formatters.formatRupiah(order.finalTotal), fontWeight = FontWeight.ExtraBold)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Dibayar", style = MaterialTheme.typography.bodySmall)
+                                Text(Formatters.formatRupiah(order.paidAmount), style = MaterialTheme.typography.bodySmall)
+                            }
                             if (order.changeAmount > 0L) {
-                                Text(
-                                    text = "Kembalian: ${Formatters.formatRupiah(order.changeAmount)}",
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Kembalian", fontWeight = FontWeight.Bold, color = palette.income)
+                                    Text(
+                                        text = Formatters.formatRupiah(order.changeAmount),
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.income
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        try {
+                                            val file = withContext(Dispatchers.IO) {
+                                                PrintHelper.generatePosOrderPdf(
+                                                    context = context,
+                                                    order = order,
+                                                    format = PrintPaperFormat.THERMAL_58MM
+                                                )
+                                            }
+                                            PrintHelper.printPdfFile(
+                                                context = context,
+                                                pdfFile = file,
+                                                jobName = "Struk ${order.receiptNumber}",
+                                                format = PrintPaperFormat.THERMAL_58MM
+                                            )
+                                        } catch (e: Exception) {
+                                            Toast.makeText(context, "Gagal mencetak struk: ${e.message}", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("receipt_print_58mm_button")
+                            ) {
+                                Text("Cetak Struk (58 mm)")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    pendingPdfOrder = order
+                                    saveReceiptPdfLauncher.launch("Struk_${order.receiptNumber}.pdf")
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("receipt_save_pdf_button")
+                            ) {
+                                Text("Simpan PDF")
+                            }
+                            TextButton(
+                                onClick = {
+                                    printTarget = PrintTarget.PosReceipt(order)
+                                    justPaidOrder = null
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Printer Bluetooth / Format A4")
                             }
                         }
                     },
                     confirmButton = {
-                        Button(
-                            onClick = {
-                                printTarget = PrintTarget.PosReceipt(order)
-                                justPaidOrder = null
-                            }
-                        ) { Text("Cetak Struk 58 mm / PDF") }
-                    },
-                    dismissButton = {
-                        androidx.compose.material3.TextButton(onClick = { justPaidOrder = null }) {
+                        TextButton(onClick = { justPaidOrder = null }) {
                             Text("Selesai")
                         }
                     }

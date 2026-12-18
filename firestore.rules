@@ -184,7 +184,7 @@ service cloud.firestore {
       return d.warungId == 'warung_nyanyak' &&
              d.name is string && d.name.size() >= 1 && d.name.size() <= 60 &&
              d.category is string && d.category.size() >= 1 && d.category.size() <= 40 &&
-             d.sellPrice is int && d.sellPrice >= 0 && d.sellPrice <= 100000000 &&
+             d.sellPrice is int && d.sellPrice > 0 && d.sellPrice <= 100000000 &&
              d.available is bool && d.favorite is bool && d.bestSeller is bool &&
              d.trackStock is bool && d.stockQty is int && d.stockQty >= 0 &&
              d.lowStockThreshold is int && d.lowStockThreshold >= 0 &&
@@ -418,7 +418,7 @@ service cloud.firestore {
       allow delete: if activeRole() == 'CEO' && isValidId(catId);
     }
 
-    match /menus/{menuId} {
+    match /menu/{menuId} {
       allow get, list: if activeRole() in ['CEO', 'OWNER', 'STAF'];
       allow create: if activeRole() in ['CEO', 'OWNER'] &&
                        isValidId(menuId) && isValidMenu(incoming()) &&
@@ -434,7 +434,14 @@ service cloud.firestore {
     }
 
     match /menu_costs/{menuId} {
-      allow get, list, create, update, delete: if activeRole() in ['CEO', 'OWNER'] && isValidId(menuId);
+      allow get, list, create, update, delete: if activeRole() in ['CEO', 'OWNER'] &&
+                                                   isValidId(menuId) &&
+                                                   (request.method == 'delete' ||
+                                                    (incoming().warungId == 'warung_nyanyak' &&
+                                                     incoming().menuId == menuId &&
+                                                     incoming().costPrice is int &&
+                                                     incoming().costPrice >= 0 &&
+                                                     incoming().costPrice <= 100000000));
     }
 
     match /sales_orders/{orderId} {

@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +28,7 @@ import androidx.compose.material.icons.filled.Fastfood
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -37,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -59,10 +60,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.MenuCategory
 import com.example.model.MenuItem
+import com.example.model.OrderStatus
+import com.example.model.SalesOrder
 import com.example.model.UserRole
 import com.example.ui.components.MenuFormSheet
 import com.example.ui.theme.LocalWarungColors
@@ -77,6 +81,11 @@ private enum class MenuFilterPreset(val label: String) {
     STOK_MENIPIS("Stok Menipis")
 }
 
+private enum class MenuSortOption(val label: String) {
+    TERLARIS("Urut: Terlaris"),
+    NAMA("Urut: Nama A-Z")
+}
+
 @Composable
 fun MenuProdukScreen(
     userRole: UserRole,
@@ -84,7 +93,10 @@ fun MenuProdukScreen(
     menuCosts: Map<String, Long>,
     menuCategories: List<MenuCategory>,
     visibleCategories: List<String>,
+    salesOrders: List<SalesOrder> = emptyList(),
     isSaving: Boolean,
+    saveError: String? = null,
+    onClearSaveError: () -> Unit = {},
     onAddCategory: (String, (String) -> Unit) -> Unit,
     onUpdateCategory: (catId: String, newName: String, hidden: Boolean) -> Unit,
     onSaveMenu: (
@@ -115,15 +127,30 @@ fun MenuProdukScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var selectedPreset by remember { mutableStateOf(MenuFilterPreset.SEMUA) }
+    var sortOption by remember { mutableStateOf(MenuSortOption.TERLARIS) }
 
     var showMenuForm by remember { mutableStateOf(false) }
     var editingMenu by remember { mutableStateOf<MenuItem?>(null) }
     var confirmDeleteMenu by remember { mutableStateOf<MenuItem?>(null) }
     var showCategoryManager by remember { mutableStateOf(false) }
 
-    val filteredMenus = remember(menus, searchQuery, selectedCategory, selectedPreset) {
+    val soldQtyByMenuId = remember(salesOrders) {
+        val counts = mutableMapOf<String, Int>()
+        salesOrders
+            .filter { it.orderStatusEnum == OrderStatus.PAID }
+            .forEach { order ->
+                order.parseItems().forEach { line ->
+                    if (line.menuId.isNotBlank()) {
+                        counts[line.menuId] = (counts[line.menuId] ?: 0) + line.qty
+                    }
+                }
+            }
+        counts.toMap()
+    }
+
+    val filteredMenus = remember(menus, searchQuery, selectedCategory, selectedPreset, sortOption, soldQtyByMenuId) {
         val q = searchQuery.trim().lowercase()
-        menus.filter { menu ->
+        val filtered = menus.filter { menu ->
             val matchQ = q.isEmpty() ||
                 menu.name.lowercase().contains(q) ||
                 menu.category.lowercase().contains(q)
@@ -131,10 +158,19 @@ fun MenuProdukScreen(
             val matchPreset = when (selectedPreset) {
                 MenuFilterPreset.SEMUA -> true
                 MenuFilterPreset.FAVORIT -> menu.favorite
-                MenuFilterPreset.TERLARIS -> menu.bestSeller
+                MenuFilterPreset.TERLARIS -> menu.bestSeller || (soldQtyByMenuId[menu.id] ?: 0) > 0
                 MenuFilterPreset.STOK_MENIPIS -> menu.isLowStock || (menu.trackStock && menu.stockQty <= 0)
             }
             matchQ && matchCat && matchPreset
+        }
+        when (sortOption) {
+            MenuSortOption.NAMA -> filtered.sortedBy { it.name.lowercase() }
+            MenuSortOption.TERLARIS -> filtered.sortedWith(
+                compareByDescending<MenuItem> { soldQtyByMenuId[it.id] ?: 0 }
+                    .thenByDescending { it.bestSeller }
+                    .thenByDescending { it.favorite }
+                    .thenBy { it.name.lowercase() }
+            )
         }
     }
 
@@ -142,19 +178,15 @@ fun MenuProdukScreen(
         menus.count { it.isLowStock || (it.trackStock && it.stockQty <= 0) }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column {
                         Text(
                             text = "Daftar Menu Produk",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
@@ -169,170 +201,228 @@ fun MenuProdukScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (canManageMenu) {
-                        Button(
-                            onClick = {
-                                editingMenu = null
-                                showMenuForm = true
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = PutihBersih
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("add_menu_button")
+
+                    if (canManageMenu && lowStockCount > 0) {
+                        Surface(
+                            color = palette.goldContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, palette.gold),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Tambah Menu")
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Inventory2,
+                                    contentDescription = null,
+                                    tint = palette.gold,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "$lowStockCount menu stok menipis atau habis",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = palette.gold
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Cari menu makanan/minuman...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("menu_search_input")
+                    )
+
+                    // Urutan & Preset filter
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MenuSortOption.entries.forEach { option ->
+                            FilterChip(
+                                selected = sortOption == option,
+                                onClick = { sortOption = option },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (option == MenuSortOption.NAMA) {
+                                            Icons.Default.SortByAlpha
+                                        } else {
+                                            Icons.Default.LocalFireDepartment
+                                        },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text(option.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
+                                ),
+                                modifier = Modifier.testTag("menu_sort_${option.name.lowercase()}")
+                            )
+                        }
+                        if (canManageMenu) {
+                            OutlinedButton(
+                                onClick = { showCategoryManager = true },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("manage_menu_categories_button")
+                            ) {
+                                Text("Kelola Kategori Menu")
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MenuFilterPreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = selectedPreset == preset,
+                                onClick = { selectedPreset = preset },
+                                label = { Text(preset.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = PutihBersih
+                                )
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedCategory == null,
+                            onClick = { selectedCategory = null },
+                            label = { Text("Semua Kategori") }
+                        )
+                        visibleCategories.forEach { cat ->
+                            FilterChip(
+                                selected = selectedCategory == cat,
+                                onClick = {
+                                    selectedCategory = if (selectedCategory == cat) null else cat
+                                },
+                                label = { Text(cat) }
+                            )
                         }
                     }
                 }
+            }
 
-                if (canManageMenu && lowStockCount > 0) {
-                    Surface(
-                        color = palette.goldContainer,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, palette.gold),
+            if (filteredMenus.isEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
-                                Icons.Default.Inventory2,
+                                Icons.Default.Fastfood,
                                 contentDescription = null,
-                                tint = palette.gold,
-                                modifier = Modifier.size(20.dp)
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                modifier = Modifier.size(44.dp)
                             )
+                            Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "$lowStockCount menu stok menipis atau habis",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = palette.gold
+                                text = if (menus.isEmpty()) "Belum ada menu" else "Menu tidak ditemukan",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                             )
+                            if (canManageMenu && menus.isEmpty()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Tambahkan makanan & minuman warung beserta harga jual, modal, dan variannya.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Button(
+                                    onClick = {
+                                        onClearSaveError()
+                                        editingMenu = null
+                                        showMenuForm = true
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = PutihBersih
+                                    ),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 50.dp)
+                                        .testTag("add_first_menu_button")
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Tambah Menu Pertama", fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 }
-
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Cari menu makanan/minuman...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                // Preset filter & Kategori
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MenuFilterPreset.entries.forEach { preset ->
-                        FilterChip(
-                            selected = selectedPreset == preset,
-                            onClick = { selectedPreset = preset },
-                            label = { Text(preset.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = PutihBersih
-                            )
-                        )
-                    }
-                    if (canManageMenu) {
-                        OutlinedButton(
-                            onClick = { showCategoryManager = true },
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text("Kelola Kategori Menu")
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = selectedCategory == null,
-                        onClick = { selectedCategory = null },
-                        label = { Text("Semua Kategori") }
+            } else {
+                items(filteredMenus, key = { it.id }) { menu ->
+                    MenuProdukCard(
+                        menu = menu,
+                        soldQty = soldQtyByMenuId[menu.id] ?: 0,
+                        canManageMenu = canManageMenu,
+                        costPrice = if (canManageMenu) (menuCosts[menu.id] ?: 0L) else null,
+                        onEdit = {
+                            onClearSaveError()
+                            editingMenu = menu
+                            showMenuForm = true
+                        },
+                        onDelete = { confirmDeleteMenu = menu },
+                        onToggleAvailable = { onToggleAvailability(menu) },
+                        onToggleFavorite = { onToggleFavorite(menu) },
+                        onToggleBestSeller = { onToggleBestSeller(menu) }
                     )
-                    visibleCategories.forEach { cat ->
-                        FilterChip(
-                            selected = selectedCategory == cat,
-                            onClick = {
-                                selectedCategory = if (selectedCategory == cat) null else cat
-                            },
-                            label = { Text(cat) }
-                        )
-                    }
                 }
             }
         }
 
-        if (filteredMenus.isEmpty()) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            Icons.Default.Fastfood,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                            modifier = Modifier.size(44.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = if (menus.isEmpty()) "Belum ada menu produk" else "Menu tidak ditemukan",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        if (canManageMenu && menus.isEmpty()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Tambahkan makanan & minuman beserta harga jual, modal, dan variannya.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        } else {
-            items(filteredMenus, key = { it.id }) { menu ->
-                MenuProdukCard(
-                    menu = menu,
-                    canManageMenu = canManageMenu,
-                    costPrice = if (canManageMenu) (menuCosts[menu.id] ?: 0L) else null,
-                    onEdit = {
-                        editingMenu = menu
-                        showMenuForm = true
-                    },
-                    onDelete = { confirmDeleteMenu = menu },
-                    onToggleAvailable = { onToggleAvailability(menu) },
-                    onToggleFavorite = { onToggleFavorite(menu) },
-                    onToggleBestSeller = { onToggleBestSeller(menu) }
-                )
-            }
+        if (canManageMenu) {
+            ExtendedFloatingActionButton(
+                onClick = {
+                    onClearSaveError()
+                    editingMenu = null
+                    showMenuForm = true
+                },
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text("Tambah Menu", fontWeight = FontWeight.Bold) },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = PutihBersih,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(16.dp)
+                    .testTag("add_menu_fab")
+            )
         }
     }
 
@@ -343,8 +433,11 @@ fun MenuProdukScreen(
             initialCostPrice = currentCost,
             visibleCategories = visibleCategories,
             isSaving = isSaving,
+            saveError = saveError,
+            onClearSaveError = onClearSaveError,
             onAddCategory = onAddCategory,
             onDismiss = {
+                onClearSaveError()
                 showMenuForm = false
                 editingMenu = null
             },
@@ -382,7 +475,8 @@ fun MenuProdukScreen(
                         onDeleteMenu(menu)
                         confirmDeleteMenu = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.expense)
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.expense),
+                    modifier = Modifier.testTag("confirm_delete_menu_button")
                 ) { Text("Hapus") }
             },
             dismissButton = {
@@ -404,6 +498,7 @@ fun MenuProdukScreen(
 @Composable
 private fun MenuProdukCard(
     menu: MenuItem,
+    soldQty: Int,
     canManageMenu: Boolean,
     costPrice: Long?,
     onEdit: () -> Unit,
@@ -422,7 +517,9 @@ private fun MenuProdukCard(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("menu_card_${menu.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -483,8 +580,13 @@ private fun MenuProdukCard(
                         }
                     }
 
+                    val metaParts = buildList {
+                        add(menu.category)
+                        if (variants.isNotEmpty()) add("${variants.size} varian")
+                        if (soldQty > 0) add("Terjual $soldQty")
+                    }
                     Text(
-                        text = menu.category + if (variants.isNotEmpty()) " • ${variants.size} grup varian" else "",
+                        text = metaParts.joinToString(" • "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -534,7 +636,7 @@ private fun MenuProdukCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         IconButton(onClick = onToggleFavorite) {
                             Icon(
                                 imageVector = Icons.Default.Star,
@@ -550,18 +652,41 @@ private fun MenuProdukCard(
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Siap", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = if (menu.available) "Tersedia" else "Habis",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (menu.available) palette.income else palette.expense
+                            )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Switch(checked = menu.available, onCheckedChange = { onToggleAvailable() })
+                            Switch(
+                                checked = menu.available,
+                                onCheckedChange = { onToggleAvailable() },
+                                modifier = Modifier.testTag("toggle_available_${menu.id}")
+                            )
                         }
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onEdit) {
-                            Icon(Icons.Default.Edit, contentDescription = "Ubah menu")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onEdit,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("edit_menu_${menu.id}")
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Ubah", style = MaterialTheme.typography.labelMedium)
                         }
-                        IconButton(onClick = onDelete) {
-                            Icon(Icons.Default.Delete, contentDescription = "Hapus menu", tint = palette.expense)
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.testTag("delete_menu_${menu.id}")
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Hapus menu ${menu.name}", tint = palette.expense)
                         }
                     }
                 }
@@ -577,7 +702,11 @@ private fun MenuCategoryManagerDialog(
     onUpdateCategory: (catId: String, newName: String, hidden: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalWarungColors.current
     var newName by remember { mutableStateOf("") }
+    var editingCat by remember { mutableStateOf<MenuCategory?>(null) }
+    var editCatName by remember { mutableStateOf("") }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Kelola Kategori Menu") },
@@ -602,6 +731,7 @@ private fun MenuCategoryManagerDialog(
                                 newName = ""
                             }
                         },
+                        enabled = newName.isNotBlank(),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) { Text("Tambah") }
                 }
@@ -612,15 +742,34 @@ private fun MenuCategoryManagerDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = cat.name + if (cat.hidden) " (Tersembunyi)" else "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = cat.name,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                            Text(
+                                text = if (cat.hidden) "Disembunyikan" else "Aktif",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (cat.hidden) palette.expense else palette.income
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                editingCat = cat
+                                editCatName = cat.name
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Ubah nama kategori ${cat.name}",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                         IconButton(onClick = { onUpdateCategory(cat.id, cat.name, !cat.hidden) }) {
                             Icon(
                                 imageVector = if (cat.hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = if (cat.hidden) "Tampilkan kategori" else "Sembunyikan kategori"
+                                contentDescription = if (cat.hidden) "Tampilkan kategori" else "Sembunyikan kategori",
+                                tint = if (cat.hidden) palette.expense else palette.income
                             )
                         }
                     }
@@ -631,4 +780,35 @@ private fun MenuCategoryManagerDialog(
             TextButton(onClick = onDismiss) { Text("Tutup") }
         }
     )
+
+    editingCat?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editingCat = null },
+            title = { Text("Ubah Kategori Menu") },
+            text = {
+                OutlinedTextField(
+                    value = editCatName,
+                    onValueChange = { if (it.length <= 40) editCatName = it },
+                    label = { Text("Nama Kategori") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cleaned = editCatName.trim()
+                        if (cleaned.isNotBlank()) {
+                            onUpdateCategory(target.id, cleaned, target.hidden)
+                            editingCat = null
+                        }
+                    },
+                    enabled = editCatName.isNotBlank()
+                ) { Text("Simpan") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingCat = null }) { Text("Batal") }
+            }
+        )
+    }
 }

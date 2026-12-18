@@ -61,6 +61,7 @@ import com.example.model.MakolPlatform
 import com.example.model.MenuCategory
 import com.example.model.MenuItem
 import com.example.model.PaymentMethod
+import com.example.model.SalesOrder
 import com.example.model.TransactionType
 import com.example.model.UserRole
 import com.example.model.WarungCategory
@@ -150,6 +151,9 @@ fun KelolaScreen(
     menuCosts: Map<String, Long>,
     menuCategories: List<MenuCategory>,
     visibleMenuCategories: List<String>,
+    salesOrders: List<SalesOrder> = emptyList(),
+    menuFormError: String? = null,
+    onClearMenuFormError: () -> Unit = {},
     onAddMenuCategory: (String, (String) -> Unit) -> Unit,
     onUpdateMenuCategory: (catId: String, newName: String, hidden: Boolean) -> Unit,
     onSaveMenu: (
@@ -177,9 +181,9 @@ fun KelolaScreen(
     val allowedTabs = remember(userRole) {
         KelolaSubTab.entries.filter { tab ->
             when (tab) {
-                KelolaSubTab.TUTUP_KAS, KelolaSubTab.MENU_PRODUK -> true
+                KelolaSubTab.TUTUP_KAS -> true
                 KelolaSubTab.KASBON, KelolaSubTab.PINDAH_PRIBADI -> userRole.canManageDebtsAndTransfers
-                KelolaSubTab.KATEGORI -> userRole.canManageCategoriesAndPlatforms
+                KelolaSubTab.MENU_PRODUK, KelolaSubTab.KATEGORI -> userRole.canManageCategoriesAndPlatforms
                 KelolaSubTab.LOG_AKTIVITAS -> userRole.canViewActivityLogs
             }
         }
@@ -285,7 +289,10 @@ fun KelolaScreen(
                 menuCosts = menuCosts,
                 menuCategories = menuCategories,
                 visibleCategories = visibleMenuCategories,
+                salesOrders = salesOrders,
                 isSaving = isSaving,
+                saveError = menuFormError,
+                onClearSaveError = onClearMenuFormError,
                 onAddCategory = onAddMenuCategory,
                 onUpdateCategory = onUpdateMenuCategory,
                 onSaveMenu = onSaveMenu,

@@ -1,12 +1,12 @@
 package com.example.ui.components
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -29,15 +29,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Fastfood
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -66,8 +69,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.MenuItem
 import com.example.model.MenuOptionChoice
@@ -87,6 +95,8 @@ fun MenuFormSheet(
     initialCostPrice: Long,
     visibleCategories: List<String>,
     isSaving: Boolean,
+    saveError: String? = null,
+    onClearSaveError: () -> Unit = {},
     onAddCategory: (String, (String) -> Unit) -> Unit,
     onDismiss: () -> Unit,
     onSave: (
@@ -136,6 +146,10 @@ fun MenuFormSheet(
     }
     var photoBase64 by remember(editingMenu) { mutableStateOf(editingMenu?.photoBase64.orEmpty()) }
     var isProcessingPhoto by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    var validationError by remember(editingMenu) { mutableStateOf<String?>(null) }
+    var attemptedSubmit by remember(editingMenu) { mutableStateOf(false) }
 
     val variantGroups = remember(editingMenu) {
         mutableStateListOf<MenuOptionGroup>().apply {
@@ -150,29 +164,39 @@ fun MenuFormSheet(
     var newChoiceLabel by remember { mutableStateOf("") }
     var newChoicePriceInput by remember { mutableStateOf("") }
 
+    fun processPhotoUri(uri: Uri) {
+        isProcessingPhoto = true
+        scope.launch {
+            try {
+                val encoded = withContext(Dispatchers.IO) {
+                    ReceiptImageHelper.compressUriToBase64(context, uri, maxBase64Length = 140_000)
+                }
+                photoBase64 = encoded
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: "Gagal memproses foto menu", Toast.LENGTH_LONG).show()
+            } finally {
+                isProcessingPhoto = false
+            }
+        }
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
-            isProcessingPhoto = true
-            scope.launch {
-                try {
-                    val encoded = withContext(Dispatchers.IO) {
-                        ReceiptImageHelper.compressUriToBase64(context, uri, maxBase64Length = 140_000)
-                    }
-                    photoBase64 = encoded
-                } catch (e: Exception) {
-                    Toast.makeText(context, e.message ?: "Gagal memproses foto", Toast.LENGTH_LONG).show()
-                } finally {
-                    isProcessingPhoto = false
-                }
-            }
-        }
+        if (uri != null) processPhotoUri(uri)
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCameraUri
+        if (success && uri != null) processPhotoUri(uri)
     }
 
     val sellPrice = sellPriceInput.toLongOrNull() ?: 0L
     val costPrice = costPriceInput.toLongOrNull() ?: 0L
     val marginPerPortion = sellPrice - costPrice
+    val activeError = validationError ?: saveError
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -201,7 +225,7 @@ fun MenuFormSheet(
                 }
             }
 
-            // Foto Menu via Android Photo Picker
+            // Foto Menu via Galeri atau Kamera
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -246,23 +270,58 @@ fun MenuFormSheet(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        enabled = !isProcessingPhoto,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isProcessingPhoto) "Memproses..." else if (photoBase64.isBlank()) "Pilih Foto Menu" else "Ganti Foto Menu")
+                        OutlinedButton(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isProcessingPhoto,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("menu_gallery_button")
+                        ) {
+                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Galeri", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    val (uri, _) = ReceiptImageHelper.createTempCameraUri(context)
+                                    pendingCameraUri = uri
+                                    cameraLauncher.launch(uri)
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Kamera tidak tersedia: ${e.message}", Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            enabled = !isProcessingPhoto,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("menu_camera_button")
+                        ) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Kamera", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    if (photoBase64.isNotBlank()) {
+                    if (isProcessingPhoto) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Memproses foto...", style = MaterialTheme.typography.labelMedium)
+                        }
+                    } else if (photoBase64.isNotBlank()) {
                         TextButton(onClick = { photoBase64 = "" }) {
                             Text("Hapus Foto", color = palette.expense)
                         }
@@ -272,9 +331,14 @@ fun MenuFormSheet(
 
             OutlinedTextField(
                 value = name,
-                onValueChange = { if (it.length <= 60) name = it },
-                label = { Text("Nama Menu") },
+                onValueChange = {
+                    if (it.length <= 60) name = it
+                    validationError = null
+                    onClearSaveError()
+                },
+                label = { Text("Nama Menu *") },
                 placeholder = { Text("Contoh: Nasi Goreng Nyanyak") },
+                isError = attemptedSubmit && name.trim().isBlank(),
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -309,7 +373,8 @@ fun MenuFormSheet(
                         selected = false,
                         onClick = { showNewCategoryDialog = true },
                         leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Kategori Baru") }
+                        label = { Text("Kategori Baru") },
+                        modifier = Modifier.testTag("menu_new_category_chip")
                     )
                 }
             }
@@ -321,8 +386,16 @@ fun MenuFormSheet(
             ) {
                 OutlinedTextField(
                     value = sellPriceInput,
-                    onValueChange = { raw -> sellPriceInput = raw.filter { it.isDigit() }.take(9) },
-                    label = { Text("Harga Jual (Rp)") },
+                    onValueChange = { raw ->
+                        sellPriceInput = raw.filter { it.isDigit() }.take(9).trimStart('0')
+                        validationError = null
+                        onClearSaveError()
+                    },
+                    label = { Text("Harga Jual *") },
+                    prefix = { Text("Rp ") },
+                    placeholder = { Text("0") },
+                    isError = attemptedSubmit && sellPrice <= 0L,
+                    visualTransformation = MenuRupiahTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier
@@ -331,8 +404,14 @@ fun MenuFormSheet(
                 )
                 OutlinedTextField(
                     value = costPriceInput,
-                    onValueChange = { raw -> costPriceInput = raw.filter { it.isDigit() }.take(9) },
-                    label = { Text("Harga Modal (Rp)") },
+                    onValueChange = { raw ->
+                        costPriceInput = raw.filter { it.isDigit() }.take(9).trimStart('0')
+                        validationError = null
+                    },
+                    label = { Text("Harga Modal") },
+                    prefix = { Text("Rp ") },
+                    placeholder = { Text("Opsional") },
+                    visualTransformation = MenuRupiahTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier
@@ -370,14 +449,18 @@ fun MenuFormSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Status Tersedia", style = MaterialTheme.typography.titleSmall)
+                    Text("Status Menu", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = if (available) "Menu tampil siap dijual di Kasir" else "Ditandai Habis sementara",
+                        text = if (available) "Tersedia (siap dijual di Kasir)" else "Habis (abu-abu di Kasir)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(checked = available, onCheckedChange = { available = it })
+                Switch(
+                    checked = available,
+                    onCheckedChange = { available = it },
+                    modifier = Modifier.testTag("menu_available_switch")
+                )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -461,7 +544,7 @@ fun MenuFormSheet(
                             )
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                    ) { Text("+ Porsi") }
+                    ) { Text("+ Porsi Jumbo") }
                     OutlinedButton(
                         onClick = {
                             variantGroups.add(
@@ -478,7 +561,7 @@ fun MenuFormSheet(
                             )
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                    ) { Text("+ Level Pedas") }
+                    ) { Text("+ Pedas") }
                     OutlinedButton(
                         onClick = {
                             variantGroups.add(
@@ -486,19 +569,19 @@ fun MenuFormSheet(
                                     title = "Suhu",
                                     multiSelect = false,
                                     options = listOf(
-                                        MenuOptionChoice("Es / Dingin", 0L),
-                                        MenuOptionChoice("Panas / Hangat", 0L)
+                                        MenuOptionChoice("Es", 0L),
+                                        MenuOptionChoice("Panas", 0L)
                                     )
                                 )
                             )
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                    ) { Text("+ Es/Panas") }
+                    ) { Text("+ Es / Panas") }
                     OutlinedButton(
                         onClick = {
                             variantGroups.add(
                                 MenuOptionGroup(
-                                    title = "Tambahan Topping",
+                                    title = "Tambahan",
                                     multiSelect = true,
                                     options = listOf(
                                         MenuOptionChoice("Telur Ceplok", 4000L),
@@ -608,16 +691,57 @@ fun MenuFormSheet(
                 }
             }
 
+            if (!activeError.isNullOrBlank()) {
+                Surface(
+                    color = palette.expenseContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, palette.expense),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("menu_form_error")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ErrorOutline,
+                            contentDescription = null,
+                            tint = palette.expense,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = activeError,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.expense
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(4.dp))
             Button(
                 onClick = {
-                    if (name.isBlank()) {
-                        Toast.makeText(context, "Nama menu wajib diisi.", Toast.LENGTH_SHORT).show()
+                    attemptedSubmit = true
+                    val trimmedName = name.trim()
+                    if (trimmedName.isBlank()) {
+                        validationError = "Nama menu tidak boleh kosong."
                         return@Button
                     }
+                    if (sellPrice <= 0L) {
+                        validationError = "Harga jual harus diisi angka lebih dari Rp 0."
+                        return@Button
+                    }
+                    if (selectedCategory.isBlank()) {
+                        validationError = "Kategori menu wajib dipilih."
+                        return@Button
+                    }
+                    validationError = null
+                    onClearSaveError()
                     onSave(
                         editingMenu?.id,
-                        name.trim(),
+                        trimmedName,
                         selectedCategory,
                         sellPrice,
                         costPrice,
@@ -642,8 +766,16 @@ fun MenuFormSheet(
                     .heightIn(min = 54.dp)
                     .testTag("save_menu_button")
             ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        color = PutihBersih,
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Text(
-                    text = if (isSaving) "Menyimpan..." else if (editingMenu == null) "Simpan Menu" else "Perbarui Menu",
+                    text = if (isSaving) "Menyimpan..." else "Simpan",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
             }
@@ -676,7 +808,8 @@ fun MenuFormSheet(
                             newCategoryName = ""
                             showNewCategoryDialog = false
                         }
-                    }
+                    },
+                    enabled = newCategoryName.isNotBlank()
                 ) { Text("Tambah") }
             },
             dismissButton = {
@@ -721,12 +854,29 @@ fun MenuFormSheet(
                             )
                             editingChoiceTargetIndex = null
                         }
-                    }
+                    },
+                    enabled = newChoiceLabel.isNotBlank()
                 ) { Text("Tambahkan") }
             },
             dismissButton = {
                 TextButton(onClick = { editingChoiceTargetIndex = null }) { Text("Batal") }
             }
         )
+    }
+}
+
+private class MenuRupiahTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val original = text.text
+        if (original.isEmpty()) {
+            return TransformedText(AnnotatedString(""), OffsetMapping.Identity)
+        }
+        val numeric = original.toLongOrNull() ?: return TransformedText(text, OffsetMapping.Identity)
+        val formatted = Formatters.formatRupiah(numeric, withPrefix = false)
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int = formatted.length
+            override fun transformedToOriginal(offset: Int): Int = original.length
+        }
+        return TransformedText(AnnotatedString(formatted), offsetMapping)
     }
 }

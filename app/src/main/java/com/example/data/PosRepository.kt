@@ -19,6 +19,7 @@ import com.example.model.TransactionType
 import com.example.model.UserRole
 import com.example.model.WARUNG_ID
 import com.example.util.Formatters
+import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -34,16 +35,120 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
+interface PosGateway {
+    suspend fun ensureDefaultMenuCategoriesIfNeeded()
+    fun observeMenuCategories(): Flow<List<MenuCategory>>
+    fun observeMenus(): Flow<List<MenuItem>>
+    fun observeMenuCosts(role: UserRole): Flow<Map<String, Long>>
+    fun observeSalesOrders(role: UserRole, todayKey: String): Flow<List<SalesOrder>>
+    suspend fun addMenuCategory(name: String, actorRole: UserRole): Result<String>
+    suspend fun updateMenuCategory(
+        catId: String,
+        newName: String,
+        hidden: Boolean,
+        actorRole: UserRole
+    ): Result<Unit>
+
+    suspend fun saveMenuItem(
+        existingId: String?,
+        name: String,
+        category: String,
+        sellPrice: Long,
+        costPrice: Long,
+        available: Boolean,
+        favorite: Boolean,
+        bestSeller: Boolean,
+        trackStock: Boolean,
+        stockQty: Int,
+        lowStockThreshold: Int,
+        photoBase64: String,
+        variantsJson: String,
+        actorRole: UserRole
+    ): Result<Unit>
+
+    suspend fun toggleMenuFlags(
+        menu: MenuItem,
+        available: Boolean = menu.available,
+        favorite: Boolean = menu.favorite,
+        bestSeller: Boolean = menu.bestSeller,
+        actorRole: UserRole
+    ): Result<Unit>
+
+    suspend fun deleteMenuItem(menuId: String, menuName: String, actorRole: UserRole): Result<Unit>
+
+    suspend fun saveDraftOrder(
+        existingDraftId: String?,
+        existingReceiptNumber: String?,
+        orderType: OrderType,
+        tableNumber: String,
+        platformName: String,
+        platformFee: Long,
+        feeInputMode: FeeInputMode,
+        feeInputValue: Long,
+        pickupDateKey: String,
+        downPayment: Long,
+        items: List<OrderItemLine>,
+        subtotal: Long,
+        discountMode: DiscountMode,
+        discountValue: Long,
+        discountAmount: Long,
+        finalTotal: Long,
+        note: String,
+        actorRole: UserRole
+    ): Result<SalesOrder>
+
+    suspend fun completeOrderPayment(
+        existingDraftId: String?,
+        existingReceiptNumber: String?,
+        orderType: OrderType,
+        tableNumber: String,
+        platformName: String,
+        platformFee: Long,
+        feeInputMode: FeeInputMode,
+        feeInputValue: Long,
+        pickupDateKey: String,
+        downPayment: Long,
+        items: List<OrderItemLine>,
+        subtotal: Long,
+        discountMode: DiscountMode,
+        discountValue: Long,
+        discountAmount: Long,
+        finalTotal: Long,
+        cashTenderedOrPaid: Long,
+        changeAmount: Long,
+        paymentSummaryLabel: String,
+        walletSplits: List<OrderPaymentSplit>,
+        note: String,
+        menusSnapshot: List<MenuItem>,
+        actorRole: UserRole
+    ): Result<SalesOrder>
+
+    suspend fun cancelOrReturnOrder(
+        order: SalesOrder,
+        targetStatus: OrderStatus,
+        reason: String,
+        menusSnapshot: List<MenuItem>,
+        actorRole: UserRole
+    ): Result<Unit>
+}
+
 class PosRepository(
     private val repository: WarungRepository,
     private val db: FirebaseFirestore = repository.firestoreDb,
     private val auth: FirebaseAuth = Firebase.auth
-) {
+) : PosGateway {
+    private suspend fun <T> awaitCommitOrOfflineQueued(task: Task<T>, timeoutMs: Long = 2800L) {
+        withTimeoutOrNull(timeoutMs) {
+            task.await()
+        }
+    }
+
     private fun requireUserId(): String {
         return auth.currentUser?.uid
             ?: throw IllegalStateException("Pengguna harus masuk dengan Google terlebih dahulu.")
@@ -64,7 +169,7 @@ class PosRepository(
         } ?: "Pengguna"
     }
 
-    suspend fun ensureDefaultMenuCategoriesIfNeeded() {
+    override suspend fun ensureDefaultMenuCategoriesIfNeeded() {
         try {
             if (auth.currentUser == null) return
             val existingSnap = db.collection("menu_categories").get().await()
@@ -91,13 +196,13 @@ class PosRepository(
                     writes++
                 }
             }
-            if (writes > 0) batch.commit().await()
+            if (writes > 0) awaitCommitOrOfflineQueued(batch.commit())
         } catch (_: Exception) {
             // Best-effort seed kategori menu default
         }
     }
 
-    fun observeMenuCategories(): Flow<List<MenuCategory>> = flow {
+    override fun observeMenuCategories(): Flow<List<MenuCategory>> = flow {
         requireUserId()
         emitAll(
             db.collection("menu_categories")
@@ -111,10 +216,10 @@ class PosRepository(
         )
     }
 
-    fun observeMenus(): Flow<List<MenuItem>> = flow {
+    override fun observeMenus(): Flow<List<MenuItem>> = flow {
         requireUserId()
         emitAll(
-            db.collection("menus")
+            db.collection("menu")
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
@@ -130,7 +235,7 @@ class PosRepository(
         )
     }
 
-    fun observeMenuCosts(role: UserRole): Flow<Map<String, Long>> {
+    override fun observeMenuCosts(role: UserRole): Flow<Map<String, Long>> {
         if (role != UserRole.CEO && role != UserRole.OWNER) {
             return flowOf(emptyMap())
         }
@@ -150,7 +255,7 @@ class PosRepository(
         }
     }
 
-    fun observeSalesOrders(role: UserRole, todayKey: String): Flow<List<SalesOrder>> = flow {
+    override fun observeSalesOrders(role: UserRole, todayKey: String): Flow<List<SalesOrder>> = flow {
         requireUserId()
         val query = if (role == UserRole.STAF) {
             db.collection("sales_orders").whereEqualTo("dateKey", todayKey)
@@ -169,21 +274,26 @@ class PosRepository(
         )
     }
 
-    suspend fun addMenuCategory(name: String, actorRole: UserRole): Result<String> {
+    override suspend fun addMenuCategory(name: String, actorRole: UserRole): Result<String> {
         val cleaned = name.trim().take(40)
         return try {
             requireUserId()
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat menambah kategori menu."
+            }
             require(cleaned.isNotBlank()) { "Nama kategori menu tidak boleh kosong." }
-            db.collection("menu_categories").document().set(
-                mapOf(
-                    "warungId" to WARUNG_ID,
-                    "name" to cleaned,
-                    "hidden" to false,
-                    "sortOrder" to 100,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitCommitOrOfflineQueued(
+                db.collection("menu_categories").document().set(
+                    mapOf(
+                        "warungId" to WARUNG_ID,
+                        "name" to cleaned,
+                        "hidden" to false,
+                        "sortOrder" to 100,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             repository.logActivity("KELOLA_MENU", "Tambah kategori menu: $cleaned", actorRole)
             Result.success(cleaned)
         } catch (e: CancellationException) {
@@ -193,7 +303,7 @@ class PosRepository(
         }
     }
 
-    suspend fun updateMenuCategory(
+    override suspend fun updateMenuCategory(
         catId: String,
         newName: String,
         hidden: Boolean,
@@ -202,16 +312,20 @@ class PosRepository(
         val cleaned = newName.trim().take(40)
         return try {
             requireUserId()
-            require(catId.isNotBlank() && cleaned.isNotBlank()) { "Kategori menu tidak valid." }
-            db.collection("menu_categories").document(catId)
-                .update(
-                    mapOf(
-                        "name" to cleaned,
-                        "hidden" to hidden,
-                        "updatedAt" to FieldValue.serverTimestamp()
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat mengubah kategori menu."
+            }
+            require(catId.isNotBlank() && cleaned.isNotBlank()) { "Nama kategori menu tidak boleh kosong." }
+            awaitCommitOrOfflineQueued(
+                db.collection("menu_categories").document(catId)
+                    .update(
+                        mapOf(
+                            "name" to cleaned,
+                            "hidden" to hidden,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                )
-                .await()
+            )
             repository.logActivity("KELOLA_MENU", "Perbarui kategori menu $cleaned", actorRole)
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -221,7 +335,7 @@ class PosRepository(
         }
     }
 
-    suspend fun saveMenuItem(
+    override suspend fun saveMenuItem(
         existingId: String?,
         name: String,
         category: String,
@@ -239,19 +353,22 @@ class PosRepository(
     ): Result<Unit> {
         return try {
             requireUserId()
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat mengelola menu."
+            }
             val cleanedName = name.trim().take(60)
             val cleanedCat = category.trim().take(40)
             require(cleanedName.isNotBlank()) { "Nama menu wajib diisi." }
             require(cleanedCat.isNotBlank()) { "Kategori menu wajib dipilih." }
-            require(sellPrice in 0L..100_000_000L) { "Harga jual tidak valid." }
+            require(sellPrice in 1L..100_000_000L) { "Harga jual harus lebih dari Rp 0." }
             require(costPrice in 0L..100_000_000L) { "Harga modal tidak valid." }
             require(photoBase64.length <= 250_000) { "Ukuran foto menu terlalu besar." }
 
             val now = System.currentTimeMillis()
             val menuRef = if (existingId.isNullOrBlank()) {
-                db.collection("menus").document()
+                db.collection("menu").document()
             } else {
-                db.collection("menus").document(existingId)
+                db.collection("menu").document(existingId)
             }
             val menuId = menuRef.id
             val safeStock = stockQty.coerceAtLeast(0)
@@ -275,20 +392,22 @@ class PosRepository(
             )
             if (existingId.isNullOrBlank()) {
                 payload["createdAt"] = FieldValue.serverTimestamp()
-                menuRef.set(payload).await()
+                awaitCommitOrOfflineQueued(menuRef.set(payload))
             } else {
-                menuRef.update(payload).await()
+                awaitCommitOrOfflineQueued(menuRef.update(payload))
             }
 
-            db.collection("menu_costs").document(menuId).set(
-                mapOf(
-                    "warungId" to WARUNG_ID,
-                    "menuId" to menuId,
-                    "costPrice" to costPrice,
-                    "updatedAtMillis" to now,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitCommitOrOfflineQueued(
+                db.collection("menu_costs").document(menuId).set(
+                    mapOf(
+                        "warungId" to WARUNG_ID,
+                        "menuId" to menuId,
+                        "costPrice" to costPrice,
+                        "updatedAtMillis" to now,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
 
             val actionLabel = if (existingId.isNullOrBlank()) "Tambah" else "Ubah"
             repository.logActivity(
@@ -304,24 +423,29 @@ class PosRepository(
         }
     }
 
-    suspend fun toggleMenuFlags(
+    override suspend fun toggleMenuFlags(
         menu: MenuItem,
-        available: Boolean = menu.available,
-        favorite: Boolean = menu.favorite,
-        bestSeller: Boolean = menu.bestSeller,
+        available: Boolean,
+        favorite: Boolean,
+        bestSeller: Boolean,
         actorRole: UserRole
     ): Result<Unit> {
         return try {
             requireUserId()
-            db.collection("menus").document(menu.id).update(
-                mapOf(
-                    "available" to available,
-                    "favorite" to favorite,
-                    "bestSeller" to bestSeller,
-                    "updatedAtMillis" to System.currentTimeMillis(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat mengubah status menu."
+            }
+            awaitCommitOrOfflineQueued(
+                db.collection("menu").document(menu.id).update(
+                    mapOf(
+                        "available" to available,
+                        "favorite" to favorite,
+                        "bestSeller" to bestSeller,
+                        "updatedAtMillis" to System.currentTimeMillis(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             repository.logActivity(
                 action = "KELOLA_MENU",
                 detail = "Perbarui status menu ${menu.name} (${if (available) "Tersedia" else "Habis"})",
@@ -335,15 +459,18 @@ class PosRepository(
         }
     }
 
-    suspend fun deleteMenuItem(menuId: String, menuName: String, actorRole: UserRole): Result<Unit> {
+    override suspend fun deleteMenuItem(menuId: String, menuName: String, actorRole: UserRole): Result<Unit> {
         return try {
             requireUserId()
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat menghapus menu."
+            }
             require(menuId.isNotBlank()) { "ID menu tidak valid." }
-            db.collection("menus").document(menuId).delete().await()
+            awaitCommitOrOfflineQueued(db.collection("menu").document(menuId).delete())
             try {
-                db.collection("menu_costs").document(menuId).delete().await()
+                awaitCommitOrOfflineQueued(db.collection("menu_costs").document(menuId).delete())
             } catch (_: Exception) {
-                // Abaikan jika owner tidak berhak menghapus permanen menu_costs atau sudah kosong
+                // Abaikan jika menu_costs sudah kosong
             }
             repository.logActivity("KELOLA_MENU", "Hapus menu: $menuName", actorRole)
             Result.success(Unit)
@@ -361,7 +488,7 @@ class PosRepository(
         return "WN-${fmt.format(Date(nowMillis))}"
     }
 
-    suspend fun saveDraftOrder(
+    override suspend fun saveDraftOrder(
         existingDraftId: String?,
         existingReceiptNumber: String?,
         orderType: OrderType,
@@ -434,9 +561,9 @@ class PosRepository(
             )
             if (existingDraftId.isNullOrBlank()) {
                 payload["createdAt"] = FieldValue.serverTimestamp()
-                docRef.set(payload).await()
+                awaitCommitOrOfflineQueued(docRef.set(payload))
             } else {
-                docRef.update(payload).await()
+                awaitCommitOrOfflineQueued(docRef.update(payload))
             }
 
             repository.logActivity(
@@ -485,7 +612,7 @@ class PosRepository(
         }
     }
 
-    suspend fun completeOrderPayment(
+    override suspend fun completeOrderPayment(
         existingDraftId: String?,
         existingReceiptNumber: String?,
         orderType: OrderType,
@@ -630,9 +757,9 @@ class PosRepository(
             )
             if (existingDraftId.isNullOrBlank()) {
                 payload["createdAt"] = FieldValue.serverTimestamp()
-                orderRef.set(payload).await()
+                awaitCommitOrOfflineQueued(orderRef.set(payload))
             } else {
-                orderRef.update(payload).await()
+                awaitCommitOrOfflineQueued(orderRef.update(payload))
             }
 
             // Kurangi stok menu yang mengaktifkan pelacakan stok
@@ -704,7 +831,7 @@ class PosRepository(
         }
     }
 
-    suspend fun cancelOrReturnOrder(
+    override suspend fun cancelOrReturnOrder(
         order: SalesOrder,
         targetStatus: OrderStatus,
         reason: String,
@@ -723,15 +850,17 @@ class PosRepository(
             val actorName = currentDisplayName()
             val cleanReason = reason.trim().take(120).ifBlank { targetStatus.label }
 
-            db.collection("sales_orders").document(order.id).update(
-                mapOf(
-                    "status" to targetStatus.value,
-                    "cancelledByName" to actorName,
-                    "cancelReason" to cleanReason,
-                    "updatedAtMillis" to now,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitCommitOrOfflineQueued(
+                db.collection("sales_orders").document(order.id).update(
+                    mapOf(
+                        "status" to targetStatus.value,
+                        "cancelledByName" to actorName,
+                        "cancelReason" to cleanReason,
+                        "updatedAtMillis" to now,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
 
             val linkedIds = order.parseLinkedTxIds()
             linkedIds.forEach { txId ->
@@ -789,23 +918,25 @@ class PosRepository(
             val localMenu = menusSnapshot.firstOrNull { it.id == menuId } ?: return@forEach
             if (!localMenu.trackStock) return@forEach
             try {
-                val ref = db.collection("menus").document(menuId)
-                val snap = ref.get().await()
-                val currentStock = snap.getLong("stockQty")?.toInt() ?: localMenu.stockQty
+                val ref = db.collection("menu").document(menuId)
+                val snap = withTimeoutOrNull(1800L) { ref.get().await() }
+                val currentStock = snap?.getLong("stockQty")?.toInt() ?: localMenu.stockQty
                 val updatedStock = if (isRestoring) {
                     currentStock + totalQty
                 } else {
                     (currentStock - totalQty).coerceAtLeast(0)
                 }
                 val updatedAvailable = if (updatedStock <= 0) false else (isRestoring || localMenu.available)
-                ref.update(
-                    mapOf(
-                        "stockQty" to updatedStock,
-                        "available" to updatedAvailable,
-                        "updatedAtMillis" to System.currentTimeMillis(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitCommitOrOfflineQueued(
+                    ref.update(
+                        mapOf(
+                            "stockQty" to updatedStock,
+                            "available" to updatedAvailable,
+                            "updatedAtMillis" to System.currentTimeMillis(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             } catch (_: Exception) {
                 // Pembaruan stok tidak memblokir checkout utama
             }

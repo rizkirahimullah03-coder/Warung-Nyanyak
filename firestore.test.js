@@ -528,9 +528,28 @@ test("Menu costs are strictly hidden from Staf; Staf can run Kasir drafts/paid t
   const owner = ownerDb();
   const staf = stafDb();
 
-  // Owner CAN create a menu and its secret costPrice
+  // Owner CAN create a menu and its secret costPrice, and price <= 0 is rejected
+  await assertFails(
+    owner.collection("menu").doc("menu_invalid").set({
+      warungId: "warung_nyanyak",
+      name: "Menu Gratis",
+      category: "Makanan",
+      sellPrice: 0,
+      available: true,
+      favorite: false,
+      bestSeller: false,
+      trackStock: false,
+      stockQty: 0,
+      lowStockThreshold: 5,
+      photoBase64: "",
+      variantsJson: "[]",
+      updatedAtMillis: Date.now(),
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
   await assertSucceeds(
-    owner.collection("menus").doc("menu_ayam").set({
+    owner.collection("menu").doc("menu_ayam").set({
       warungId: "warung_nyanyak",
       name: "Ayam Bakar Madu",
       category: "Makanan",
@@ -558,16 +577,16 @@ test("Menu costs are strictly hidden from Staf; Staf can run Kasir drafts/paid t
     })
   );
 
-  // Staf CAN read /menus but CANNOT read/write /menu_costs or edit /menus price/name
-  await assertSucceeds(staf.collection("menus").get());
+  // Staf CAN read /menu but CANNOT read/write /menu_costs or edit /menu price/name
+  await assertSucceeds(staf.collection("menu").get());
   await assertFails(staf.collection("menu_costs").get());
   await assertFails(staf.collection("menu_costs").doc("menu_ayam").get());
-  await assertFails(staf.collection("menus").doc("menu_ayam").update({ sellPrice: 1000, updatedAt: past }));
-  await assertFails(staf.collection("menus").doc("menu_ayam").delete());
+  await assertFails(staf.collection("menu").doc("menu_ayam").update({ sellPrice: 1000, updatedAt: past }));
+  await assertFails(staf.collection("menu").doc("menu_ayam").delete());
 
   // Staf CAN deduct stockQty during Kasir sale
   await assertSucceeds(
-    staf.collection("menus").doc("menu_ayam").update({
+    staf.collection("menu").doc("menu_ayam").update({
       stockQty: 18,
       available: true,
       updatedAtMillis: Date.now(),
