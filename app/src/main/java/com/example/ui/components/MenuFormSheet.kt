@@ -94,6 +94,7 @@ import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.CompressedImageResult
 import com.example.util.Formatters
 import com.example.util.ImageCompressionProfile
+import com.example.util.PhotoProcessingException
 import com.example.util.ReceiptImageHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -157,8 +158,10 @@ fun MenuFormSheet(
         mutableStateOf((editingMenu?.lowStockThreshold ?: 5).toString())
     }
     var photoBase64 by remember(editingMenu) { mutableStateOf(editingMenu?.effectivePhotoBase64.orEmpty()) }
+    var photoIsRawFallback by remember(editingMenu) { mutableStateOf(false) }
     var isProcessingPhoto by remember { mutableStateOf(false) }
     var photoErrorMessage by remember(editingMenu) { mutableStateOf<String?>(null) }
+    var photoErrorDetail by remember(editingMenu) { mutableStateOf<String?>(null) }
     var showPhotoSourceDialog by remember { mutableStateOf(false) }
     var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingCameraFilePath by rememberSaveable { mutableStateOf<String?>(null) }
@@ -182,6 +185,8 @@ fun MenuFormSheet(
     fun processPhotoUri(uri: Uri, cleanupFilePath: String? = null) {
         isProcessingPhoto = true
         photoErrorMessage = null
+        photoErrorDetail = null
+        photoIsRawFallback = false
         scope.launch {
             try {
                 val result = if (onProcessPhotoUri != null) {
@@ -195,12 +200,29 @@ fun MenuFormSheet(
                         )
                     }
                 }
-                photoBase64 = result.base64
+                photoBase64 = if (result.isRawFallback && result.mimeType != "image/jpeg") {
+                    "data:${result.mimeType};base64,${result.base64}"
+                } else {
+                    result.base64
+                }
+                photoIsRawFallback = result.isRawFallback
+                if (result.isRawFallback && !result.fallbackReason.isNullOrBlank()) {
+                    Log.w("MenuFormSheet", "Menggunakan fallback foto asli (${result.jpegByteSize} B): ${result.fallbackReason}")
+                    photoErrorDetail = "Fallback asli: ${result.fallbackReason}"
+                } else {
+                    photoErrorDetail = null
+                }
                 photoErrorMessage = null
+            } catch (e: PhotoProcessingException) {
+                Log.e("MenuFormSheet", "Gagal memproses foto menu untuk uri=$uri | Detail: ${e.rawDetail}", e)
+                photoErrorMessage = e.userMessage
+                photoErrorDetail = e.rawDetail
             } catch (e: Exception) {
-                Log.w("MenuFormSheet", "Gagal memproses foto menu untuk uri=$uri", e)
+                val detail = ReceiptImageHelper.describeThrowable(e)
+                Log.e("MenuFormSheet", "Gagal memproses foto menu untuk uri=$uri | Detail: $detail", e)
                 photoErrorMessage = e.message?.takeIf { it.isNotBlank() }
                     ?: ReceiptImageHelper.ERROR_GENERIC
+                photoErrorDetail = detail
             } finally {
                 if (!cleanupFilePath.isNullOrBlank()) {
                     try {
@@ -214,14 +236,15 @@ fun MenuFormSheet(
         }
     }
 
-    val fallbackGalleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+    val fallbackVisualPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) processPhotoUri(uri)
     }
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+    // Utama: GetContent("image/*") — paling kompatibel untuk semua foto HP, JPG, PNG, & screenshot tanpa capture
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) processPhotoUri(uri)
     }
@@ -364,7 +387,9 @@ fun MenuFormSheet(
                                 TextButton(
                                     onClick = {
                                         photoBase64 = ""
+                                        photoIsRawFallback = false
                                         photoErrorMessage = null
+                                        photoErrorDetail = null
                                     },
                                     enabled = !isProcessingPhoto,
                                     modifier = Modifier
@@ -373,6 +398,13 @@ fun MenuFormSheet(
                                 ) {
                                     Text("Hapus Foto", color = palette.expenseText, maxLines = 1)
                                 }
+                            }
+                            if (photoIsRawFallback) {
+                                Text(
+                                    text = "File asli dipakai (< 500 KB, disimpan di koleksi foto_menu).",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
 
@@ -399,7 +431,7 @@ fun MenuFormSheet(
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
@@ -408,11 +440,21 @@ fun MenuFormSheet(
                                 tint = palette.expenseText,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Text(
-                                text = "$errMsg Menu tetap bisa disimpan tanpa foto.",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.expenseText
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "$errMsg Menu tetap bisa disimpan tanpa foto.",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.expenseText
+                                )
+                                if (!photoErrorDetail.isNullOrBlank()) {
+                                    Text(
+                                        text = "Detail: $photoErrorDetail",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.expenseText.copy(alpha = 0.85f),
+                                        modifier = Modifier.testTag("menu_photo_error_detail")
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -895,10 +937,12 @@ fun MenuFormSheet(
                                 pendingCameraFilePath = file.absolutePath
                                 cameraLauncher.launch(uri)
                             } catch (e: Exception) {
-                                Log.w("MenuFormSheet", "Gagal membuka kamera", e)
+                                val detail = ReceiptImageHelper.describeThrowable(e)
+                                Log.e("MenuFormSheet", "Gagal membuka kamera: $detail", e)
                                 pendingCameraUriString = null
                                 pendingCameraFilePath = null
                                 photoErrorMessage = ReceiptImageHelper.ERROR_GENERIC
+                                photoErrorDetail = detail
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
@@ -917,18 +961,30 @@ fun MenuFormSheet(
                         onClick = {
                             showPhotoSourceDialog = false
                             try {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
+                                galleryLauncher.launch("image/*")
                             } catch (_: ActivityNotFoundException) {
-                                fallbackGalleryLauncher.launch("image/*")
-                            } catch (e: Exception) {
-                                Log.w("MenuFormSheet", "PickVisualMedia gagal, coba GetContent", e)
                                 try {
-                                    fallbackGalleryLauncher.launch("image/*")
+                                    fallbackVisualPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
                                 } catch (fallbackErr: Exception) {
-                                    Log.w("MenuFormSheet", "GetContent gagal", fallbackErr)
+                                    val detail = ReceiptImageHelper.describeThrowable(fallbackErr)
+                                    Log.e("MenuFormSheet", "PickVisualMedia gagal: $detail", fallbackErr)
                                     photoErrorMessage = ReceiptImageHelper.ERROR_GENERIC
+                                    photoErrorDetail = detail
+                                }
+                            } catch (e: Exception) {
+                                val detail = ReceiptImageHelper.describeThrowable(e)
+                                Log.e("MenuFormSheet", "GetContent gagal, coba PickVisualMedia: $detail", e)
+                                try {
+                                    fallbackVisualPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                } catch (fallbackErr: Exception) {
+                                    val fbDetail = ReceiptImageHelper.describeThrowable(fallbackErr)
+                                    Log.e("MenuFormSheet", "PickVisualMedia gagal: $fbDetail", fallbackErr)
+                                    photoErrorMessage = ReceiptImageHelper.ERROR_GENERIC
+                                    photoErrorDetail = "$detail | $fbDetail"
                                 }
                             }
                         },

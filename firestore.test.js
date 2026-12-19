@@ -933,3 +933,56 @@ test("viaStaffMode flag accepts boolean and rejects invalid types while preservi
   );
 });
 
+test("CEO and Owner can write menu and foto_menu; Staf can read only", async () => {
+  await seedUsers();
+  const past = new Date(Date.now() - 5000);
+  const ceo = ceoDb();
+  const owner = ownerDb();
+  const staf = stafDb();
+  const stranger = strangerDb();
+
+  const validFotoDoc = {
+    warungId: "warung_nyanyak",
+    menuId: "menu_foto_1",
+    mimeType: "image/jpeg",
+    dataBase64: "dGVzdA==",
+    byteSize: 4,
+    updatedAtMillis: Date.now() - 500,
+    updatedAt: past,
+  };
+
+  await assertSucceeds(ceo.collection("foto_menu").doc("menu_foto_1").set(validFotoDoc));
+  await assertSucceeds(
+    owner.collection("foto_menu").doc("menu_foto_2").set({
+      ...validFotoDoc,
+      menuId: "menu_foto_2",
+      mimeType: "image/png",
+    })
+  );
+
+  // Staf boleh membaca foto_menu untuk tampilan Kasir, tapi TIDAK boleh menulis/menghapus
+  await assertSucceeds(staf.collection("foto_menu").doc("menu_foto_1").get());
+  await assertFails(
+    staf.collection("foto_menu").doc("menu_foto_staf").set({
+      ...validFotoDoc,
+      menuId: "menu_foto_staf",
+    })
+  );
+  await assertFails(staf.collection("foto_menu").doc("menu_foto_1").delete());
+
+  // Orang asing ditolak
+  await assertFails(stranger.collection("foto_menu").doc("menu_foto_1").get());
+
+  // CEO dan Owner boleh hapus foto_menu
+  await assertSucceeds(owner.collection("foto_menu").doc("menu_foto_2").delete());
+  await assertSucceeds(ceo.collection("foto_menu").doc("menu_foto_1").delete());
+
+  // Batas ukuran dokumen foto_menu ditolak jika > 750000 chars
+  await assertFails(
+    ceo.collection("foto_menu").doc("menu_foto_big").set({
+      ...validFotoDoc,
+      menuId: "menu_foto_big",
+      dataBase64: "a".repeat(750001),
+    })
+  );
+});

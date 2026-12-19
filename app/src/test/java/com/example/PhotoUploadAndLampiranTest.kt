@@ -457,5 +457,139 @@ class PhotoUploadAndLampiranTest {
             emptyFile.delete()
         }
     }
-}
 
+    @Test
+    fun menuPhoto_cameraJpg_galleryJpg_screenshotPngWhiteBg_andHeicErrorDetail() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val cameraJpg = File.createTempFile("camera_menu_", ".jpg", context.cacheDir)
+        val galleryJpg = File.createTempFile("gallery_menu_", ".jpg", context.cacheDir)
+        val screenshotPng = File.createTempFile("screenshot_menu_", ".png", context.cacheDir)
+        val heicFile = File.createTempFile("iphone_menu_", ".heic", context.cacheDir)
+
+        try {
+            // 1. Foto kamera JPG (landscape 1600x1200 + EXIF rotate 90)
+            val camBmp = Bitmap.createBitmap(1600, 1200, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.rgb(190, 80, 40))
+            }
+            FileOutputStream(cameraJpg).use { out ->
+                camBmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+            camBmp.recycle()
+            ExifInterface(cameraJpg.absolutePath).apply {
+                setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
+                saveAttributes()
+            }
+            val camRes = ReceiptImageHelper.compressUriToProfile(
+                context = context,
+                uri = Uri.fromFile(cameraJpg),
+                profile = ImageCompressionProfile.MENU
+            )
+            assertTrue("Foto kamera harus <= 600 px", maxOf(camRes.width, camRes.height) <= 600)
+            assertTrue("EXIF kamera 90° harus portrait", camRes.height > camRes.width)
+            assertTrue("Foto kamera base64 < 150 KB", camRes.base64.length < 150 * 1024)
+            assertFalse(camRes.isRawFallback)
+
+            // 2. Foto galeri JPG (1280x960)
+            val galBmp = Bitmap.createBitmap(1280, 960, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.rgb(220, 175, 70))
+            }
+            FileOutputStream(galleryJpg).use { out ->
+                galBmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            }
+            galBmp.recycle()
+            val galRes = ReceiptImageHelper.compressUriToProfile(
+                context = context,
+                uri = Uri.fromFile(galleryJpg),
+                profile = ImageCompressionProfile.MENU
+            )
+            assertTrue("Foto galeri JPG <= 600 px", maxOf(galRes.width, galRes.height) <= 600)
+            assertTrue("Foto galeri JPG base64 < 150 KB", galRes.base64.length < 150 * 1024)
+            assertFalse(galRes.isRawFallback)
+
+            // 3. Screenshot PNG transparan -> latar WAJIB putih (bukan hitam!)
+            val pngBmp = Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.TRANSPARENT)
+                for (x in 300 until 600) {
+                    for (y in 200 until 400) {
+                        setPixel(x, y, Color.rgb(179, 52, 47))
+                    }
+                }
+            }
+            FileOutputStream(screenshotPng).use { out ->
+                pngBmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            pngBmp.recycle()
+            val pngRes = ReceiptImageHelper.compressUriToProfile(
+                context = context,
+                uri = Uri.fromFile(screenshotPng),
+                profile = ImageCompressionProfile.MENU
+            )
+            assertTrue("Screenshot PNG <= 600 px", maxOf(pngRes.width, pngRes.height) <= 600)
+            assertTrue("Screenshot PNG base64 < 150 KB", pngRes.base64.length < 150 * 1024)
+            val decodedBytes = android.util.Base64.decode(pngRes.base64, android.util.Base64.NO_WRAP)
+            val decodedBmp = android.graphics.BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)
+            val cornerPixel = decodedBmp.getPixel(5, 5)
+            val rgbInfo = "R=${Color.red(cornerPixel)}, G=${Color.green(cornerPixel)}, B=${Color.blue(cornerPixel)}, A=${Color.alpha(cornerPixel)}"
+            assertTrue("Latar PNG transparan harus putih ($rgbInfo)", Color.red(cornerPixel) > 240 && Color.green(cornerPixel) > 240 && Color.blue(cornerPixel) > 240)
+            decodedBmp.recycle()
+
+            // 4. File HEIC tidak didukung -> pesan jelas + detail error asli
+            val fakeHeicBytes = byteArrayOf(
+                0x00, 0x00, 0x00, 0x18,
+                'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte(),
+                'h'.code.toByte(), 'e'.code.toByte(), 'i'.code.toByte(), 'c'.code.toByte(),
+                0x00, 0x00, 0x00, 0x00,
+                'm'.code.toByte(), 'i'.code.toByte(), 'f'.code.toByte(), '1'.code.toByte(),
+                0x00, 0x00, 0x00, 0x00
+            )
+            heicFile.writeBytes(fakeHeicBytes)
+            var thrown: com.example.util.PhotoProcessingException? = null
+            try {
+                ReceiptImageHelper.compressUriToProfile(
+                    context = context,
+                    uri = Uri.fromFile(heicFile),
+                    profile = ImageCompressionProfile.MENU
+                )
+            } catch (e: com.example.util.PhotoProcessingException) {
+                thrown = e
+            }
+            assertTrue("File HEIC harus melempar PhotoProcessingException", thrown != null)
+            assertEquals(ReceiptImageHelper.ERROR_UNSUPPORTED_FORMAT, thrown!!.userMessage)
+            assertTrue("Detail error asli harus terisi", thrown.rawDetail.isNotBlank())
+        } finally {
+            cameraJpg.delete()
+            galleryJpg.delete()
+            screenshotPng.delete()
+            heicFile.delete()
+        }
+    }
+
+    @Test
+    fun menuFormSheet_showsOriginalErrorDetail_whenPhotoFails() {
+        var fakeFailed = false
+        composeRule.setContent {
+            KasWarungTheme {
+                MenuFormSheet(
+                    editingMenu = null,
+                    initialCostPrice = 0L,
+                    visibleCategories = listOf("Makanan", "Minuman"),
+                    isSaving = false,
+                    saveError = "Menu tersimpan, foto belum berhasil. Coba unggah lagi lewat Ubah Menu.\nDetail: Missing permissions",
+                    onAddCategory = { _, _ -> },
+                    onProcessPhotoUri = {
+                        fakeFailed = true
+                        throw com.example.util.PhotoProcessingException(
+                            userMessage = ReceiptImageHelper.ERROR_GENERIC,
+                            rawDetail = "Image load failed"
+                        )
+                    },
+                    onDismiss = {},
+                    onSave = { _, _, _, _, _, _, _, _, _, _, _, _, _ -> }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_form_error").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Detail: Missing permissions", substring = true).assertIsDisplayed()
+    }
+}

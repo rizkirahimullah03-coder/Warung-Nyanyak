@@ -31,14 +31,20 @@ class WarungFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
-        // Hanya CEO dan Owner yang boleh menerima pemberitahuan
+        // Hanya CEO dan Owner yang boleh menerima pemberitahuan (dan nonaktif selama Mode Staf aktif)
         if (!NotificationHelper.isExecutiveRoleStored(applicationContext)) return
+        if (NotificationHelper.isStaffModeActive(applicationContext)) return
 
         val data = message.data
         val kind = NotificationKind.fromRaw(data["kind"] ?: NotificationKind.NEW_TX.value)
         if (!NotificationHelper.isKindEnabled(applicationContext, kind)) return
 
         val notifId = data["notificationId"] ?: message.messageId ?: System.currentTimeMillis().toString()
+        val storedEmail = NotificationHelper.getStoredEmail(applicationContext)
+        if (storedEmail.isNotBlank()) {
+            NotificationHelper.markNotificationShown(applicationContext, storedEmail, notifId)
+        }
+
         val title = data["title"] ?: message.notification?.title ?: kind.label
         val prefix = data["prefixText"].orEmpty()
         val suffix = data["suffixText"].orEmpty()

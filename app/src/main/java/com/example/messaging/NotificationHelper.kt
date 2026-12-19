@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -18,6 +19,7 @@ import com.example.R
 import com.example.model.NotificationKind
 import com.example.model.NotificationPreferences
 import com.example.model.UserRole
+import com.example.model.WarungNotification
 
 object NotificationHelper {
     private const val PREFS_NAME = "kas_warung_notif_prefs"
@@ -29,9 +31,18 @@ object NotificationHelper {
     private const val KEY_ENABLE_DEBT_DUE = "enable_debt_due"
     private const val KEY_ENABLE_CASH_DIFF = "enable_cash_diff"
     private const val KEY_SOUND = "sound_enabled"
+    private const val KEY_STAFF_MODE_ACTIVE = "staff_mode_active"
+    private const val KEY_SHOWN_IDS_PREFIX = "shown_notif_ids_"
+    private const val KEY_BASELINE_SET_PREFIX = "shown_notif_baseline_"
+    private const val MAX_SHOWN_IDS = 200
+    private const val LEGACY_CHANNEL_SOUND = "warung_alerts_sound"
+    private const val LEGACY_CHANNEL_SILENT = "warung_alerts_silent"
+    private const val MAX_ALERT_AGE_MILLIS = 24L * 60L * 60L * 1000L
 
-    const val CHANNEL_SOUND = "warung_alerts_sound"
-    const val CHANNEL_SILENT = "warung_alerts_silent"
+    private val VIBRATION_PATTERN = longArrayOf(0L, 220L, 120L, 220L)
+
+    const val CHANNEL_SOUND = "warung_alerts_sound_v2"
+    const val CHANNEL_SILENT = "warung_alerts_silent_v2"
     const val EXTRA_NOTIF_ID = "extra_notif_id"
     const val EXTRA_TARGET_KIND = "extra_target_kind"
     const val EXTRA_TARGET_ID = "extra_target_id"
@@ -49,11 +60,24 @@ object NotificationHelper {
             .apply()
     }
 
+    fun setStaffModeActive(context: Context, active: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_STAFF_MODE_ACTIVE, active)
+            .apply()
+    }
+
+    fun isStaffModeActive(context: Context): Boolean {
+        return context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_STAFF_MODE_ACTIVE, false)
+    }
+
     fun clearSessionRole(context: Context) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(KEY_ROLE)
             .remove(KEY_EMAIL)
+            .putBoolean(KEY_STAFF_MODE_ACTIVE, false)
             .apply()
     }
 
@@ -73,6 +97,11 @@ object NotificationHelper {
         val raw = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_ROLE, null) ?: return null
         return UserRole.fromRaw(raw)
+    }
+
+    fun getStoredEmail(context: Context): String {
+        return context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_EMAIL, "")?.trim()?.lowercase().orEmpty()
     }
 
     fun isExecutiveRoleStored(context: Context): Boolean {
@@ -97,7 +126,7 @@ object NotificationHelper {
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val runtimeGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
@@ -105,11 +134,44 @@ object NotificationHelper {
         } else {
             true
         }
+        if (!runtimeGranted) return false
+        return try {
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    fun openSystemNotificationSettings(context: Context) {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = android.net.Uri.fromParts("package", context.packageName, null)
+            }
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            // Abaikan jika perangkat tidak mendukung intent pengaturan
+        }
     }
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+
+        // Hapus channel lama agar perangkat langsung memakai pengaturan heads-up v2
+        if (manager.getNotificationChannel(LEGACY_CHANNEL_SOUND) != null) {
+            manager.deleteNotificationChannel(LEGACY_CHANNEL_SOUND)
+        }
+        if (manager.getNotificationChannel(LEGACY_CHANNEL_SILENT) != null) {
+            manager.deleteNotificationChannel(LEGACY_CHANNEL_SILENT)
+        }
+
         val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
@@ -118,26 +180,157 @@ object NotificationHelper {
 
         val soundChannel = NotificationChannel(
             CHANNEL_SOUND,
-            "Notifikasi Kas Warung (Bunyi)",
+            "Transaksi & Kas Warung (Bunyi)",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Pemberitahuan transaksi, kasbon jatuh tempo, dan selisih tutup kas dengan bunyi."
+            description = "Menampilkan banner di layar saat ada transaksi baru, perubahan kas, kasbon jatuh tempo, atau selisih tutup kas."
             setSound(soundUri, audioAttrs)
             enableVibration(true)
+            vibrationPattern = VIBRATION_PATTERN
+            enableLights(true)
+            lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
         }
 
         val silentChannel = NotificationChannel(
             CHANNEL_SILENT,
-            "Notifikasi Kas Warung (Senyap)",
+            "Transaksi & Kas Warung (Senyap)",
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Pemberitahuan Kas Warung Nyanyak tanpa suara."
+            description = "Pemberitahuan Kas Warung Nyanyak tanpa suara dan getar."
             setSound(null, null)
             enableVibration(false)
+            lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
         }
 
         manager.createNotificationChannel(soundChannel)
         manager.createNotificationChannel(silentChannel)
+    }
+
+    private fun shownIdsKey(email: String): String {
+        val safe = email.trim().lowercase().replace(Regex("[^a-z0-9._-]"), "_")
+        return "$KEY_SHOWN_IDS_PREFIX$safe"
+    }
+
+    private fun baselineKey(email: String): String {
+        val safe = email.trim().lowercase().replace(Regex("[^a-z0-9._-]"), "_")
+        return "$KEY_BASELINE_SET_PREFIX$safe"
+    }
+
+    private fun readShownIds(context: Context, email: String): MutableList<String> {
+        val raw = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(shownIdsKey(email), "")
+            .orEmpty()
+        if (raw.isBlank()) return mutableListOf()
+        return raw.split('\n').filter { it.isNotBlank() }.toMutableList()
+    }
+
+    private fun writeShownIds(context: Context, email: String, ids: List<String>) {
+        val trimmed = if (ids.size > MAX_SHOWN_IDS) ids.takeLast(MAX_SHOWN_IDS) else ids
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(shownIdsKey(email), trimmed.joinToString("\n"))
+            .putBoolean(baselineKey(email), true)
+            .apply()
+    }
+
+    fun markNotificationShown(context: Context, email: String, notificationId: String) {
+        if (notificationId.isBlank()) return
+        val ids = readShownIds(context, email)
+        if (!ids.contains(notificationId)) {
+            ids.add(notificationId)
+            writeShownIds(context, email, ids)
+        }
+    }
+
+    /**
+     * Memproses daftar notifikasi Firestore terbaru dan menampilkan heads-up banner di layar HP
+     * untuk setiap pemberitahuan baru yang belum pernah ditampilkan (tahan terhadap selisih jam HP).
+     * Mengembalikan jumlah notifikasi sistem yang berhasil ditampilkan.
+     */
+    @Synchronized
+    fun dispatchIncomingAlerts(
+        context: Context,
+        role: UserRole,
+        currentUserEmail: String,
+        staffModeActive: Boolean,
+        notifications: List<WarungNotification>,
+        prefs: NotificationPreferences,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int {
+        if (role != UserRole.CEO && role != UserRole.OWNER) return 0
+        val email = currentUserEmail.trim().lowercase()
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val hasBaseline = sp.getBoolean(baselineKey(email), false)
+        val shownIds = readShownIds(context, email)
+        val shownSet = shownIds.toHashSet()
+
+        // Kunjungan pertama pada perangkat: simpan ID lama agar tidak membanjiri layar dengan riwayat lama
+        if (!hasBaseline) {
+            notifications.forEach { notif ->
+                if (notif.id.isNotBlank() && shownSet.add(notif.id)) {
+                    shownIds.add(notif.id)
+                }
+            }
+            writeShownIds(context, email, shownIds)
+            return 0
+        }
+
+        val freshExternal = notifications
+            .filter { notif ->
+                notif.id.isNotBlank() &&
+                    !shownSet.contains(notif.id) &&
+                    prefs.isEnabledFor(notif.kindEnum) &&
+                    !notif.isReadBy(email) &&
+                    !notif.actorEmail.equals(email, ignoreCase = true) &&
+                    (notif.createdAtMillis <= 0L || (nowMillis - notif.createdAtMillis) <= MAX_ALERT_AGE_MILLIS)
+            }
+            .sortedBy { it.createdAtMillis }
+
+        if (freshExternal.isEmpty()) return 0
+
+        // Catat semua ID sebagai sudah diproses agar tidak muncul berulang saat snapshot emit ulang
+        freshExternal.forEach { notif ->
+            if (shownSet.add(notif.id)) {
+                shownIds.add(notif.id)
+            }
+        }
+        writeShownIds(context, email, shownIds)
+
+        // Saat Mode Staf aktif, jangan munculkan banner atau bunyi pemberitahuan CEO/Owner
+        if (staffModeActive) return 0
+
+        var postedCount = 0
+        // Batasi maksimal 3 banner beruntun agar layar tidak penuh jika banyak transaksi masuk sekaligus
+        for (notif in freshExternal.takeLast(3)) {
+            val posted = showSystemNotification(
+                context = context,
+                notificationId = notif.id,
+                title = notif.title.ifBlank { notif.kindEnum.label },
+                maskedBody = notif.formattedBody(showNominal = false),
+                targetKind = notif.targetKind,
+                targetId = notif.targetId,
+                soundEnabledOverride = prefs.soundEnabled
+            )
+            if (posted) postedCount++
+        }
+
+        // Jika izin notifikasi Android belum aktif, tetap bunyikan nada in-app jika suara aktif
+        if (postedCount == 0 && prefs.soundEnabled) {
+            playInAppChime(context, soundEnabledOverride = true)
+        }
+        return postedCount
+    }
+
+    fun showTestNotification(context: Context, soundEnabled: Boolean = isSoundEnabled(context)): Boolean {
+        return showSystemNotification(
+            context = context,
+            notificationId = "test_${System.currentTimeMillis()}",
+            title = "Tes Notifikasi Kas Warung",
+            maskedBody = "Pemasukan Contoh Rp ••••• berhasil tampil di layar HP Anda.",
+            targetKind = "TRANSACTION",
+            targetId = "",
+            soundEnabledOverride = soundEnabled
+        )
     }
 
     fun showSystemNotification(
@@ -146,13 +339,15 @@ object NotificationHelper {
         title: String,
         maskedBody: String,
         targetKind: String,
-        targetId: String
-    ) {
-        if (!hasNotificationPermission(context)) return
+        targetId: String,
+        soundEnabledOverride: Boolean? = null
+    ): Boolean {
+        if (!hasNotificationPermission(context)) return false
         ensureChannels(context)
 
-        val soundOn = isSoundEnabled(context)
+        val soundOn = soundEnabledOverride ?: isSoundEnabled(context)
         val channelId = if (soundOn) CHANNEL_SOUND else CHANNEL_SILENT
+        val soundUri = if (soundOn) RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) else null
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -170,28 +365,41 @@ object NotificationHelper {
         )
 
         val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_kas_warung)
+            .setColor(ContextCompat.getColor(context, R.color.warung_primary))
             .setContentTitle(title.ifBlank { "Kas Warung Nyanyak" })
             .setContentText(maskedBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(maskedBody))
             .setPriority(if (soundOn) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
             .setContentIntent(pendingIntent)
 
-        if (!soundOn) {
+        if (soundOn) {
+            builder.setDefaults(NotificationCompat.DEFAULT_ALL)
+            if (soundUri != null) {
+                builder.setSound(soundUri)
+            }
+            builder.setVibrate(VIBRATION_PATTERN)
+        } else {
             builder.setSilent(true)
         }
 
-        try {
+        return try {
             NotificationManagerCompat.from(context).notify(requestCode, builder.build())
+            true
         } catch (_: SecurityException) {
-            // Izin notifikasi belum diberikan
+            false
         }
     }
 
-    fun playInAppChime(context: Context) {
-        if (!isSoundEnabled(context)) return
+    fun playInAppChime(context: Context, soundEnabledOverride: Boolean? = null) {
+        val enabled = soundEnabledOverride ?: isSoundEnabled(context)
+        if (!enabled) return
         try {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
             val ringtone = RingtoneManager.getRingtone(context.applicationContext, uri)

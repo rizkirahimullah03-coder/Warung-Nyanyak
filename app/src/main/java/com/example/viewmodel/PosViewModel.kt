@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -84,8 +85,26 @@ class PosViewModel(
             initialValue = emptyList()
         )
 
-    val menusState: StateFlow<List<MenuItem>> = accessStatusFlow
+    private val menuPhotosFlow: StateFlow<Map<String, String>> = accessStatusFlow
         .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized) {
+                posRepository.observeMenuPhotos()
+                    .catch { e ->
+                        Log.w(TAG, "Gagal memuat foto_menu", e)
+                        emit(emptyMap())
+                    }
+            } else {
+                flowOf(emptyMap())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyMap()
+        )
+
+    val menusState: StateFlow<List<MenuItem>> = combine(
+        accessStatusFlow.flatMapLatest { status ->
             if (status is AccessStatus.Authorized) {
                 posRepository.observeMenus()
                     .catch { e ->
@@ -95,12 +114,26 @@ class PosViewModel(
             } else {
                 flowOf(emptyList())
             }
+        },
+        menuPhotosFlow
+    ) { menus, externalPhotos ->
+        if (externalPhotos.isEmpty()) {
+            menus
+        } else {
+            menus.map { item ->
+                val extFoto = externalPhotos[item.id]
+                if (item.effectivePhotoBase64.isBlank() && !extFoto.isNullOrBlank()) {
+                    item.copy(foto = extFoto)
+                } else {
+                    item
+                }
+            }
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = emptyList()
-        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = emptyList()
+    )
 
     // Rahasia: hanya terisi jika CEO atau OWNER; Staf selalu menerima map kosong
     val menuCostsState: StateFlow<Map<String, Long>> = accessStatusFlow
@@ -220,7 +253,7 @@ class PosViewModel(
         _menuFormError.value = null
         viewModelScope.launch {
             _isSaving.value = true
-            val res = posRepository.saveMenuItem(
+            val res = posRepository.saveMenuItemDetailed(
                 existingId = existingId,
                 name = cleanedName,
                 category = category.trim(),
@@ -237,12 +270,24 @@ class PosViewModel(
                 actorRole = currentRole()
             )
             _isSaving.value = false
-            res.onSuccess {
+            res.onSuccess { outcome ->
                 _menuFormError.value = null
-                _actionMessage.value = if (existingId.isNullOrBlank()) "Menu baru disimpan" else "Menu berhasil diperbarui"
+                _actionMessage.value = if (!outcome.photoSaved) {
+                    val detailSuffix = outcome.photoErrorDetail?.takeIf { it.isNotBlank() }
+                        ?.let { "\nDetail: $it" }
+                        .orEmpty()
+                    Log.e(TAG, "Menu tersimpan tanpa foto. Detail: ${outcome.photoErrorDetail}")
+                    "Menu tersimpan, foto belum berhasil. Coba unggah lagi lewat Ubah Menu.$detailSuffix"
+                } else if (existingId.isNullOrBlank()) {
+                    "Menu baru disimpan"
+                } else {
+                    "Menu berhasil diperbarui"
+                }
                 onSuccess()
             }.onFailure { err ->
-                val msg = err.message ?: "Gagal menyimpan menu ke server"
+                val detail = com.example.util.ReceiptImageHelper.describeThrowable(err)
+                Log.e(TAG, "Gagal menyimpan menu: $detail", err)
+                val msg = (err.message ?: "Gagal menyimpan menu ke server") + "\nDetail: $detail"
                 _menuFormError.value = msg
                 _actionMessage.value = msg
             }

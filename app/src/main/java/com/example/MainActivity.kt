@@ -345,10 +345,21 @@ private fun WarungAuthenticatedShell(
     val palette = LocalWarungColors.current
 
     var hasPushPermission by remember { mutableStateOf(NotificationHelper.hasNotificationPermission(context)) }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasPushPermission = NotificationHelper.hasNotificationPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        hasPushPermission = granted
+        hasPushPermission = granted && NotificationHelper.hasNotificationPermission(context)
     }
     var pushPermissionRequestedOnce by remember { mutableStateOf(false) }
 
@@ -446,6 +457,7 @@ private fun WarungAuthenticatedShell(
             }
 
             LaunchedEffect(isStaffModeActive) {
+                viewModel.setStaffModeActive(isStaffModeActive)
                 if (isStaffModeActive) {
                     showNotificationsSheet = false
                     showAccessSheet = false
@@ -1256,6 +1268,22 @@ private fun WarungAuthenticatedShell(
                     onRequestPushPermission = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
+                    onOpenSystemSettings = {
+                        NotificationHelper.openSystemNotificationSettings(context)
+                    },
+                    onSendTestNotification = {
+                        val sent = NotificationHelper.showTestNotification(
+                            context = context,
+                            soundEnabled = notificationPrefs.soundEnabled
+                        )
+                        if (sent) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Notifikasi tes dikirim ke layar HP")
+                            }
+                        } else {
+                            NotificationHelper.openSystemNotificationSettings(context)
                         }
                     },
                     onDismiss = { showNotificationsSheet = false }

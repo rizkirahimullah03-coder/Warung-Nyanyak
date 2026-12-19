@@ -41,10 +41,18 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
+data class MenuSaveOutcome(
+    val menuId: String,
+    val storedInFotoMenu: Boolean = false,
+    val photoSaved: Boolean = true,
+    val photoErrorDetail: String? = null
+)
+
 interface PosGateway {
     suspend fun ensureDefaultMenuCategoriesIfNeeded()
     fun observeMenuCategories(): Flow<List<MenuCategory>>
     fun observeMenus(): Flow<List<MenuItem>>
+    fun observeMenuPhotos(): Flow<Map<String, String>> = flowOf(emptyMap())
     fun observeMenuCosts(role: UserRole): Flow<Map<String, Long>>
     fun observeSalesOrders(role: UserRole, todayKey: String): Flow<List<SalesOrder>>
     suspend fun addMenuCategory(name: String, actorRole: UserRole): Result<String>
@@ -71,6 +79,38 @@ interface PosGateway {
         variantsJson: String,
         actorRole: UserRole
     ): Result<Unit>
+
+    suspend fun saveMenuItemDetailed(
+        existingId: String?,
+        name: String,
+        category: String,
+        sellPrice: Long,
+        costPrice: Long,
+        available: Boolean,
+        favorite: Boolean,
+        bestSeller: Boolean,
+        trackStock: Boolean,
+        stockQty: Int,
+        lowStockThreshold: Int,
+        photoBase64: String,
+        variantsJson: String,
+        actorRole: UserRole
+    ): Result<MenuSaveOutcome> = saveMenuItem(
+        existingId = existingId,
+        name = name,
+        category = category,
+        sellPrice = sellPrice,
+        costPrice = costPrice,
+        available = available,
+        favorite = favorite,
+        bestSeller = bestSeller,
+        trackStock = trackStock,
+        stockQty = stockQty,
+        lowStockThreshold = lowStockThreshold,
+        photoBase64 = photoBase64,
+        variantsJson = variantsJson,
+        actorRole = actorRole
+    ).map { MenuSaveOutcome(menuId = existingId.orEmpty()) }
 
     suspend fun toggleMenuFlags(
         menu: MenuItem,
@@ -239,6 +279,24 @@ class PosRepository(
         )
     }
 
+    override fun observeMenuPhotos(): Flow<Map<String, String>> = flow {
+        requireUserId()
+        emitAll(
+            db.collection("foto_menu")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.documents.mapNotNull { doc ->
+                        val data = doc.getString("dataBase64").orEmpty()
+                        if (data.isBlank()) return@mapNotNull null
+                        val mime = doc.getString("mimeType").orEmpty().ifBlank { "image/jpeg" }
+                        val formatted = if (mime == "image/jpeg" || data.startsWith("data:")) data else "data:$mime;base64,$data"
+                        doc.id to formatted
+                    }.toMap()
+                }
+                .catch { emit(emptyMap()) }
+        )
+    }
+
     override fun observeMenuCosts(role: UserRole): Flow<Map<String, Long>> {
         if (role != UserRole.CEO && role != UserRole.OWNER) {
             return flowOf(emptyMap())
@@ -354,7 +412,39 @@ class PosRepository(
         photoBase64: String,
         variantsJson: String,
         actorRole: UserRole
-    ): Result<Unit> {
+    ): Result<Unit> = saveMenuItemDetailed(
+        existingId = existingId,
+        name = name,
+        category = category,
+        sellPrice = sellPrice,
+        costPrice = costPrice,
+        available = available,
+        favorite = favorite,
+        bestSeller = bestSeller,
+        trackStock = trackStock,
+        stockQty = stockQty,
+        lowStockThreshold = lowStockThreshold,
+        photoBase64 = photoBase64,
+        variantsJson = variantsJson,
+        actorRole = actorRole
+    ).map { Unit }
+
+    override suspend fun saveMenuItemDetailed(
+        existingId: String?,
+        name: String,
+        category: String,
+        sellPrice: Long,
+        costPrice: Long,
+        available: Boolean,
+        favorite: Boolean,
+        bestSeller: Boolean,
+        trackStock: Boolean,
+        stockQty: Int,
+        lowStockThreshold: Int,
+        photoBase64: String,
+        variantsJson: String,
+        actorRole: UserRole
+    ): Result<MenuSaveOutcome> {
         return try {
             requireUserId()
             require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
@@ -366,7 +456,18 @@ class PosRepository(
             require(cleanedCat.isNotBlank()) { "Kategori menu wajib dipilih." }
             require(sellPrice in 1L..100_000_000L) { "Harga jual harus lebih dari Rp 0." }
             require(costPrice in 0L..100_000_000L) { "Harga modal tidak valid." }
-            require(photoBase64.length <= 160_000) { "Ukuran foto menu melebihi batas 150 KB." }
+
+            // Pisahkan header data URL bila ada (contoh fallback asli PNG/WebP)
+            val rawPhotoInput = photoBase64.trim()
+            val detectedMime = if (rawPhotoInput.startsWith("data:") && rawPhotoInput.contains(";base64,")) {
+                rawPhotoInput.substringAfter("data:").substringBefore(";base64,").lowercase(Locale.US)
+                    .takeIf { it in setOf("image/jpeg", "image/png", "image/webp", "image/gif") }
+                    ?: "image/jpeg"
+            } else {
+                "image/jpeg"
+            }
+            val cleanBase64 = rawPhotoInput.substringAfter("base64,", rawPhotoInput).trim()
+            val approxBytes = (cleanBase64.length * 3) / 4
 
             val now = System.currentTimeMillis()
             val menuRef = if (existingId.isNullOrBlank()) {
@@ -378,7 +479,16 @@ class PosRepository(
             val safeStock = stockQty.coerceAtLeast(0)
             val safeThreshold = lowStockThreshold.coerceAtLeast(0)
 
-            val payload = hashMapOf<String, Any>(
+            val shouldTryInline = cleanBase64.isNotBlank() &&
+                detectedMime == "image/jpeg" &&
+                cleanBase64.length <= 155_000
+
+            var storedInline = false
+            var storedInFotoMenu = false
+            var photoSaved = true
+            var photoErrorDetail: String? = null
+
+            fun buildPayload(inlineFoto: String): HashMap<String, Any> = hashMapOf<String, Any>(
                 "warungId" to WARUNG_ID,
                 "name" to cleanedName,
                 "category" to cleanedCat,
@@ -389,17 +499,86 @@ class PosRepository(
                 "trackStock" to trackStock,
                 "stockQty" to safeStock,
                 "lowStockThreshold" to safeThreshold,
-                "foto" to photoBase64,
+                "foto" to inlineFoto,
                 "photoBase64" to "",
                 "variantsJson" to variantsJson.ifBlank { "[]" },
                 "updatedAtMillis" to now,
                 "updatedAt" to FieldValue.serverTimestamp()
-            )
-            if (existingId.isNullOrBlank()) {
-                payload["createdAt"] = FieldValue.serverTimestamp()
-                awaitCommitOrOfflineQueued(menuRef.set(payload))
+            ).also {
+                if (existingId.isNullOrBlank()) {
+                    it["createdAt"] = FieldValue.serverTimestamp()
+                }
+            }
+
+            // 1. Coba simpan dokumen menu (inline jika <= 155 KB JPEG)
+            if (shouldTryInline) {
+                try {
+                    if (existingId.isNullOrBlank()) {
+                        awaitCommitOrOfflineQueued(menuRef.set(buildPayload(cleanBase64)))
+                    } else {
+                        awaitCommitOrOfflineQueued(menuRef.update(buildPayload(cleanBase64)))
+                    }
+                    storedInline = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val detail = com.example.util.ReceiptImageHelper.describeThrowable(e)
+                    android.util.Log.e("PosRepository", "Simpan menu dengan foto inline gagal, coba tanpa foto + foto_menu: $detail", e)
+                    photoErrorDetail = detail
+                    // Fallback: simpan menu tanpa foto dulu, lalu coba simpan ke koleksi terpisah foto_menu
+                    if (existingId.isNullOrBlank()) {
+                        awaitCommitOrOfflineQueued(menuRef.set(buildPayload("")))
+                    } else {
+                        awaitCommitOrOfflineQueued(menuRef.update(buildPayload("")))
+                    }
+                }
             } else {
-                awaitCommitOrOfflineQueued(menuRef.update(payload))
+                if (existingId.isNullOrBlank()) {
+                    awaitCommitOrOfflineQueued(menuRef.set(buildPayload("")))
+                } else {
+                    awaitCommitOrOfflineQueued(menuRef.update(buildPayload("")))
+                }
+            }
+
+            // 2. Jika ada foto tapi belum tersimpan inline -> simpan ke koleksi terpisah foto_menu/{menuId}
+            if (cleanBase64.isNotBlank() && !storedInline) {
+                if (cleanBase64.length > 740_000 || approxBytes > 524_288) {
+                    photoSaved = false
+                    photoErrorDetail = "Foto terlalu besar (${approxBytes / 1024} KB, maks 500 KB)"
+                    android.util.Log.e("PosRepository", "Foto menu melebihi batas koleksi foto_menu: $photoErrorDetail")
+                } else {
+                    try {
+                        awaitCommitOrOfflineQueued(
+                            db.collection("foto_menu").document(menuId).set(
+                                mapOf(
+                                    "warungId" to WARUNG_ID,
+                                    "menuId" to menuId,
+                                    "mimeType" to detectedMime,
+                                    "dataBase64" to cleanBase64,
+                                    "byteSize" to approxBytes.coerceAtLeast(1),
+                                    "updatedAtMillis" to now,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        )
+                        storedInFotoMenu = true
+                        photoSaved = true
+                        photoErrorDetail = null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        photoSaved = false
+                        photoErrorDetail = com.example.util.ReceiptImageHelper.describeThrowable(e)
+                        android.util.Log.e("PosRepository", "Gagal menyimpan ke koleksi foto_menu/$menuId: $photoErrorDetail", e)
+                    }
+                }
+            } else if (cleanBase64.isBlank() || storedInline) {
+                // Bersihkan dokumen foto_menu lama bila foto dihapus atau sudah tersimpan inline
+                try {
+                    awaitCommitOrOfflineQueued(db.collection("foto_menu").document(menuId).delete())
+                } catch (_: Exception) {
+                    // Best-effort cleanup
+                }
             }
 
             awaitCommitOrOfflineQueued(
@@ -420,10 +599,18 @@ class PosRepository(
                 detail = "$actionLabel menu: $cleanedName (${Formatters.formatRupiah(sellPrice)})",
                 actorRole = actorRole
             )
-            Result.success(Unit)
+            Result.success(
+                MenuSaveOutcome(
+                    menuId = menuId,
+                    storedInFotoMenu = storedInFotoMenu,
+                    photoSaved = photoSaved,
+                    photoErrorDetail = photoErrorDetail
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            android.util.Log.e("PosRepository", "Gagal menyimpan menu", e)
             Result.failure(e)
         }
     }
@@ -476,6 +663,11 @@ class PosRepository(
                 awaitCommitOrOfflineQueued(db.collection("menu_costs").document(menuId).delete())
             } catch (_: Exception) {
                 // Abaikan jika menu_costs sudah kosong
+            }
+            try {
+                awaitCommitOrOfflineQueued(db.collection("foto_menu").document(menuId).delete())
+            } catch (_: Exception) {
+                // Abaikan jika foto_menu sudah kosong
             }
             repository.logActivity("KELOLA_MENU", "Hapus menu: $menuName", actorRole)
             Result.success(Unit)

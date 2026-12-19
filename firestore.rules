@@ -196,6 +196,15 @@ service cloud.firestore {
              d.variantsJson is string && d.variantsJson.size() <= 20000;
     }
 
+    function isValidFotoMenu(d) {
+      return d.warungId == 'warung_nyanyak' &&
+             d.menuId is string && d.menuId.size() >= 1 && d.menuId.size() <= 128 &&
+             d.mimeType in ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] &&
+             d.dataBase64 is string && d.dataBase64.size() >= 1 && d.dataBase64.size() <= 750000 &&
+             d.byteSize is int && d.byteSize > 0 && d.byteSize <= 524288 &&
+             d.updatedAtMillis is int && d.updatedAtMillis > 0;
+    }
+
     function isValidLampiran(d) {
       return d.warungId == 'warung_nyanyak' &&
              d.parentKind in ['TRANSACTION', 'ORDER'] &&
@@ -451,6 +460,16 @@ service cloud.firestore {
                         incoming().diff(existing()).affectedKeys().hasOnly(['stockQty', 'available', 'updatedAtMillis', 'updatedAt']) &&
                         incoming().stockQty <= existing().stockQty)
                     );
+      allow delete: if activeRole() in ['CEO', 'OWNER'] && isValidId(menuId);
+    }
+
+    match /foto_menu/{menuId} {
+      allow get, list: if activeRole() in ['CEO', 'OWNER', 'STAF'];
+      allow create, update: if activeRole() in ['CEO', 'OWNER'] &&
+                               isValidId(menuId) &&
+                               isValidFotoMenu(incoming()) &&
+                               incoming().menuId == menuId &&
+                               incoming().updatedAt is timestamp;
       allow delete: if activeRole() in ['CEO', 'OWNER'] && isValidId(menuId);
     }
 

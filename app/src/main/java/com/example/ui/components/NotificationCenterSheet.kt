@@ -46,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -88,6 +89,8 @@ fun NotificationCenterSheet(
     onOpenNotification: (WarungNotification) -> Unit,
     onUpdatePrefs: (NotificationPreferences) -> Unit,
     onRequestPushPermission: () -> Unit,
+    onOpenSystemSettings: () -> Unit = {},
+    onSendTestNotification: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -176,7 +179,9 @@ fun NotificationCenterSheet(
                     prefs = notificationPrefs,
                     hasPushPermission = hasPushPermission,
                     onUpdatePrefs = onUpdatePrefs,
-                    onRequestPushPermission = onRequestPushPermission
+                    onRequestPushPermission = onRequestPushPermission,
+                    onOpenSystemSettings = onOpenSystemSettings,
+                    onSendTestNotification = onSendTestNotification
                 )
             } else {
                 if (unreadCount > 0) {
@@ -423,7 +428,9 @@ private fun NotificationSettingsContent(
     prefs: NotificationPreferences,
     hasPushPermission: Boolean,
     onUpdatePrefs: (NotificationPreferences) -> Unit,
-    onRequestPushPermission: () -> Unit
+    onRequestPushPermission: () -> Unit,
+    onOpenSystemSettings: () -> Unit,
+    onSendTestNotification: () -> Unit
 ) {
     val scrollState = rememberScrollState()
     Column(
@@ -473,14 +480,14 @@ private fun NotificationSettingsContent(
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
         Text(
-            text = "Suara & Push Notification (FCM)",
+            text = "Suara & Banner Layar HP",
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.primary
         )
 
         SettingSwitchRow(
             title = "Bunyi Notifikasi",
-            subtitle = if (prefs.soundEnabled) "Nada notifikasi aktif saat pemberitahuan masuk." else "Notifikasi masuk secara senyap.",
+            subtitle = if (prefs.soundEnabled) "Banner pop-up tampil dengan suara & getar." else "Notifikasi masuk secara senyap.",
             checked = prefs.soundEnabled,
             testTag = "switch_notif_sound",
             onCheckedChange = { onUpdatePrefs(prefs.copy(soundEnabled = it)) }
@@ -501,25 +508,45 @@ private fun NotificationSettingsContent(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (hasPushPermission) "Izin Notifikasi Push Aktif" else "Izin Notifikasi Push Belum Aktif",
+                        text = if (hasPushPermission) "Notifikasi Layar HP Aktif" else "Izin Notifikasi Belum Aktif",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Nominal pada notifikasi push tetap disembunyikan (Rp •••••) sampai diketuk di aplikasi. Untuk mengirim push saat semua perangkat tertutup, aktifkan pemicu Cloud Function FCM di Firebase Console.",
+                    text = "Notifikasi muncul di layar HP saat ada transaksi baru selama aplikasi terbuka atau berjalan di latar belakang. Nominal tetap disembunyikan (Rp •••••) sampai diketuk. Untuk pengiriman saat aplikasi ditutup penuh, perlu pemicu server FCM (Cloud Function).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (!hasPushPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Button(
-                        onClick = onRequestPushPermission,
+                Spacer(modifier = Modifier.height(10.dp))
+                if (!hasPushPermission) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Button(
+                            onClick = onRequestPushPermission,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("request_push_permission_button")
+                        ) {
+                            Text("Izinkan Notifikasi Android")
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    OutlinedButton(
+                        onClick = onOpenSystemSettings,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("request_push_permission_button")
+                            .testTag("open_system_notif_settings_button")
                     ) {
-                        Text("Izinkan Notifikasi Android")
+                        Text("Buka Pengaturan Notifikasi HP")
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onSendTestNotification,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("test_system_notification_button")
+                    ) {
+                        Text("Tes Notifikasi di Layar")
                     }
                 }
             }

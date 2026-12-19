@@ -123,8 +123,7 @@ class WarungViewModel(
     private var loginAuditLogged = false
     private var fcmSyncedForRole: UserRole? = null
     private var lastSyncedDebtSignature: String = ""
-    private val sessionStartedAtMillis = System.currentTimeMillis()
-    private val handledNotifAlertIds = mutableSetOf<String>()
+    private val _staffModeActive = MutableStateFlow(false)
     private var autoHideJob: Job? = null
 
     private val _darkMode = MutableStateFlow(prefs.getBoolean("dark_mode", false))
@@ -234,7 +233,7 @@ class WarungViewModel(
         }
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            started = SharingStarted.Eagerly,
             initialValue = AccessStatus.Checking
         )
 
@@ -461,29 +460,28 @@ class WarungViewModel(
     val notificationsState: StateFlow<List<WarungNotification>> = combine(
         rawNotificationsFlow,
         notificationPrefsState,
-        accessStatus
-    ) { notifications, notifPrefs, status ->
+        accessStatus,
+        _staffModeActive
+    ) { notifications, notifPrefs, status, staffMode ->
         val authStatus = status as? AccessStatus.Authorized
         if (authStatus == null || (authStatus.role != UserRole.CEO && authStatus.role != UserRole.OWNER)) {
             emptyList()
         } else {
             val filtered = notifications.filter { notifPrefs.isEnabledFor(it.kindEnum) }
-            // Putar bunyi & tampilkan notifikasi untuk pemberitahuan baru yang masuk selama sesi berjalan
-            val freshAlerts = filtered.filter { notif ->
-                notif.id.isNotBlank() &&
-                    handledNotifAlertIds.add(notif.id) &&
-                    notif.createdAtMillis >= (sessionStartedAtMillis - 2000L) &&
-                    !notif.isReadBy(normalizedEmail)
-            }
-            val externalFresh = freshAlerts.filter { !it.actorEmail.equals(normalizedEmail, ignoreCase = true) }
-            if (externalFresh.isNotEmpty() && notifPrefs.soundEnabled) {
-                NotificationHelper.playInAppChime(applicationContext)
-            }
+            // Tampilkan heads-up banner di layar HP (dan bunyi) untuk pemberitahuan baru dari pengguna/perangkat lain
+            NotificationHelper.dispatchIncomingAlerts(
+                context = applicationContext,
+                role = authStatus.role,
+                currentUserEmail = normalizedEmail,
+                staffModeActive = staffMode,
+                notifications = notifications,
+                prefs = notifPrefs
+            )
             filtered
         }
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        started = SharingStarted.Eagerly,
         initialValue = emptyList()
     )
 
@@ -946,6 +944,11 @@ class WarungViewModel(
                 _actionMessage.value = err.message ?: "Gagal menghapus permanen"
             }
         }
+    }
+
+    fun setStaffModeActive(active: Boolean) {
+        _staffModeActive.value = active
+        NotificationHelper.setStaffModeActive(applicationContext, active)
     }
 
     fun logStaffModeEvent(action: String, detail: String) {
