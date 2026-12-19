@@ -103,7 +103,9 @@ fun KasirCartSheet(
     },
     onProcessLampiranUri: (suspend (Uri) -> CompressedImageResult)? = null,
     qrisImageBase64: String? = null,
+    qrisPayload: String? = null,
     onSaveQrisImage: ((CompressedImageResult) -> Unit)? = null,
+    onSaveQrisSetting: ((CompressedImageResult?, String) -> Unit)? = null,
     onSaveDraft: (
         orderType: OrderType,
         tableNumber: String,
@@ -998,8 +1000,10 @@ fun KasirCartSheet(
         QrisPaymentDialog(
             amountToPay = displayAmount,
             qrisImageBase64 = qrisImageBase64,
+            qrisPayload = qrisPayload,
             canManageQris = userRole == UserRole.CEO || userRole == UserRole.OWNER,
             onUploadQrisImage = onSaveQrisImage,
+            onUploadQrisSetting = onSaveQrisSetting,
             onDismiss = { showQrisDialog = false }
         )
     }

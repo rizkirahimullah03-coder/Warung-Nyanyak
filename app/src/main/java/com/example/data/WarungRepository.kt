@@ -35,6 +35,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -1608,7 +1609,12 @@ class WarungRepository(
         }
     }
 
-    fun observeQrisImageBase64(): Flow<String?> = flow {
+    data class QrisSettingData(
+        val imageBase64: String = "",
+        val qrisPayload: String = ""
+    )
+
+    fun observeQrisSetting(): Flow<QrisSettingData?> = flow {
         val uid = requireUserId()
         val path = "warung_settings/qris"
         emitAll(
@@ -1616,7 +1622,10 @@ class WarungRepository(
                 .snapshots()
                 .map { snapshot ->
                     if (!snapshot.exists()) null
-                    else snapshot.getString("dataBase64")?.takeIf { it.isNotBlank() }
+                    else QrisSettingData(
+                        imageBase64 = snapshot.getString("dataBase64").orEmpty(),
+                        qrisPayload = snapshot.getString("qrisPayload").orEmpty()
+                    )
                 }
                 .catch { error ->
                     unwrapAndThrowFirestore(error, uid, OperationType.GET, path)
@@ -1624,37 +1633,84 @@ class WarungRepository(
         )
     }
 
-    suspend fun saveQrisImage(image: CompressedImageResult, actorRole: UserRole): Result<Unit> {
+    fun observeQrisImageBase64(): Flow<String?> =
+        observeQrisSetting().map { it?.imageBase64?.takeIf { b -> b.isNotBlank() } }
+
+    suspend fun saveQrisSetting(
+        image: CompressedImageResult?,
+        qrisPayload: String,
+        actorRole: UserRole
+    ): Result<Unit> {
         val path = "warung_settings/qris"
         return try {
             requireUserId()
             val email = requireVerifiedEmail()
-            require(image.base64.isNotBlank() && image.base64.length <= 750_000) {
-                "Ukuran gambar QRIS terlalu besar untuk disimpan."
+            val cleanPayload = qrisPayload.replace(Regex("[\\r\\n\\t]+"), "").trim()
+            val base64 = image?.base64.orEmpty()
+            val byteSize = image?.jpegByteSize ?: 0
+            require(cleanPayload.length <= 1024) { "Kode QRIS maksimal 1024 karakter." }
+            require(base64.length <= 750_000) { "Ukuran gambar QRIS terlalu besar untuk disimpan." }
+            require(byteSize in 0..524_288) { "Ukuran file gambar QRIS melebihi batas 512 KB." }
+            require(base64.isNotBlank() || cleanPayload.length >= 20) {
+                "Unggah gambar QRIS atau tempel kode QRIS Shopee Partner (000201...)."
             }
-            require(image.jpegByteSize in 1..524_288) {
-                "Ukuran file gambar QRIS melebihi batas 512 KB."
+            val safeMime = when {
+                base64.isBlank() -> "text/plain"
+                image?.mimeType in listOf("image/jpeg", "image/png", "image/webp", "image/gif") -> image!!.mimeType
+                else -> "image/jpeg"
             }
-            val safeMime = if (image.mimeType in listOf("image/jpeg", "image/png", "image/webp", "image/gif")) {
-                image.mimeType
-            } else {
-                "image/jpeg"
-            }
+            val data = mutableMapOf<String, Any>(
+                "warungId" to WARUNG_ID,
+                "mimeType" to safeMime,
+                "dataBase64" to base64,
+                "byteSize" to byteSize,
+                "qrisPayload" to cleanPayload,
+                "updatedByEmail" to email,
+                "updatedAtMillis" to System.currentTimeMillis(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
             db.collection("warung_settings").document("qris")
-                .set(
-                    mapOf(
-                        "warungId" to WARUNG_ID,
-                        "mimeType" to safeMime,
-                        "dataBase64" to image.base64,
-                        "byteSize" to image.jpegByteSize,
-                        "updatedByEmail" to email,
-                        "updatedAtMillis" to System.currentTimeMillis(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
+                .set(data)
                 .await()
-            logActivity("QRIS", "Memperbarui gambar QRIS Warung Nyanyak", actorRole)
+            logActivity(
+                "QRIS",
+                if (cleanPayload.isNotBlank()) "Memperbarui QRIS Dinamis Warung Nyanyak" else "Memperbarui gambar QRIS Warung Nyanyak",
+                actorRole
+            )
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveQrisImage(image: CompressedImageResult, actorRole: UserRole): Result<Unit> =
+        saveQrisSetting(image = image, qrisPayload = "", actorRole = actorRole)
+
+    suspend fun saveQrisPayloadOnly(qrisPayload: String, actorRole: UserRole): Result<Unit> {
+        val path = "warung_settings/qris"
+        return try {
+            requireUserId()
+            val email = requireVerifiedEmail()
+            val cleanPayload = qrisPayload.replace(Regex("[\\r\\n\\t]+"), "").trim()
+            require(cleanPayload.length in 20..1024) { "Kode QRIS tidak valid (20–1024 karakter)." }
+            val docRef = db.collection("warung_settings").document("qris")
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                val mergeData = mapOf(
+                    "qrisPayload" to cleanPayload,
+                    "updatedByEmail" to email,
+                    "updatedAtMillis" to System.currentTimeMillis(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(mergeData, SetOptions.merge()).await()
+                logActivity("QRIS", "Memperbarui kode QRIS Dinamis Warung Nyanyak", actorRole)
+                Result.success(Unit)
+            } else {
+                saveQrisSetting(image = null, qrisPayload = cleanPayload, actorRole = actorRole)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

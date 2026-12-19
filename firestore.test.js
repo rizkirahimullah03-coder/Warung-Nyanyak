@@ -1028,6 +1028,39 @@ test("CEO and Owner can manage warung_settings/qris; Staf can read only", async 
   await assertFails(stranger.collection("warung_settings").doc("qris").get());
   await assertFails(ceo.collection("warung_settings").doc("other").set(qrisDoc));
 
+  // CEO & Owner boleh simpan kode QRIS Dinamis saja (tanpa gambar poster)
+  const payloadOnlyDoc = {
+    warungId: "warung_nyanyak",
+    mimeType: "text/plain",
+    dataBase64: "",
+    byteSize: 0,
+    qrisPayload: "00020101021126610014COM.SHOPEE.WWW011893600918002153642002090001234565204581253033605802ID5914WARUNG NYANYAK6007JAKARTA6304ABCD",
+    updatedByEmail: CEO_EMAIL,
+    updatedAtMillis: Date.now() - 300,
+    updatedAt: past,
+  };
+  await assertSucceeds(ceo.collection("warung_settings").doc("qris").set(payloadOnlyDoc));
+  await assertSucceeds(
+    owner.collection("warung_settings").doc("qris").set({
+      ...payloadOnlyDoc,
+      updatedByEmail: OWNER_EMAIL,
+    })
+  );
+
+  // Dokumen kosong (tanpa gambar & tanpa kode) dan kode > 1024 karakter ditolak
+  await assertFails(
+    ceo.collection("warung_settings").doc("qris").set({
+      ...payloadOnlyDoc,
+      qrisPayload: "",
+    })
+  );
+  await assertFails(
+    ceo.collection("warung_settings").doc("qris").set({
+      ...payloadOnlyDoc,
+      qrisPayload: "0".repeat(1025),
+    })
+  );
+
   // CEO / Owner boleh hapus
   await assertSucceeds(owner.collection("warung_settings").doc("qris").delete());
 });

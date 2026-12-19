@@ -150,6 +150,7 @@ import com.example.ui.theme.rupiahTextStyle
 import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
+import com.example.util.OrderSuccessSoundPlayer
 import com.example.util.PrintHelper
 import com.example.util.PrintPaperFormat
 import com.example.util.ReceiptImageHelper
@@ -348,7 +349,9 @@ private fun WarungAuthenticatedShell(
     val selectedDateKey by viewModel.selectedDateKey.collectAsStateWithLifecycle()
     val selectedMonthYear by viewModel.selectedMonthYear.collectAsStateWithLifecycle()
     val selectedYear by viewModel.selectedYear.collectAsStateWithLifecycle()
+    val qrisSetting by viewModel.qrisSetting.collectAsStateWithLifecycle()
     val qrisImageBase64 by viewModel.qrisImageBase64.collectAsStateWithLifecycle()
+    val orderSuccessMusicEnabled by viewModel.orderSuccessMusicEnabled.collectAsStateWithLifecycle()
 
     val palette = LocalWarungColors.current
 
@@ -1216,12 +1219,21 @@ private fun WarungAuthenticatedShell(
                         }
                     } else null,
                     qrisImageBase64 = qrisImageBase64,
+                    qrisPayload = qrisSetting?.qrisPayload,
                     onSaveQrisImage = if (realRole == UserRole.CEO || realRole == UserRole.OWNER) {
                         viewModel::saveQrisImage
+                    } else null,
+                    onSaveQrisSetting = if (realRole == UserRole.CEO || realRole == UserRole.OWNER) {
+                        viewModel::saveQrisSetting
+                    } else null,
+                    onSaveQrisPayloadOnly = if (realRole == UserRole.CEO || realRole == UserRole.OWNER) {
+                        viewModel::saveQrisPayloadOnly
                     } else null,
                     onDeleteQrisImage = if (realRole == UserRole.CEO || realRole == UserRole.OWNER) {
                         viewModel::deleteQrisImage
                     } else null,
+                    orderSuccessMusicEnabled = orderSuccessMusicEnabled,
+                    onToggleOrderSuccessMusic = viewModel::toggleOrderSuccessMusic,
                     onDismiss = { showAccessSheet = false }
                 )
             }
@@ -1342,8 +1354,12 @@ private fun WarungAuthenticatedShell(
                         )
                     },
                     qrisImageBase64 = qrisImageBase64,
+                    qrisPayload = qrisSetting?.qrisPayload,
                     onSaveQrisImage = if (realRole == UserRole.CEO || realRole == UserRole.OWNER) {
                         viewModel::saveQrisImage
+                    } else null,
+                    onSaveQrisSetting = if (realRole == UserRole.CEO || realRole == UserRole.OWNER) {
+                        viewModel::saveQrisSetting
                     } else null,
                     onSaveDraft = { orderType, tableNumber, platformName, platformFee, feeInputMode, feeInputValue, pickupDateKey, downPayment, discountMode, discountValue, discountAmount, subtotal, finalTotal, note, lampiranIds ->
                         posViewModel.saveDraftOrder(
@@ -1389,6 +1405,7 @@ private fun WarungAuthenticatedShell(
                             lampiranIds = lampiranIds,
                             viaStaffMode = isStaffModeActive,
                             onPaid = { paidOrder ->
+                                OrderSuccessSoundPlayer.play(context)
                                 showKasirCartSheet = false
                                 justPaidOrder = paidOrder
                             }

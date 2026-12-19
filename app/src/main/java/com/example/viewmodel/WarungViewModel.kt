@@ -29,6 +29,8 @@ import com.example.model.WarungTransaction
 import com.example.model.WarungUser
 import com.example.util.CompressedImageResult
 import com.example.util.Formatters
+import com.example.util.OrderSuccessSoundPlayer
+import com.example.util.QrisDynamicHelper
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CancellationException
@@ -128,6 +130,9 @@ class WarungViewModel(
 
     private val _darkMode = MutableStateFlow(prefs.getBoolean("dark_mode", false))
     val darkMode: StateFlow<Boolean> = _darkMode.asStateFlow()
+
+    private val _orderSuccessMusicEnabled = MutableStateFlow(OrderSuccessSoundPlayer.isEnabled(applicationContext))
+    val orderSuccessMusicEnabled: StateFlow<Boolean> = _orderSuccessMusicEnabled.asStateFlow()
 
     private val _balancesVisible = MutableStateFlow(false)
     val balancesVisible: StateFlow<Boolean> = _balancesVisible.asStateFlow()
@@ -493,22 +498,30 @@ class WarungViewModel(
             initialValue = 0
         )
 
-    val qrisImageBase64: StateFlow<String?> = accessStatus
+    val qrisSetting: StateFlow<WarungRepository.QrisSettingData?> = accessStatus
         .flatMapLatest { status ->
             if (status is AccessStatus.Authorized) {
-                repository.observeQrisImageBase64()
+                repository.observeQrisSetting()
                     .catch { error ->
                         val firestoreError = generateSequence(error) { it.cause }
                             .filterIsInstance<FirebaseFirestoreException>()
                             .firstOrNull()
                         if (firestoreError == null && error is CancellationException) throw error
-                        Log.w(TAG, "Gagal memuat gambar QRIS", firestoreError ?: error)
+                        Log.w(TAG, "Gagal memuat pengaturan QRIS", firestoreError ?: error)
                         emit(null)
                     }
             } else {
                 flowOf(null)
             }
         }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
+
+    val qrisImageBase64: StateFlow<String?> = qrisSetting
+        .map { it?.imageBase64?.takeIf { b -> b.isNotBlank() } }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -597,20 +610,65 @@ class WarungViewModel(
         _actionMessage.value = msg
     }
 
-    fun saveQrisImage(image: CompressedImageResult) {
+    fun toggleOrderSuccessMusic(enabled: Boolean) {
+        _orderSuccessMusicEnabled.value = enabled
+        OrderSuccessSoundPlayer.setEnabled(applicationContext, enabled)
+    }
+
+    fun saveQrisSetting(image: CompressedImageResult?, qrisPayload: String) {
         val role = currentRole()
         if (role != UserRole.CEO && role != UserRole.OWNER) {
-            _actionMessage.value = "Hanya CEO atau Owner yang dapat mengubah gambar QRIS."
+            _actionMessage.value = "Hanya CEO atau Owner yang dapat mengubah QRIS."
+            return
+        }
+        val cleanPayload = QrisDynamicHelper.sanitizePayload(qrisPayload)
+        if (cleanPayload.isNotBlank() && !QrisDynamicHelper.isValidQrisPayload(cleanPayload)) {
+            _actionMessage.value = "Kode QRIS tidak valid. Pastikan diawali 000201 dan lengkap."
             return
         }
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.saveQrisImage(image, role)
+            val result = repository.saveQrisSetting(image, cleanPayload, role)
             _isSaving.value = false
             result.onSuccess {
-                _actionMessage.value = "Gambar QRIS Warung Nyanyak berhasil disimpan."
+                _actionMessage.value = if (cleanPayload.isNotBlank()) {
+                    val meta = QrisDynamicHelper.extractMetadata(cleanPayload)
+                    val label = if (meta.merchantName.isNotBlank()) meta.merchantName else meta.acquirerLabel
+                    "QRIS Dinamis tersimpan ($label) — nominal otomatis muncul saat discan."
+                } else {
+                    "Gambar QRIS Warung Nyanyak berhasil disimpan."
+                }
             }.onFailure { err ->
                 _actionMessage.value = "Gagal menyimpan QRIS: ${err.message ?: "periksa koneksi/izin"}"
+            }
+        }
+    }
+
+    fun saveQrisImage(image: CompressedImageResult) {
+        saveQrisSetting(image = image, qrisPayload = qrisSetting.value?.qrisPayload.orEmpty())
+    }
+
+    fun saveQrisPayloadOnly(qrisPayload: String) {
+        val role = currentRole()
+        if (role != UserRole.CEO && role != UserRole.OWNER) {
+            _actionMessage.value = "Hanya CEO atau Owner yang dapat mengubah QRIS."
+            return
+        }
+        val cleanPayload = QrisDynamicHelper.sanitizePayload(qrisPayload)
+        if (!QrisDynamicHelper.isValidQrisPayload(cleanPayload)) {
+            _actionMessage.value = "Kode QRIS tidak valid. Pastikan diawali 000201 dan lengkap."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.saveQrisPayloadOnly(cleanPayload, role)
+            _isSaving.value = false
+            result.onSuccess {
+                val meta = QrisDynamicHelper.extractMetadata(cleanPayload)
+                val label = if (meta.merchantName.isNotBlank()) meta.merchantName else meta.acquirerLabel
+                _actionMessage.value = "QRIS Dinamis tersimpan ($label) — nominal otomatis muncul saat discan."
+            }.onFailure { err ->
+                _actionMessage.value = "Gagal menyimpan kode QRIS: ${err.message ?: "periksa koneksi/izin"}"
             }
         }
     }

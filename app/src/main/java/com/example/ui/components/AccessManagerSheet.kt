@@ -25,13 +25,16 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,7 +71,9 @@ import com.example.model.UserRole
 import com.example.model.WarungUser
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Base64
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -83,6 +88,8 @@ import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.CompressedImageResult
 import com.example.util.ImageCompressionProfile
+import com.example.util.OrderSuccessSoundPlayer
+import com.example.util.QrisDynamicHelper
 import com.example.util.ReceiptImageHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -106,8 +113,13 @@ fun AccessManagerSheet(
     onManageStaffPin: (() -> Unit)? = null,
     onToggleAlwaysStartStaffMode: ((Boolean) -> Unit)? = null,
     qrisImageBase64: String? = null,
+    qrisPayload: String? = null,
     onSaveQrisImage: ((CompressedImageResult) -> Unit)? = null,
+    onSaveQrisSetting: ((CompressedImageResult?, String) -> Unit)? = null,
+    onSaveQrisPayloadOnly: ((String) -> Unit)? = null,
     onDeleteQrisImage: (() -> Unit)? = null,
+    orderSuccessMusicEnabled: Boolean = true,
+    onToggleOrderSuccessMusic: ((Boolean) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
@@ -115,25 +127,95 @@ fun AccessManagerSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isProcessingQris by remember { mutableStateOf(false) }
+    var qrisPayloadInput by remember(qrisPayload) { mutableStateOf(qrisPayload.orEmpty()) }
     val decodedQris = remember(qrisImageBase64) {
         if (qrisImageBase64.isNullOrBlank()) null
         else ReceiptImageHelper.decodeBase64ToImageBitmap(qrisImageBase64)
     }
+    val effectivePayload = remember(qrisPayload, qrisImageBase64) {
+        val explicit = QrisDynamicHelper.sanitizePayload(qrisPayload)
+        if (QrisDynamicHelper.isValidQrisPayload(explicit)) {
+            explicit
+        } else if (!qrisImageBase64.isNullOrBlank()) {
+            try {
+                val bytes = Base64.decode(qrisImageBase64, Base64.DEFAULT)
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                val decoded = bmp?.let { QrisDynamicHelper.decodeQrFromBitmap(it) }
+                if (QrisDynamicHelper.isValidQrisPayload(decoded)) decoded.orEmpty() else ""
+            } catch (_: Throwable) {
+                ""
+            }
+        } else {
+            ""
+        }
+    }
+    val qrisMeta = remember(effectivePayload) {
+        if (effectivePayload.isNotBlank()) QrisDynamicHelper.extractMetadata(effectivePayload)
+        else null
+    }
     val qrisPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        if (uri != null && onSaveQrisImage != null) {
+        if (uri != null && (onSaveQrisSetting != null || onSaveQrisImage != null)) {
             isProcessingQris = true
             scope.launch {
                 try {
-                    val compressed = withContext(Dispatchers.IO) {
-                        ReceiptImageHelper.compressUriToProfile(
+                    val (compressed, autoDecodedPayload) = withContext(Dispatchers.IO) {
+                        val rawDecoded = try {
+                            context.contentResolver.openInputStream(uri)?.use { stream ->
+                                val origBmp = BitmapFactory.decodeStream(stream)
+                                origBmp?.let { QrisDynamicHelper.decodeQrFromBitmap(it) }.orEmpty()
+                            }.orEmpty()
+                        } catch (_: Throwable) {
+                            ""
+                        }
+                        val comp = ReceiptImageHelper.compressUriToProfile(
                             context = context,
                             uri = uri,
                             profile = ImageCompressionProfile.ATTACHMENT
                         )
+                        val fallbackDecoded = if (QrisDynamicHelper.isValidQrisPayload(rawDecoded)) {
+                            rawDecoded
+                        } else {
+                            try {
+                                val bytes = Base64.decode(comp.base64, Base64.DEFAULT)
+                                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                bmp?.let { QrisDynamicHelper.decodeQrFromBitmap(it) }.orEmpty()
+                            } catch (_: Throwable) {
+                                ""
+                            }
+                        }
+                        comp to fallbackDecoded
                     }
-                    onSaveQrisImage(compressed)
+                    val validNewPayload = if (QrisDynamicHelper.isValidQrisPayload(autoDecodedPayload)) {
+                        QrisDynamicHelper.sanitizePayload(autoDecodedPayload)
+                    } else {
+                        ""
+                    }
+                    val payloadToSave = validNewPayload.ifBlank {
+                        QrisDynamicHelper.sanitizePayload(qrisPayload)
+                            .takeIf { QrisDynamicHelper.isValidQrisPayload(it) }
+                            .orEmpty()
+                    }
+                    if (validNewPayload.isNotBlank()) {
+                        qrisPayloadInput = validNewPayload
+                        Toast.makeText(
+                            context,
+                            "Kode QRIS Shopee Partner terbaca otomatis — nominal akan terisi otomatis.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "Gambar tersimpan. Jika QR belum terbaca otomatis, tempel kode 000201... di bawah.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    if (onSaveQrisSetting != null) {
+                        onSaveQrisSetting(compressed, payloadToSave)
+                    } else {
+                        onSaveQrisImage?.invoke(compressed)
+                    }
                 } catch (e: Throwable) {
                     Toast.makeText(
                         context,
@@ -253,6 +335,64 @@ fun AccessManagerSheet(
                 }
             }
 
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Musik Sukses Pesanan
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Outlined.MusicNote,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text("Musik Sukses Pesanan", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Putar jingle ceria otomatis saat pesanan lunas",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = orderSuccessMusicEnabled,
+                            onCheckedChange = { enabled ->
+                                onToggleOrderSuccessMusic?.invoke(enabled)
+                            },
+                            modifier = Modifier.testTag("order_success_music_switch")
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { OrderSuccessSoundPlayer.play(context, force = true) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("test_order_success_music_button")
+                    ) {
+                        Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Tes Musik")
+                    }
+                }
+            }
+
             if ((currentRole == UserRole.CEO || currentRole == UserRole.OWNER) && staffModeState != null) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Surface(
@@ -353,7 +493,7 @@ fun AccessManagerSheet(
                 }
             }
 
-            if ((currentRole == UserRole.CEO || currentRole == UserRole.OWNER) && onSaveQrisImage != null) {
+            if ((currentRole == UserRole.CEO || currentRole == UserRole.OWNER) && (onSaveQrisSetting != null || onSaveQrisImage != null)) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
@@ -374,18 +514,57 @@ fun AccessManagerSheet(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "QRIS Pembayaran Warung",
+                                    text = "QRIS Shopee Partner (Nominal Otomatis)",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                 )
                                 Text(
-                                    text = if (decodedQris != null) {
-                                        "QRIS aktif & siap ditampilkan di layar Kasir."
-                                    } else {
-                                        "Unggah gambar QRIS asli agar mudah discan pelanggan."
+                                    text = when {
+                                        qrisMeta != null -> "Terhubung: ${qrisMeta.merchantName.ifBlank { qrisMeta.acquirerLabel }} — nominal otomatis terisi saat discan."
+                                        decodedQris != null -> "Poster QRIS aktif. Pastikan kode QRIS terbaca agar nominal otomatis muncul."
+                                        else -> "Unggah poster QRIS Shopee Partner atau tempel kode 000201... agar nominal otomatis muncul."
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                        }
+
+                        if (qrisMeta != null) {
+                            Surface(
+                                color = palette.incomeContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, palette.incomeText.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("qris_settings_dynamic_badge")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CheckCircle,
+                                        contentDescription = null,
+                                        tint = palette.incomeText,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append("QR Dinamis aktif")
+                                            if (qrisMeta.merchantName.isNotBlank()) {
+                                                append(" • ${qrisMeta.merchantName}")
+                                            }
+                                            if (qrisMeta.isShopeePartner) {
+                                                append(" (Shopee Partner)")
+                                            } else if (qrisMeta.acquirerLabel.isNotBlank()) {
+                                                append(" (${qrisMeta.acquirerLabel})")
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = palette.incomeText
+                                    )
+                                }
                             }
                         }
 
@@ -426,12 +605,12 @@ fun AccessManagerSheet(
                                 Text(
                                     text = when {
                                         isProcessingQris -> "Memproses..."
-                                        decodedQris != null -> "Ganti QRIS"
+                                        decodedQris != null -> "Ganti Poster"
                                         else -> "Unggah QRIS"
                                     }
                                 )
                             }
-                            if (decodedQris != null && onDeleteQrisImage != null) {
+                            if ((decodedQris != null || !qrisPayload.isNullOrBlank()) && onDeleteQrisImage != null) {
                                 OutlinedButton(
                                     onClick = onDeleteQrisImage,
                                     enabled = !isSaving && !isProcessingQris,
@@ -450,6 +629,47 @@ fun AccessManagerSheet(
                                     )
                                 }
                             }
+                        }
+
+                        OutlinedTextField(
+                            value = qrisPayloadInput,
+                            onValueChange = { if (it.length <= 1024) qrisPayloadInput = it },
+                            label = { Text("Kode QRIS Mentah (000201...)") },
+                            placeholder = { Text("Otomatis terisi saat unggah, atau tempel di sini") },
+                            maxLines = 3,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_qris_payload_input")
+                        )
+
+                        OutlinedButton(
+                            onClick = {
+                                val cleaned = QrisDynamicHelper.sanitizePayload(qrisPayloadInput)
+                                if (!QrisDynamicHelper.isValidQrisPayload(cleaned)) {
+                                    Toast.makeText(
+                                        context,
+                                        "Kode QRIS belum valid. Pastikan diawali 000201 dan disalin lengkap.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } else if (onSaveQrisPayloadOnly != null) {
+                                    onSaveQrisPayloadOnly(cleaned)
+                                } else {
+                                    onSaveQrisSetting?.invoke(null, cleaned)
+                                }
+                            },
+                            enabled = !isSaving && !isProcessingQris && qrisPayloadInput.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = secondaryOutlinedColors(),
+                            border = secondaryOutlinedBorder(enabled = !isSaving && !isProcessingQris && qrisPayloadInput.isNotBlank()),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_save_qris_payload_button")
+                        ) {
+                            Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Simpan Kode QRIS")
                         }
                     }
                 }
