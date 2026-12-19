@@ -406,4 +406,56 @@ class PhotoUploadAndLampiranTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tx_lampiran_clip_tx_makol").assertDoesNotExist()
     }
+
+    @Test
+    fun menuPhoto_handlesNoisyImage_transparentPng_andEmptyFile() {
+        // 1. Foto menu dengan detail acak ekstrem (worst-case ukuran JPEG) tetap berhasil di bawah 150 KB
+        val rng = java.util.Random(42L)
+        val noisyBmp = Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(1000 * 1000) {
+            Color.rgb(rng.nextInt(256), rng.nextInt(256), rng.nextInt(256))
+        }
+        noisyBmp.setPixels(pixels, 0, 1000, 0, 0, 1000, 1000)
+        val noisyRes = ReceiptImageHelper.compressBitmapToProfile(
+            source = noisyBmp,
+            profile = ImageCompressionProfile.MENU,
+            recycleSource = true
+        )
+        assertTrue("Foto ramai harus tetap <= 110 KB JPEG", noisyRes.jpegByteSize <= 110 * 1024)
+        assertTrue("Foto ramai harus tetap < 150 KB Base64", noisyRes.base64.length < 150 * 1024)
+        assertTrue("Dimensi hasil harus > 0", noisyRes.width > 0 && noisyRes.height > 0)
+
+        // 2. PNG transparan diratakan ke latar putih tanpa gagal kompresi JPEG
+        val alphaBmp = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.TRANSPARENT)
+            setPixel(200, 200, Color.RED)
+        }
+        val alphaRes = ReceiptImageHelper.compressBitmapToProfile(
+            source = alphaBmp,
+            profile = ImageCompressionProfile.MENU,
+            recycleSource = true
+        )
+        assertTrue(alphaRes.base64.isNotBlank())
+        assertTrue(ReceiptImageHelper.decodeBase64ToImageBitmap("data:image/jpeg;base64,${alphaRes.base64}") != null)
+
+        // 3. File foto kosong mengembalikan pesan error yang jelas
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val emptyFile = File.createTempFile("menu_empty_", ".jpg", context.cacheDir)
+        try {
+            var emptyErr: String? = null
+            try {
+                ReceiptImageHelper.compressUriToProfile(
+                    context = context,
+                    uri = Uri.fromFile(emptyFile),
+                    profile = ImageCompressionProfile.MENU
+                )
+            } catch (e: IllegalStateException) {
+                emptyErr = e.message
+            }
+            assertEquals(ReceiptImageHelper.ERROR_EMPTY_FILE, emptyErr)
+        } finally {
+            emptyFile.delete()
+        }
+    }
 }
+

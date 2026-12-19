@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import android.content.ActivityNotFoundException
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -63,7 +65,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import java.io.File
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -156,7 +160,8 @@ fun MenuFormSheet(
     var isProcessingPhoto by remember { mutableStateOf(false) }
     var photoErrorMessage by remember(editingMenu) { mutableStateOf<String?>(null) }
     var showPhotoSourceDialog by remember { mutableStateOf(false) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCameraFilePath by rememberSaveable { mutableStateOf<String?>(null) }
 
     var validationError by remember(editingMenu) { mutableStateOf<String?>(null) }
     var attemptedSubmit by remember(editingMenu) { mutableStateOf(false) }
@@ -174,7 +179,7 @@ fun MenuFormSheet(
     var newChoiceLabel by remember { mutableStateOf("") }
     var newChoicePriceInput by remember { mutableStateOf("") }
 
-    fun processPhotoUri(uri: Uri) {
+    fun processPhotoUri(uri: Uri, cleanupFilePath: String? = null) {
         isProcessingPhoto = true
         photoErrorMessage = null
         scope.launch {
@@ -193,12 +198,26 @@ fun MenuFormSheet(
                 photoBase64 = result.base64
                 photoErrorMessage = null
             } catch (e: Exception) {
+                Log.w("MenuFormSheet", "Gagal memproses foto menu untuk uri=$uri", e)
                 photoErrorMessage = e.message?.takeIf { it.isNotBlank() }
                     ?: ReceiptImageHelper.ERROR_GENERIC
             } finally {
+                if (!cleanupFilePath.isNullOrBlank()) {
+                    try {
+                        File(cleanupFilePath).delete()
+                    } catch (_: Exception) {
+                        // ignore cleanup error
+                    }
+                }
                 isProcessingPhoto = false
             }
         }
+    }
+
+    val fallbackGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) processPhotoUri(uri)
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -210,8 +229,19 @@ fun MenuFormSheet(
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val uri = pendingCameraUri
-        if (success && uri != null) processPhotoUri(uri)
+        val uriStr = pendingCameraUriString
+        val filePath = pendingCameraFilePath
+        pendingCameraUriString = null
+        pendingCameraFilePath = null
+        if (success && !uriStr.isNullOrBlank()) {
+            processPhotoUri(Uri.parse(uriStr), cleanupFilePath = filePath)
+        } else if (!filePath.isNullOrBlank()) {
+            try {
+                File(filePath).delete()
+            } catch (_: Exception) {
+                // ignore
+            }
+        }
     }
 
     val sellPrice = sellPriceInput.toLongOrNull() ?: 0L
@@ -860,10 +890,14 @@ fun MenuFormSheet(
                         onClick = {
                             showPhotoSourceDialog = false
                             try {
-                                val (uri, _) = ReceiptImageHelper.createTempCameraUri(context)
-                                pendingCameraUri = uri
+                                val (uri, file) = ReceiptImageHelper.createTempCameraUri(context)
+                                pendingCameraUriString = uri.toString()
+                                pendingCameraFilePath = file.absolutePath
                                 cameraLauncher.launch(uri)
                             } catch (e: Exception) {
+                                Log.w("MenuFormSheet", "Gagal membuka kamera", e)
+                                pendingCameraUriString = null
+                                pendingCameraFilePath = null
                                 photoErrorMessage = ReceiptImageHelper.ERROR_GENERIC
                             }
                         },
@@ -882,9 +916,21 @@ fun MenuFormSheet(
                     OutlinedButton(
                         onClick = {
                             showPhotoSourceDialog = false
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            try {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            } catch (_: ActivityNotFoundException) {
+                                fallbackGalleryLauncher.launch("image/*")
+                            } catch (e: Exception) {
+                                Log.w("MenuFormSheet", "PickVisualMedia gagal, coba GetContent", e)
+                                try {
+                                    fallbackGalleryLauncher.launch("image/*")
+                                } catch (fallbackErr: Exception) {
+                                    Log.w("MenuFormSheet", "GetContent gagal", fallbackErr)
+                                    photoErrorMessage = ReceiptImageHelper.ERROR_GENERIC
+                                }
+                            }
                         },
                         shape = RoundedCornerShape(12.dp),
                         colors = secondaryOutlinedColors(),

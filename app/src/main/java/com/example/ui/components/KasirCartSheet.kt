@@ -56,8 +56,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.DiscountMode
@@ -568,6 +572,8 @@ fun KasirCartSheet(
                         value = cashReceivedInput,
                         onValueChange = { raw -> cashReceivedInput = raw.filter { it.isDigit() }.take(9) },
                         label = { Text("Uang Tunai Diterima (Kosong = Pas)") },
+                        prefix = { Text("Rp ") },
+                        visualTransformation = KasirRupiahTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier
@@ -614,6 +620,8 @@ fun KasirCartSheet(
                         value = splitTunaiInput,
                         onValueChange = { raw -> splitTunaiInput = raw.filter { it.isDigit() }.take(9) },
                         label = { Text("Nominal Tunai (Rp)") },
+                        prefix = { Text("Rp ") },
+                        visualTransformation = KasirRupiahTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -622,6 +630,8 @@ fun KasirCartSheet(
                         value = splitQrisInput,
                         onValueChange = { raw -> splitQrisInput = raw.filter { it.isDigit() }.take(9) },
                         label = { Text("Nominal QRIS (Rp)") },
+                        prefix = { Text("Rp ") },
+                        visualTransformation = KasirRupiahTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -630,6 +640,8 @@ fun KasirCartSheet(
                         value = splitTransferInput,
                         onValueChange = { raw -> splitTransferInput = raw.filter { it.isDigit() }.take(9) },
                         label = { Text("Nominal Transfer / Rekening (Rp)") },
+                        prefix = { Text("Rp ") },
+                        visualTransformation = KasirRupiahTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -639,6 +651,8 @@ fun KasirCartSheet(
                             value = splitPlatformInput,
                             onValueChange = { raw -> splitPlatformInput = raw.filter { it.isDigit() }.take(9) },
                             label = { Text("Nominal Saldo Platform (Rp)") },
+                            prefix = { Text("Rp ") },
+                            visualTransformation = KasirRupiahTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -925,3 +939,36 @@ private fun SummaryPairRow(label: String, value: String, bold: Boolean = false) 
         )
     }
 }
+
+private class KasirRupiahTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val original = text.text
+        if (original.isEmpty()) {
+            return TransformedText(AnnotatedString(""), OffsetMapping.Identity)
+        }
+        val numeric = original.toLongOrNull() ?: return TransformedText(text, OffsetMapping.Identity)
+        val formatted = Formatters.formatRupiah(numeric, withPrefix = false)
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                val safeOffset = offset.coerceIn(0, original.length)
+                val digitsFromRight = original.length - safeOffset
+                var seen = 0
+                for (i in formatted.lastIndex downTo 0) {
+                    if (formatted[i].isDigit()) {
+                        if (seen == digitsFromRight) return (i + 1).coerceIn(0, formatted.length)
+                        seen++
+                    }
+                }
+                return 0
+            }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                val safeOffset = offset.coerceIn(0, formatted.length)
+                val digitsFromRight = formatted.substring(safeOffset).count { it.isDigit() }
+                return (original.length - digitsFromRight).coerceIn(0, original.length)
+            }
+        }
+        return TransformedText(AnnotatedString(formatted), offsetMapping)
+    }
+}
+
