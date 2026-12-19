@@ -493,6 +493,28 @@ class WarungViewModel(
             initialValue = 0
         )
 
+    val qrisImageBase64: StateFlow<String?> = accessStatus
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized) {
+                repository.observeQrisImageBase64()
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        Log.w(TAG, "Gagal memuat gambar QRIS", firestoreError ?: error)
+                        emit(null)
+                    }
+            } else {
+                flowOf(null)
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
+
     init {
         viewModelScope.launch {
             debtsState.collect { debts ->
@@ -573,6 +595,39 @@ class WarungViewModel(
 
     fun showMessage(msg: String) {
         _actionMessage.value = msg
+    }
+
+    fun saveQrisImage(image: CompressedImageResult) {
+        val role = currentRole()
+        if (role != UserRole.CEO && role != UserRole.OWNER) {
+            _actionMessage.value = "Hanya CEO atau Owner yang dapat mengubah gambar QRIS."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.saveQrisImage(image, role)
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "Gambar QRIS Warung Nyanyak berhasil disimpan."
+            }.onFailure { err ->
+                _actionMessage.value = "Gagal menyimpan QRIS: ${err.message ?: "periksa koneksi/izin"}"
+            }
+        }
+    }
+
+    fun deleteQrisImage() {
+        val role = currentRole()
+        if (role != UserRole.CEO && role != UserRole.OWNER) return
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.deleteQrisImage(role)
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "Gambar QRIS dihapus."
+            }.onFailure { err ->
+                _actionMessage.value = "Gagal menghapus QRIS: ${err.message ?: "coba lagi"}"
+            }
+        }
     }
 
     fun setSearchQuery(value: String) {

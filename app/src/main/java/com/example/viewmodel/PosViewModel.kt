@@ -399,6 +399,12 @@ class PosViewModel(
         _cartItems.value = current
     }
 
+    fun decrementMenuFromCart(menuId: String) {
+        val current = _cartItems.value
+        val target = current.lastOrNull { it.menuId == menuId } ?: return
+        updateCartItemQty(target.cartKey, -1)
+    }
+
     fun updateCartItemNote(cartKey: String, note: String) {
         val clean = note.trim().take(100)
         _cartItems.value = _cartItems.value.map {

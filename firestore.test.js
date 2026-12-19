@@ -986,3 +986,49 @@ test("CEO and Owner can write menu and foto_menu; Staf can read only", async () 
     })
   );
 });
+
+test("CEO and Owner can manage warung_settings/qris; Staf can read only", async () => {
+  await seedUsers();
+  const past = new Date(Date.now() - 5000);
+  const ceo = ceoDb();
+  const owner = ownerDb();
+  const staf = stafDb();
+  const stranger = strangerDb();
+
+  const qrisDoc = {
+    warungId: "warung_nyanyak",
+    mimeType: "image/jpeg",
+    dataBase64: "dGVzdA==",
+    byteSize: 4,
+    updatedByEmail: CEO_EMAIL,
+    updatedAtMillis: Date.now() - 500,
+    updatedAt: past,
+  };
+
+  await assertSucceeds(ceo.collection("warung_settings").doc("qris").set(qrisDoc));
+  await assertSucceeds(
+    owner.collection("warung_settings").doc("qris").set({
+      ...qrisDoc,
+      updatedByEmail: OWNER_EMAIL,
+    })
+  );
+
+  // Staf boleh get untuk menampilkan QRIS ke pelanggan, tapi TIDAK boleh list/write/delete
+  await assertSucceeds(staf.collection("warung_settings").doc("qris").get());
+  await assertFails(staf.collection("warung_settings").get());
+  await assertFails(
+    staf.collection("warung_settings").doc("qris").set({
+      ...qrisDoc,
+      updatedByEmail: STAF_EMAIL,
+    })
+  );
+  await assertFails(staf.collection("warung_settings").doc("qris").delete());
+
+  // Orang asing dan docId selain qris ditolak
+  await assertFails(stranger.collection("warung_settings").doc("qris").get());
+  await assertFails(ceo.collection("warung_settings").doc("other").set(qrisDoc));
+
+  // CEO / Owner boleh hapus
+  await assertSucceeds(owner.collection("warung_settings").doc("qris").delete());
+});
+

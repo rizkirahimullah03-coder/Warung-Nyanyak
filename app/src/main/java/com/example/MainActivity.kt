@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,9 +27,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -77,8 +81,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -341,6 +348,7 @@ private fun WarungAuthenticatedShell(
     val selectedDateKey by viewModel.selectedDateKey.collectAsStateWithLifecycle()
     val selectedMonthYear by viewModel.selectedMonthYear.collectAsStateWithLifecycle()
     val selectedYear by viewModel.selectedYear.collectAsStateWithLifecycle()
+    val qrisImageBase64 by viewModel.qrisImageBase64.collectAsStateWithLifecycle()
 
     val palette = LocalWarungColors.current
 
@@ -538,33 +546,48 @@ private fun WarungAuthenticatedShell(
                                     actionIconContentColor = PutihBersih
                                 ),
                                 title = {
-                                    Column {
-                                        Text(
-                                            text = "Kas Warung Nyanyak",
-                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.ic_warung_logo_nyanyak),
+                                            contentDescription = "Logo Warung Nyanyak",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(PutihBersih)
+                                                .testTag("topbar_warung_logo")
                                         )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            if (isStaffModeActive) {
-                                                StaffModeBadgePill(label = "Mode Staf")
-                                            } else {
-                                                Text(
-                                                    text = role.label,
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                    color = PutihBersih.copy(alpha = 0.94f)
-                                                )
-                                            }
+                                        Column {
                                             Text(
-                                                text = "• Offline Siap",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = PutihBersih.copy(alpha = 0.82f),
+                                                text = "Kas Warung Nyanyak",
+                                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                if (isStaffModeActive) {
+                                                    StaffModeBadgePill(label = "Mode Staf")
+                                                } else {
+                                                    Text(
+                                                        text = role.label,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = PutihBersih.copy(alpha = 0.94f)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "• Offline Siap",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = PutihBersih.copy(alpha = 0.82f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                     }
                                 },
@@ -897,7 +920,8 @@ private fun WarungAuthenticatedShell(
                                                 selectedOrderType = selectedKasirOrderType,
                                                 onSelectOrderType = { selectedKasirOrderType = it },
                                                 onUpdateCartQty = posViewModel::updateCartItemQty,
-                                                onUpdateCartItemNote = posViewModel::updateCartItemNote
+                                                onUpdateCartItemNote = posViewModel::updateCartItemNote,
+                                                onDecrementMenuFromCart = posViewModel::decrementMenuFromCart
                                             )
                                         }
 
@@ -1191,6 +1215,13 @@ private fun WarungAuthenticatedShell(
                             }
                         }
                     } else null,
+                    qrisImageBase64 = qrisImageBase64,
+                    onSaveQrisImage = if (realRole == UserRole.CEO || realRole == UserRole.OWNER) {
+                        viewModel::saveQrisImage
+                    } else null,
+                    onDeleteQrisImage = if (realRole == UserRole.CEO || realRole == UserRole.OWNER) {
+                        viewModel::deleteQrisImage
+                    } else null,
                     onDismiss = { showAccessSheet = false }
                 )
             }
@@ -1310,6 +1341,10 @@ private fun WarungAuthenticatedShell(
                             dateKey = dateKey
                         )
                     },
+                    qrisImageBase64 = qrisImageBase64,
+                    onSaveQrisImage = if (realRole == UserRole.CEO || realRole == UserRole.OWNER) {
+                        viewModel::saveQrisImage
+                    } else null,
                     onSaveDraft = { orderType, tableNumber, platformName, platformFee, feeInputMode, feeInputValue, pickupDateKey, downPayment, discountMode, discountValue, discountAmount, subtotal, finalTotal, note, lampiranIds ->
                         posViewModel.saveDraftOrder(
                             orderType = orderType,
@@ -1423,7 +1458,34 @@ private fun WarungAuthenticatedShell(
                 }
                 AlertDialog(
                     onDismissRequest = { justPaidOrder = null },
-                    title = { Text("Struk Penjualan ${order.receiptNumber}") },
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_warung_logo_nyanyak),
+                                contentDescription = "Logo Warung Nyanyak",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(PutihBersih)
+                                    .testTag("receipt_dialog_warung_logo")
+                            )
+                            Column {
+                                Text(
+                                    text = "Struk Kasir Warung Nyanyak",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = order.receiptNumber,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    },
                     text = {
                         Column(
                             modifier = Modifier

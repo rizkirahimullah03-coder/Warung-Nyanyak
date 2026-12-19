@@ -136,6 +136,7 @@ fun KasirScreen(
     onSelectOrderType: (OrderType) -> Unit = {},
     onUpdateCartQty: (cartKey: String, delta: Int) -> Unit = { _, _ -> },
     onUpdateCartItemNote: (cartKey: String, note: String) -> Unit = { _, _ -> },
+    onDecrementMenuFromCart: (menuId: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -510,7 +511,8 @@ fun KasirScreen(
                                     menu = menu,
                                     qtyInCart = qtyInCart,
                                     onTap = { onMenuTap(menu) },
-                                    onAddClick = { onMenuTap(menu) }
+                                    onAddClick = { onMenuTap(menu) },
+                                    onDecrementClick = { onDecrementMenuFromCart(menu.id) }
                                 )
                             }
                         }
@@ -538,7 +540,8 @@ fun KasirScreen(
                                     menu = menu,
                                     qtyInCart = qtyInCart,
                                     onTap = { onMenuTap(menu) },
-                                    onAddClick = { onMenuTap(menu) }
+                                    onAddClick = { onMenuTap(menu) },
+                                    onDecrementClick = { onDecrementMenuFromCart(menu.id) }
                                 )
                             }
                         }
@@ -684,7 +687,8 @@ private fun KasirGridMenuCard(
     menu: MenuItem,
     qtyInCart: Int,
     onTap: () -> Unit,
-    onAddClick: () -> Unit
+    onAddClick: () -> Unit,
+    onDecrementClick: () -> Unit
 ) {
     val palette = LocalWarungColors.current
     val decodedPhoto = remember(menu.effectivePhotoBase64) {
@@ -813,31 +817,61 @@ private fun KasirGridMenuCard(
                     }
                 }
 
-                // Tombol + bulat putih di kanan bawah foto (seperti referensi)
+                // Tombol - (merah) dan + (hijau) di kanan bawah foto
                 if (!menu.isOutOfStock) {
-                    Box(
+                    Row(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .minimumInteractiveComponentSize()
-                            .clickable(onClick = onAddClick)
-                            .padding(6.dp)
-                            .testTag("kasir_menu_options_${menu.id}"),
-                        contentAlignment = Alignment.Center
+                            .padding(horizontal = 2.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy((-6).dp)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
-                            shadowElevation = 3.dp,
-                            modifier = Modifier.size(30.dp)
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable(enabled = qtyInCart > 0, onClick = onDecrementClick)
+                                .testTag("kasir_menu_minus_${menu.id}"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Outlined.Add,
-                                    contentDescription = "Tambah ${menu.name}",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            Surface(
+                                shape = CircleShape,
+                                color = if (qtyInCart > 0) palette.expense else palette.expense.copy(alpha = 0.55f),
+                                border = BorderStroke(1.5.dp, PutihBersih),
+                                shadowElevation = if (qtyInCart > 0) 3.dp else 1.dp,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Outlined.Remove,
+                                        contentDescription = "Kurangi ${menu.name}",
+                                        tint = PutihBersih,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable(onClick = onAddClick)
+                                .testTag("kasir_menu_options_${menu.id}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = palette.income,
+                                border = BorderStroke(1.5.dp, PutihBersih),
+                                shadowElevation = 3.dp,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Outlined.Add,
+                                        contentDescription = "Tambah ${menu.name}",
+                                        tint = PutihBersih,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -904,7 +938,8 @@ private fun KasirListMenuRow(
     menu: MenuItem,
     qtyInCart: Int,
     onTap: () -> Unit,
-    onAddClick: () -> Unit
+    onAddClick: () -> Unit,
+    onDecrementClick: () -> Unit
 ) {
     val palette = LocalWarungColors.current
     val decodedPhoto = remember(menu.effectivePhotoBase64) {
@@ -1014,23 +1049,47 @@ private fun KasirListMenuRow(
             }
 
             if (!menu.isOutOfStock) {
-                IconButton(
-                    onClick = onAddClick,
-                    modifier = Modifier.testTag("kasir_menu_options_${menu.id}")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy((-4).dp)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.size(32.dp)
+                    IconButton(
+                        onClick = onDecrementClick,
+                        enabled = qtyInCart > 0,
+                        modifier = Modifier.testTag("kasir_menu_minus_${menu.id}")
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Outlined.Add,
-                                contentDescription = "Tambah ${menu.name}",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        Surface(
+                            shape = CircleShape,
+                            color = if (qtyInCart > 0) palette.expense else palette.expense.copy(alpha = 0.50f),
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Outlined.Remove,
+                                    contentDescription = "Kurangi ${menu.name}",
+                                    tint = PutihBersih,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = onAddClick,
+                        modifier = Modifier.testTag("kasir_menu_options_${menu.id}")
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = palette.income,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Outlined.Add,
+                                    contentDescription = "Tambah ${menu.name}",
+                                    tint = PutihBersih,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }

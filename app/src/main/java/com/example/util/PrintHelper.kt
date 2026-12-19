@@ -1,11 +1,15 @@
 package com.example.util
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import com.example.R
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
@@ -45,6 +49,12 @@ object PrintHelper {
 
     private fun nowDisplay(): String =
         SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.forLanguageTag("id-ID")).format(Date())
+
+    internal fun loadLogoBitmap(context: Context): Bitmap? = try {
+        BitmapFactory.decodeResource(context.resources, R.drawable.ic_warung_logo_nyanyak)
+    } catch (_: Throwable) {
+        null
+    }
 
     fun printPdfFile(
         context: Context,
@@ -115,6 +125,7 @@ object PrintHelper {
         val outFile = File(exportsDir(context), "Struk_Transaksi_${format.name}_${stamp()}.pdf")
         if (format == PrintPaperFormat.A4) {
             return renderSimpleA4(
+                context = context,
                 outFile = outFile,
                 docTitle = "BUKTI TRANSAKSI KAS WARUNG NYANYAK",
                 subtitle = "${tx.entryKindEnum.label} • ${tx.transactionType.label}",
@@ -182,7 +193,7 @@ object PrintHelper {
             add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
             add(ReceiptLine.Center("Terima kasih"))
         }
-        return renderThermal58(outFile, lines)
+        return renderThermal58(context, outFile, lines)
     }
 
     fun generateCashClosingPdf(
@@ -199,6 +210,7 @@ object PrintHelper {
 
         if (format == PrintPaperFormat.A4) {
             return renderSimpleA4(
+                context = context,
                 outFile = outFile,
                 docTitle = "BERITA ACARA TUTUP KAS HARIAN",
                 subtitle = "Warung Nyanyak • ${Formatters.formatDateFullIndonesian(record.dateKey)}",
@@ -236,7 +248,7 @@ object PrintHelper {
             add(ReceiptLine.Left("Oleh : ${record.createdByName}"))
             add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
         }
-        return renderThermal58(outFile, lines)
+        return renderThermal58(context, outFile, lines)
     }
 
     fun generateDebtPdf(
@@ -271,6 +283,7 @@ object PrintHelper {
                 }
             }
             return renderSimpleA4(
+                context = context,
                 outFile = outFile,
                 docTitle = "NOTA ${debt.debtKind.label.uppercase()}",
                 subtitle = "Kas Warung Nyanyak • Status: $statusText",
@@ -306,7 +319,7 @@ object PrintHelper {
             add(ReceiptLine.Divider)
             add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
         }
-        return renderThermal58(outFile, lines)
+        return renderThermal58(context, outFile, lines)
     }
 
     fun generateReportPrintPdf(
@@ -353,7 +366,7 @@ object PrintHelper {
             add(ReceiptLine.Divider)
             add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
         }
-        return renderThermal58(outFile, lines)
+        return renderThermal58(context, outFile, lines)
     }
 
     fun generatePosOrderPdf(
@@ -411,8 +424,9 @@ object PrintHelper {
                 }
             }
             return renderSimpleA4(
+                context = context,
                 outFile = outFile,
-                docTitle = "STRUK PENJUALAN KAS WARUNG NYANYAK",
+                docTitle = "STRUK KASIR WARUNG NYANYAK",
                 subtitle = "${order.receiptNumber} • $typeText",
                 rows = rows,
                 footer = "Terima kasih telah berbelanja di Warung Nyanyak."
@@ -421,7 +435,7 @@ object PrintHelper {
 
         val lines = buildList {
             add(ReceiptLine.CenterBold("WARUNG NYANYAK"))
-            add(ReceiptLine.Center("Struk Kasir Warung"))
+            add(ReceiptLine.CenterBold("Struk Kasir Warung Nyanyak"))
             add(ReceiptLine.Divider)
             add(ReceiptLine.Pair("No", order.receiptNumber))
             add(ReceiptLine.Pair("Tgl", "${Formatters.formatDateIndonesian(order.dateKey)} ${Formatters.formatTimeFromMillis(order.orderAtMillis)}"))
@@ -474,10 +488,11 @@ object PrintHelper {
             add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
             add(ReceiptLine.Center("Terima kasih!"))
         }
-        return renderThermal58(outFile, lines)
+        return renderThermal58(context, outFile, lines)
     }
 
     private fun renderSimpleA4(
+        context: Context,
         outFile: File,
         docTitle: String,
         subtitle: String,
@@ -526,8 +541,29 @@ object PrintHelper {
 
         canvas.drawRect(0f, 0f, pageWidth.toFloat(), 86f, maroonPaint)
         canvas.drawLine(0f, 86f, pageWidth.toFloat(), 86f, goldLinePaint)
-        canvas.drawText(docTitle, margin, 38f, titlePaint)
-        canvas.drawText(subtitle, margin, 60f, subPaint)
+        val logoBitmap = loadLogoBitmap(context)
+        val textStartX = if (logoBitmap != null) {
+            val logoSize = 54f
+            val logoTop = 16f
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            canvas.drawRoundRect(
+                RectF(margin, logoTop, margin + logoSize, logoTop + logoSize),
+                10f,
+                10f,
+                bgPaint
+            )
+            canvas.drawBitmap(
+                logoBitmap,
+                null,
+                RectF(margin + 3f, logoTop + 3f, margin + logoSize - 3f, logoTop + logoSize - 3f),
+                Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            )
+            margin + logoSize + 14f
+        } else {
+            margin
+        }
+        canvas.drawText(docTitle, textStartX, 38f, titlePaint)
+        canvas.drawText(subtitle, textStartX, 60f, subPaint)
 
         var y = 114f
         rows.forEachIndexed { idx, (label, value) ->
@@ -563,10 +599,13 @@ object PrintHelper {
         data object Divider : ReceiptLine
     }
 
-    private fun renderThermal58(outFile: File, lines: List<ReceiptLine>): File {
+    private fun renderThermal58(context: Context, outFile: File, lines: List<ReceiptLine>): File {
         val width = 164
         val margin = 7f
         val usableW = width - margin * 2
+        val logoBitmap = loadLogoBitmap(context)
+        val logoHeight = if (logoBitmap != null) 42f else 0f
+        val logoGap = if (logoBitmap != null) 8f else 0f
 
         val monoRegular = Paint().apply {
             color = Color.BLACK
@@ -579,7 +618,7 @@ object PrintHelper {
             textSize = 8.0f
         }
 
-        var totalHeight = 20f
+        var totalHeight = 20f + logoHeight + logoGap
         lines.forEach { line ->
             when (line) {
                 ReceiptLine.Divider -> totalHeight += 9f
@@ -591,14 +630,24 @@ object PrintHelper {
                 is ReceiptLine.Pair, is ReceiptLine.PairBold -> totalHeight += 11.5f
             }
         }
-        val pageHeight = totalHeight.toInt().coerceAtLeast(160)
+        val pageHeight = totalHeight.toInt().coerceAtLeast(180)
 
         val pdf = PdfDocument()
         val page = pdf.startPage(PdfDocument.PageInfo.Builder(width, pageHeight, 1).create())
         val canvas = page.canvas
         canvas.drawColor(Color.WHITE)
 
-        var y = 14f
+        var y = 12f
+        if (logoBitmap != null) {
+            val left = (width - logoHeight) / 2f
+            canvas.drawBitmap(
+                logoBitmap,
+                null,
+                RectF(left, y, left + logoHeight, y + logoHeight),
+                Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            )
+            y += logoHeight + logoGap + 6f
+        }
         lines.forEach { line ->
             when (line) {
                 ReceiptLine.Divider -> {

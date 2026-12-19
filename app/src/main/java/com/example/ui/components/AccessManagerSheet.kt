@@ -68,8 +68,25 @@ import com.example.model.UserRole
 import com.example.model.WarungUser
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
+import com.example.util.CompressedImageResult
+import com.example.util.ImageCompressionProfile
+import com.example.util.ReceiptImageHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,9 +105,47 @@ fun AccessManagerSheet(
     onEnterStaffMode: (() -> Unit)? = null,
     onManageStaffPin: (() -> Unit)? = null,
     onToggleAlwaysStartStaffMode: ((Boolean) -> Unit)? = null,
+    qrisImageBase64: String? = null,
+    onSaveQrisImage: ((CompressedImageResult) -> Unit)? = null,
+    onDeleteQrisImage: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isProcessingQris by remember { mutableStateOf(false) }
+    val decodedQris = remember(qrisImageBase64) {
+        if (qrisImageBase64.isNullOrBlank()) null
+        else ReceiptImageHelper.decodeBase64ToImageBitmap(qrisImageBase64)
+    }
+    val qrisPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null && onSaveQrisImage != null) {
+            isProcessingQris = true
+            scope.launch {
+                try {
+                    val compressed = withContext(Dispatchers.IO) {
+                        ReceiptImageHelper.compressUriToProfile(
+                            context = context,
+                            uri = uri,
+                            profile = ImageCompressionProfile.ATTACHMENT
+                        )
+                    }
+                    onSaveQrisImage(compressed)
+                } catch (e: Throwable) {
+                    Toast.makeText(
+                        context,
+                        "Gagal memproses gambar QRIS: ${e.message ?: "coba gambar lain"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } finally {
+                    isProcessingQris = false
+                }
+            }
+        }
+    }
 
     val palette = LocalWarungColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -291,6 +346,108 @@ fun AccessManagerSheet(
                                     Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Mode Staf")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if ((currentRole == UserRole.CEO || currentRole == UserRole.OWNER) && onSaveQrisImage != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.QrCode2,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "QRIS Pembayaran Warung",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = if (decodedQris != null) {
+                                        "QRIS aktif & siap ditampilkan di layar Kasir."
+                                    } else {
+                                        "Unggah gambar QRIS asli agar mudah discan pelanggan."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (decodedQris != null) {
+                            Surface(
+                                color = Color.White,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Image(
+                                    bitmap = decodedQris,
+                                    contentDescription = "Pratinjau QRIS Warung Nyanyak",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 180.dp)
+                                        .padding(8.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { qrisPickerLauncher.launch("image/*") },
+                                enabled = !isSaving && !isProcessingQris,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_upload_qris_button")
+                            ) {
+                                Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = when {
+                                        isProcessingQris -> "Memproses..."
+                                        decodedQris != null -> "Ganti QRIS"
+                                        else -> "Unggah QRIS"
+                                    }
+                                )
+                            }
+                            if (decodedQris != null && onDeleteQrisImage != null) {
+                                OutlinedButton(
+                                    onClick = onDeleteQrisImage,
+                                    enabled = !isSaving && !isProcessingQris,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = secondaryOutlinedColors(),
+                                    border = secondaryOutlinedBorder(enabled = !isSaving && !isProcessingQris),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("settings_delete_qris_button")
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Hapus QRIS",
+                                        tint = palette.expenseText,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }

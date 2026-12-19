@@ -24,8 +24,11 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -99,6 +102,8 @@ fun KasirCartSheet(
         Result.failure(IllegalStateException("Layanan unggah lampiran belum tersedia."))
     },
     onProcessLampiranUri: (suspend (Uri) -> CompressedImageResult)? = null,
+    qrisImageBase64: String? = null,
+    onSaveQrisImage: ((CompressedImageResult) -> Unit)? = null,
     onSaveDraft: (
         orderType: OrderType,
         tableNumber: String,
@@ -208,6 +213,7 @@ fun KasirCartSheet(
     var showPickupDatePicker by remember { mutableStateOf(false) }
     var showNewPlatformDialog by remember { mutableStateOf(false) }
     var newPlatformInput by remember { mutableStateOf("") }
+    var showQrisDialog by remember { mutableStateOf(false) }
 
     val subtotal = remember(cartItems) { cartItems.sumOf { it.lineTotal } }
     val discountVal = discountInput.toLongOrNull() ?: 0L
@@ -328,16 +334,48 @@ fun KasirCartSheet(
                                         contentDescription = "Tambah catatan ${item.menuName}"
                                     )
                                 }
-                                IconButton(onClick = { onUpdateQty(item.cartKey, -1) }) {
-                                    Icon(Icons.Outlined.Remove, contentDescription = "Kurangi ${item.menuName}")
+                                IconButton(
+                                    onClick = { onUpdateQty(item.cartKey, -1) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = palette.expense,
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Outlined.Remove,
+                                                contentDescription = "Kurangi ${item.menuName}",
+                                                tint = PutihBersih,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
                                 }
                                 Text(
                                     text = item.qty.toString(),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     modifier = Modifier.padding(horizontal = 4.dp)
                                 )
-                                IconButton(onClick = { onUpdateQty(item.cartKey, 1) }) {
-                                    Icon(Icons.Outlined.Add, contentDescription = "Tambah ${item.menuName}")
+                                IconButton(
+                                    onClick = { onUpdateQty(item.cartKey, 1) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = palette.income,
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Outlined.Add,
+                                                contentDescription = "Tambah ${item.menuName}",
+                                                tint = PutihBersih,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -614,6 +652,26 @@ fun KasirCartSheet(
                             )
                         }
                     }
+                } else if (singleMethod == PaymentMethod.QRIS) {
+                    Button(
+                        onClick = { showQrisDialog = true },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.income,
+                            contentColor = PutihBersih
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("kasir_show_qris_button")
+                    ) {
+                        Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Tampilkan QRIS (${Formatters.formatRupiah(targetCollectNow)})",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -637,6 +695,22 @@ fun KasirCartSheet(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (sQris > 0L) {
+                        OutlinedButton(
+                            onClick = { showQrisDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = secondaryOutlinedColors(),
+                            border = secondaryOutlinedBorder(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("kasir_split_show_qris_button")
+                        ) {
+                            Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Tampilkan QRIS (${Formatters.formatRupiah(sQris)})")
+                        }
+                    }
                     OutlinedTextField(
                         value = splitTransferInput,
                         onValueChange = { raw -> splitTransferInput = raw.filter { it.isDigit() }.take(9) },
@@ -916,6 +990,17 @@ fun KasirCartSheet(
             dismissButton = {
                 TextButton(onClick = { showNewPlatformDialog = false }) { Text("Batal") }
             }
+        )
+    }
+
+    if (showQrisDialog) {
+        val displayAmount = if (splitPaymentMode) sQris.coerceAtLeast(0L) else targetCollectNow
+        QrisPaymentDialog(
+            amountToPay = displayAmount,
+            qrisImageBase64 = qrisImageBase64,
+            canManageQris = userRole == UserRole.CEO || userRole == UserRole.OWNER,
+            onUploadQrisImage = onSaveQrisImage,
+            onDismiss = { showQrisDialog = false }
         )
     }
 }

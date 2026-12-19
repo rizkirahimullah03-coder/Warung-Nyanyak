@@ -286,7 +286,7 @@ fun KasirOrderPanel(
                                     }
                                     Surface(
                                         onClick = { onUpdateQty(item.cartKey, 1) },
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = palette.income,
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {

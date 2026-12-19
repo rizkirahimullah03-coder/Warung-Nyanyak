@@ -1608,6 +1608,76 @@ class WarungRepository(
         }
     }
 
+    fun observeQrisImageBase64(): Flow<String?> = flow {
+        val uid = requireUserId()
+        val path = "warung_settings/qris"
+        emitAll(
+            db.collection("warung_settings").document("qris")
+                .snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) null
+                    else snapshot.getString("dataBase64")?.takeIf { it.isNotBlank() }
+                }
+                .catch { error ->
+                    unwrapAndThrowFirestore(error, uid, OperationType.GET, path)
+                }
+        )
+    }
+
+    suspend fun saveQrisImage(image: CompressedImageResult, actorRole: UserRole): Result<Unit> {
+        val path = "warung_settings/qris"
+        return try {
+            requireUserId()
+            val email = requireVerifiedEmail()
+            require(image.base64.isNotBlank() && image.base64.length <= 750_000) {
+                "Ukuran gambar QRIS terlalu besar untuk disimpan."
+            }
+            require(image.jpegByteSize in 1..524_288) {
+                "Ukuran file gambar QRIS melebihi batas 512 KB."
+            }
+            val safeMime = if (image.mimeType in listOf("image/jpeg", "image/png", "image/webp", "image/gif")) {
+                image.mimeType
+            } else {
+                "image/jpeg"
+            }
+            db.collection("warung_settings").document("qris")
+                .set(
+                    mapOf(
+                        "warungId" to WARUNG_ID,
+                        "mimeType" to safeMime,
+                        "dataBase64" to image.base64,
+                        "byteSize" to image.jpegByteSize,
+                        "updatedByEmail" to email,
+                        "updatedAtMillis" to System.currentTimeMillis(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            logActivity("QRIS", "Memperbarui gambar QRIS Warung Nyanyak", actorRole)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteQrisImage(actorRole: UserRole): Result<Unit> {
+        val path = "warung_settings/qris"
+        return try {
+            requireUserId()
+            db.collection("warung_settings").document("qris").delete().await()
+            logActivity("QRIS", "Menghapus gambar QRIS Warung Nyanyak", actorRole)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     private suspend fun unwrapAndThrowFirestore(
         error: Throwable,
         uid: String,

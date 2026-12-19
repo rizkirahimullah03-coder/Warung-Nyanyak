@@ -1,6 +1,10 @@
 package com.example.ui.components
 
+import android.bluetooth.BluetoothAdapter
+import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,8 +17,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.BluetoothConnected
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Receipt
@@ -22,6 +30,8 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,8 +57,12 @@ import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
 import com.example.model.SalesOrder
 import com.example.model.WarungTransaction
+import com.example.ui.theme.LocalWarungColors
+import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
+import com.example.util.BluetoothPrinterHelper
+import com.example.util.PairedPrinter
 import com.example.util.PrintHelper
 import com.example.util.PrintPaperFormat
 import com.example.util.ReportExporter
@@ -74,9 +88,16 @@ fun PrintFormatDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val palette = LocalWarungColors.current
     val scope = rememberCoroutineScope()
     var selectedFormat by remember { mutableStateOf(PrintPaperFormat.THERMAL_58MM) }
     var isBusy by remember { mutableStateOf(false) }
+    var btBusy by remember { mutableStateOf(false) }
+    var savedPrinter by remember { mutableStateOf(BluetoothPrinterHelper.getSavedPrinter(context)) }
+    var btStatusMessage by remember { mutableStateOf<String?>(null) }
+    var showDevicePicker by remember { mutableStateOf(false) }
+    var pairedPrinters by remember { mutableStateOf<List<PairedPrinter>>(emptyList()) }
+    var pendingPickerAfterPerm by remember { mutableStateOf(false) }
 
     val titleLabel = when (target) {
         is PrintTarget.Transaction -> "Cetak Struk Transaksi"
@@ -86,8 +107,102 @@ fun PrintFormatDialog(
         is PrintTarget.Report -> "Cetak Laporan Keuangan"
     }
 
+    fun openPairedPrinterPicker() {
+        if (!BluetoothPrinterHelper.isBluetoothSupported(context)) {
+            btStatusMessage = "Perangkat ini tidak mendukung Bluetooth."
+            return
+        }
+        if (!BluetoothPrinterHelper.isBluetoothEnabled(context)) {
+            btStatusMessage = "Bluetooth HP sedang mati. Aktifkan dulu lalu coba lagi."
+            try {
+                context.startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            } catch (_: Throwable) {
+            }
+            return
+        }
+        val result = BluetoothPrinterHelper.getPairedPrinters(context)
+        result.onSuccess { list ->
+            pairedPrinters = list
+            if (list.isEmpty()) {
+                btStatusMessage = "Belum ada printer terpasang. Pasangkan (pair) printer di Pengaturan Bluetooth HP dulu."
+            } else {
+                btStatusMessage = null
+                showDevicePicker = true
+            }
+        }.onFailure { err ->
+            btStatusMessage = err.message ?: "Gagal membaca daftar printer Bluetooth."
+        }
+    }
+
+    val btPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants.values.all { it } || BluetoothPrinterHelper.hasConnectPermission(context)
+        if (granted) {
+            if (pendingPickerAfterPerm) {
+                pendingPickerAfterPerm = false
+                openPairedPrinterPicker()
+            }
+        } else {
+            pendingPickerAfterPerm = false
+            btStatusMessage = "Izin Bluetooth ditolak. Aktifkan izin Perangkat Sekitar di Pengaturan HP."
+        }
+    }
+
+    fun requestPickerWithPermission() {
+        val perms = BluetoothPrinterHelper.requiredPermissions()
+        if (perms.isNotEmpty() && !BluetoothPrinterHelper.hasConnectPermission(context)) {
+            pendingPickerAfterPerm = true
+            btPermissionLauncher.launch(perms)
+        } else {
+            openPairedPrinterPicker()
+        }
+    }
+
+    fun printDirectlyToBluetooth(printer: PairedPrinter, isTest: Boolean) {
+        if (btBusy || isBusy) return
+        if (!BluetoothPrinterHelper.hasConnectPermission(context)) {
+            requestPickerWithPermission()
+            return
+        }
+        btBusy = true
+        btStatusMessage = "Menghubungkan ke ${printer.name}..."
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val payload = if (isTest) {
+                    BluetoothPrinterHelper.buildTestReceiptEscPos(context, printer.name)
+                } else {
+                    when (target) {
+                        is PrintTarget.Transaction -> BluetoothPrinterHelper.buildTransactionEscPos(context, target.tx)
+                        is PrintTarget.PosReceipt -> BluetoothPrinterHelper.buildPosOrderEscPos(context, target.order)
+                        is PrintTarget.CashClosing -> BluetoothPrinterHelper.buildCashClosingEscPos(context, target.record)
+                        is PrintTarget.Debt -> BluetoothPrinterHelper.buildDebtEscPos(context, target.debt)
+                        is PrintTarget.Report -> BluetoothPrinterHelper.buildReportEscPos(
+                            context,
+                            target.periodTitle,
+                            target.periodSubtitle,
+                            target.transactions
+                        )
+                    }
+                }
+                BluetoothPrinterHelper.printBytes(context, printer, payload)
+            }
+            btBusy = false
+            result.onSuccess {
+                val msg = if (isTest) "Tes cetak terkirim ke ${printer.name}." else "Struk dikirim ke ${printer.name}."
+                btStatusMessage = msg
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                if (!isTest) onDismiss()
+            }.onFailure { err ->
+                val msg = err.message ?: "Gagal mencetak ke printer Bluetooth."
+                btStatusMessage = msg
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     fun generateAndRun(onReady: (java.io.File) -> Unit) {
-        if (isBusy) return
+        if (isBusy || btBusy) return
         isBusy = true
         scope.launch {
             try {
@@ -138,9 +253,133 @@ fun PrintFormatDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Kartu Printer Bluetooth Langsung (ESC/POS 58mm)
+                Surface(
+                    color = if (savedPrinter != null) palette.incomeContainer else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (savedPrinter != null) palette.income else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (savedPrinter != null) Icons.Outlined.BluetoothConnected else Icons.Outlined.Bluetooth,
+                                contentDescription = null,
+                                tint = if (savedPrinter != null) palette.incomeText else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Printer Bluetooth Langsung",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = savedPrinter?.let { "${it.name} (${it.address.takeLast(5)})" }
+                                        ?: "Belum ada printer dipilih",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (!btStatusMessage.isNullOrBlank()) {
+                            Text(
+                                text = btStatusMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (btStatusMessage?.contains("terkirim", ignoreCase = true) == true ||
+                                    btStatusMessage?.contains("dikirim", ignoreCase = true) == true
+                                ) palette.incomeText else palette.expenseText,
+                                modifier = Modifier.testTag("bt_printer_status_text")
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { requestPickerWithPermission() },
+                                enabled = !btBusy && !isBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = secondaryOutlinedColors(),
+                                border = secondaryOutlinedBorder(enabled = !btBusy && !isBusy),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("bt_choose_printer_button")
+                            ) {
+                                Text(if (savedPrinter == null) "Pilih Printer" else "Ganti Printer", maxLines = 1)
+                            }
+                            if (savedPrinter != null) {
+                                OutlinedButton(
+                                    onClick = { printDirectlyToBluetooth(savedPrinter!!, isTest = true) },
+                                    enabled = !btBusy && !isBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = secondaryOutlinedColors(),
+                                    border = secondaryOutlinedBorder(enabled = !btBusy && !isBusy),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("bt_test_print_button")
+                                ) {
+                                    Text("Tes", maxLines = 1)
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                val printer = savedPrinter
+                                if (printer == null) {
+                                    requestPickerWithPermission()
+                                } else {
+                                    printDirectlyToBluetooth(printer, isTest = false)
+                                }
+                            },
+                            enabled = !btBusy && !isBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.income,
+                                contentColor = PutihBersih
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("bt_print_direct_button")
+                        ) {
+                            if (btBusy) {
+                                CircularProgressIndicator(
+                                    color = PutihBersih,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Mencetak...")
+                            } else {
+                                Icon(Icons.Outlined.BluetoothConnected, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (savedPrinter != null) "Cetak via Bluetooth" else "Sambungkan & Cetak")
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
                 Text(
-                    text = "Pilih ukuran kertas cetak:",
+                    text = "Atau cetak lewat PDF / sistem HP:",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -161,7 +400,7 @@ fun PrintFormatDialog(
                             .testTag("print_format_${format.name.lowercase()}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             RadioButton(
@@ -169,7 +408,7 @@ fun PrintFormatDialog(
                                 onClick = { selectedFormat = format },
                                 colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Icon(
                                 imageVector = if (format == PrintPaperFormat.A4) {
                                     Icons.Outlined.Description
@@ -179,11 +418,11 @@ fun PrintFormatDialog(
                                 contentDescription = null,
                                 tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = format.label,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                 )
                                 Text(
                                     text = format.subtitle,
@@ -195,7 +434,6 @@ fun PrintFormatDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
                 OutlinedButton(
                     onClick = {
                         generateAndRun { file ->
@@ -209,17 +447,17 @@ fun PrintFormatDialog(
                             onDismiss()
                         }
                     },
-                    enabled = !isBusy,
+                    enabled = !isBusy && !btBusy,
                     shape = RoundedCornerShape(14.dp),
                     colors = secondaryOutlinedColors(),
-                    border = secondaryOutlinedBorder(enabled = !isBusy),
+                    border = secondaryOutlinedBorder(enabled = !isBusy && !btBusy),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Buka / Kirim ke App Printer Bluetooth")
+                    Text("Kirim PDF ke Aplikasi Printer")
                 }
             }
         },
@@ -231,17 +469,85 @@ fun PrintFormatDialog(
                         onDismiss()
                     }
                 },
-                enabled = !isBusy,
+                enabled = !isBusy && !btBusy,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier.testTag("confirm_print_button")
             ) {
                 Icon(Icons.Outlined.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(if (isBusy) "Menyiapkan..." else "Cetak")
+                Text(if (isBusy) "Menyiapkan..." else "Cetak PDF")
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Batal") }
         }
     )
+
+    if (showDevicePicker) {
+        AlertDialog(
+            onDismissRequest = { showDevicePicker = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Pilih Printer Bluetooth", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Pilih printer thermal yang sudah dipasangkan (paired) di Bluetooth HP:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    pairedPrinters.forEach { device ->
+                        val isSelected = savedPrinter?.address == device.address
+                        Surface(
+                            color = if (isSelected) palette.incomeContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) palette.income else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    BluetoothPrinterHelper.savePrinter(context, device)
+                                    savedPrinter = device
+                                    btStatusMessage = "Printer terhubung: ${device.name}. Tekan 'Cetak via Bluetooth' atau 'Tes'."
+                                    showDevicePicker = false
+                                }
+                                .testTag("bt_device_${device.address}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Bluetooth,
+                                    contentDescription = null,
+                                    tint = if (isSelected) palette.incomeText else MaterialTheme.colorScheme.primary
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = device.name,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                    Text(
+                                        text = device.address,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDevicePicker = false }) { Text("Tutup") }
+            }
+        )
+    }
 }
