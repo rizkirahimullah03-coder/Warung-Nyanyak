@@ -422,6 +422,7 @@ private fun WarungAuthenticatedShell(
             var viewingOrderLampiran by remember { mutableStateOf<SalesOrder?>(null) }
             var showKasirCartSheet by remember { mutableStateOf(false) }
             var showKasirOrdersSheet by remember { mutableStateOf(false) }
+            var selectedKasirOrderType by remember { mutableStateOf(OrderType.MAKAN_DI_TEMPAT) }
             var justPaidOrder by remember { mutableStateOf<SalesOrder?>(null) }
 
             var showStaffPinSetupDialog by remember { mutableStateOf(false) }
@@ -880,7 +881,11 @@ private fun WarungAuthenticatedShell(
                                                 onOpenMenuProduk = {
                                                     kelolaSubTab = KelolaSubTab.MENU_PRODUK
                                                     navigateTo(ROUTE_LAINNYA)
-                                                }
+                                                },
+                                                selectedOrderType = selectedKasirOrderType,
+                                                onSelectOrderType = { selectedKasirOrderType = it },
+                                                onUpdateCartQty = posViewModel::updateCartItemQty,
+                                                onUpdateCartItemNote = posViewModel::updateCartItemNote
                                             )
                                         }
 
@@ -1265,6 +1270,7 @@ private fun WarungAuthenticatedShell(
                     editingDraft = editingDraftOrder,
                     visiblePlatforms = visiblePlatforms,
                     isSaving = isPosSaving,
+                    initialOrderType = selectedKasirOrderType,
                     onUpdateQty = posViewModel::updateCartItemQty,
                     onUpdateItemNote = posViewModel::updateCartItemNote,
                     onAddPlatform = { name, onAdded -> viewModel.addPlatform(name, onAdded) },

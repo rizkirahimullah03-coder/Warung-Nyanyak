@@ -91,6 +91,7 @@ fun KasirCartSheet(
     editingDraft: SalesOrder?,
     visiblePlatforms: List<String>,
     isSaving: Boolean,
+    initialOrderType: OrderType? = null,
     onUpdateQty: (cartKey: String, delta: Int) -> Unit,
     onUpdateItemNote: (cartKey: String, note: String) -> Unit,
     onAddPlatform: (String, (String) -> Unit) -> Unit,
@@ -149,8 +150,8 @@ fun KasirCartSheet(
         Formatters.dateKeyFromMillis(cal.timeInMillis)
     }
 
-    var orderType by remember(editingDraft) {
-        mutableStateOf(editingDraft?.orderTypeEnum ?: OrderType.MAKAN_DI_TEMPAT)
+    var orderType by remember(editingDraft, initialOrderType) {
+        mutableStateOf(editingDraft?.orderTypeEnum ?: initialOrderType ?: OrderType.MAKAN_DI_TEMPAT)
     }
     var tableNumber by remember(editingDraft) { mutableStateOf(editingDraft?.tableNumber.orEmpty()) }
     var platformName by remember(editingDraft, visiblePlatforms) {
