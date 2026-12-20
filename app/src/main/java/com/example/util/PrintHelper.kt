@@ -33,8 +33,9 @@ import java.util.Date
 import java.util.Locale
 
 enum class PrintPaperFormat(val label: String, val subtitle: String) {
-    A4("Kertas A4", "Standar dokumen 210 x 297 mm"),
-    THERMAL_58MM("Struk Thermal 58 mm", "Kertas gulung kasir lebar 58 mm")
+    THERMAL_80MM("Struk Thermal 80 mm", "Kertas gulung kasir lebar 80 mm (48 kar)"),
+    THERMAL_58MM("Struk Thermal 58 mm", "Kertas gulung kasir lebar 58 mm (32 kar)"),
+    A4("Kertas A4", "Standar dokumen 210 x 297 mm")
 }
 
 object PrintHelper {
@@ -105,10 +106,10 @@ object PrintHelper {
             }
         }
 
-        val mediaSize = if (format == PrintPaperFormat.A4) {
-            PrintAttributes.MediaSize.ISO_A4
-        } else {
-            PrintAttributes.MediaSize("THERMAL_58MM", "Thermal 58 mm", 2283, 8268)
+        val mediaSize = when (format) {
+            PrintPaperFormat.A4 -> PrintAttributes.MediaSize.ISO_A4
+            PrintPaperFormat.THERMAL_80MM -> PrintAttributes.MediaSize("THERMAL_80MM", "Thermal 80 mm", 3150, 8268)
+            PrintPaperFormat.THERMAL_58MM -> PrintAttributes.MediaSize("THERMAL_58MM", "Thermal 58 mm", 2283, 8268)
         }
         val attrs = PrintAttributes.Builder()
             .setMediaSize(mediaSize)

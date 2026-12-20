@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -296,10 +297,11 @@ fun KasirOrdersSheet(
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .heightIn(min = 48.dp)
+                                                    .testTag("reprint_order_${order.id}")
                                             ) {
                                                 Icon(Icons.Outlined.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Cetak Struk")
+                                                Text("Cetak Ulang")
                                             }
                                             if (canCancelOrReturn) {
                                                 OutlinedButton(

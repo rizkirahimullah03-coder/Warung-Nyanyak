@@ -69,6 +69,7 @@ import com.example.util.CompressedImageResult
 import com.example.util.Formatters
 import com.example.util.ImageCompressionProfile
 import com.example.util.QrisDynamicHelper
+import com.example.util.QrisVoiceAnnouncer
 import com.example.util.ReceiptImageHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -82,6 +83,8 @@ fun QrisPaymentDialog(
     canManageQris: Boolean,
     onUploadQrisImage: ((CompressedImageResult) -> Unit)? = null,
     onUploadQrisSetting: ((CompressedImageResult?, String) -> Unit)? = null,
+    onPaymentReceived: (() -> Unit)? = null,
+    onCancelPayment: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -479,19 +482,72 @@ fun QrisPaymentDialog(
                     }
                 }
 
-                Button(
-                    onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.income,
-                        contentColor = PutihBersih
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 50.dp)
-                        .testTag("qris_dialog_done_button")
-                ) {
-                    Text("Tutup & Lanjutkan Pembayaran", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                if (onPaymentReceived != null) {
+                    Button(
+                        onClick = {
+                            QrisVoiceAnnouncer.announcePaymentReceived(context, amountToPay)
+                            onPaymentReceived()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.income,
+                            contentColor = PutihBersih
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 58.dp)
+                            .testTag("qris_payment_received_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Pembayaran Diterima",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onCancelPayment?.invoke() ?: onDismiss()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, palette.expense.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("qris_cancel_payment_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = null,
+                            tint = palette.expenseText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Batal Bayar",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = palette.expenseText
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.income,
+                            contentColor = PutihBersih
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("qris_dialog_done_button")
+                    ) {
+                        Text("Tutup & Lanjutkan Pembayaran", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                    }
                 }
             }
         }

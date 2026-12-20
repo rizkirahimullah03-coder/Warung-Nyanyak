@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.Button
@@ -44,6 +45,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.CashClosingRecord
+import com.example.model.DrawerMovement
+import com.example.model.DrawerMovementKind
 import com.example.ui.components.ViaStaffModeBadge
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.rupiahTextStyle
@@ -64,20 +67,29 @@ fun TutupKasSection(
         cashInToday: Long,
         cashOutToday: Long,
         actualCash: Long,
-        note: String
+        note: String,
+        drawerAdjustmentNet: Long
     ) -> Unit,
     onPrintClosing: (CashClosingRecord) -> Unit,
+    drawerInitialAmount: Long = 0L,
+    drawerAdjustmentNetToday: Long = 0L,
+    drawerMovements: List<DrawerMovement> = emptyList(),
+    canDeleteDrawerMovement: Boolean = false,
+    onDeleteDrawerMovement: ((DrawerMovement) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
     val displayedHistory = remember(history, canViewFullHistory, todayDateKey) {
         if (canViewFullHistory) history else history.filter { it.dateKey == todayDateKey }
     }
-    val suggestedOpening = remember(history, canViewFullHistory) {
-        if (canViewFullHistory) {
-            history.firstOrNull()?.actualCash?.takeIf { it > 0L }?.toString() ?: ""
-        } else {
-            ""
+    val todayMovements = remember(drawerMovements, todayDateKey) {
+        drawerMovements.filter { it.dateKey == todayDateKey }
+    }
+    val suggestedOpening = remember(drawerInitialAmount, history, canViewFullHistory) {
+        when {
+            drawerInitialAmount > 0L -> drawerInitialAmount.toString()
+            canViewFullHistory -> history.firstOrNull()?.actualCash?.takeIf { it > 0L }?.toString() ?: ""
+            else -> ""
         }
     }
     var openingDigits by remember(suggestedOpening) { mutableStateOf(suggestedOpening) }
@@ -85,8 +97,12 @@ fun TutupKasSection(
     var note by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val openingCash = openingDigits.toLongOrNull() ?: 0L
-    val expectedCash = openingCash + cashInToday - cashOutToday
+    val openingCash = if (!canViewFullHistory && drawerInitialAmount > 0L) {
+        drawerInitialAmount
+    } else {
+        openingDigits.toLongOrNull() ?: 0L
+    }
+    val expectedCash = openingCash + cashInToday - cashOutToday + drawerAdjustmentNetToday
     val actualCash = actualDigits.toLongOrNull() ?: 0L
     val hasActualInput = actualDigits.isNotBlank()
     val difference = actualCash - expectedCash
@@ -118,12 +134,23 @@ fun TutupKasSection(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     OutlinedTextField(
-                        value = openingDigits,
+                        value = if (!canViewFullHistory && drawerInitialAmount > 0L) drawerInitialAmount.toString() else openingDigits,
                         onValueChange = {
-                            openingDigits = it.filter { ch -> ch.isDigit() }.take(11)
-                            errorMsg = null
+                            if (canViewFullHistory || drawerInitialAmount <= 0L) {
+                                openingDigits = it.filter { ch -> ch.isDigit() }.take(11)
+                                errorMsg = null
+                            }
                         },
-                        label = { Text("Modal Awal Laci (Rp)") },
+                        readOnly = !canViewFullHistory && drawerInitialAmount > 0L,
+                        label = {
+                            Text(
+                                if (!canViewFullHistory && drawerInitialAmount > 0L) {
+                                    "Uang Laci Awal (Diatur CEO/Owner)"
+                                } else {
+                                    "Uang Laci Awal (Rp)"
+                                }
+                            )
+                        },
                         prefix = { Text("Rp ") },
                         placeholder = { Text("0") },
                         singleLine = true,
@@ -145,9 +172,18 @@ fun TutupKasSection(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            ClosingInfoRow("Tunai Masuk Hari Ini", Formatters.formatRupiah(cashInToday), palette.incomeText)
-                            ClosingInfoRow("Tunai Keluar Hari Ini", Formatters.formatRupiah(cashOutToday), palette.expenseText)
-                            ClosingInfoRow("Kas Tunai Seharusnya", Formatters.formatRupiah(expectedCash), MaterialTheme.colorScheme.onSurface, bold = true)
+                            ClosingInfoRow("Uang Laci Awal", Formatters.formatRupiah(openingCash), MaterialTheme.colorScheme.onSurface)
+                            ClosingInfoRow("Tunai Masuk (Penjualan/Pindah)", "+ ${Formatters.formatRupiah(cashInToday)}", palette.incomeText)
+                            ClosingInfoRow("Tunai Keluar (Pengeluaran/Pindah)", "- ${Formatters.formatRupiah(cashOutToday)}", palette.expenseText)
+                            if (drawerAdjustmentNetToday != 0L) {
+                                val adjPrefix = if (drawerAdjustmentNetToday > 0L) "+ " else "- "
+                                ClosingInfoRow(
+                                    "Mutasi Laci (Tambah/Ambil)",
+                                    "$adjPrefix${Formatters.formatRupiah(abs(drawerAdjustmentNetToday))}",
+                                    if (drawerAdjustmentNetToday >= 0L) palette.incomeText else palette.expenseText
+                                )
+                            }
+                            ClosingInfoRow("Uang Seharusnya di Laci", Formatters.formatRupiah(expectedCash), MaterialTheme.colorScheme.onSurface, bold = true)
                         }
                     }
 
@@ -234,7 +270,8 @@ fun TutupKasSection(
                                 cashInToday,
                                 cashOutToday,
                                 actualCash,
-                                note
+                                note,
+                                drawerAdjustmentNetToday
                             )
                             actualDigits = ""
                             note = ""
@@ -250,6 +287,57 @@ fun TutupKasSection(
                         Icon(Icons.Outlined.Save, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("SIMPAN TUTUP KAS", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    }
+                }
+            }
+        }
+
+        if (todayMovements.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Mutasi Uang Laci Hari Ini (${todayMovements.size})",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+            items(todayMovements, key = { "mov_${it.id}" }) { mov ->
+                val isAdd = mov.kindEnum == DrawerMovementKind.TAMBAH
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${mov.kindEnum.label}: ${mov.reason}",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                            Text(
+                                text = "${mov.actorName.ifBlank { mov.actorEmail }} (${mov.actorRole}) • ${Formatters.formatTimeFromMillis(mov.createdAtMillis)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "${if (isAdd) "+" else "-"}${Formatters.formatRupiah(mov.amount)}",
+                            style = rupiahTextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                            color = if (isAdd) palette.incomeText else palette.expenseText
+                        )
+                        if (canDeleteDrawerMovement && onDeleteDrawerMovement != null) {
+                            IconButton(onClick = { onDeleteDrawerMovement(mov) }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Hapus mutasi laci",
+                                    tint = palette.expenseText
+                                )
+                            }
+                        }
                     }
                 }
             }

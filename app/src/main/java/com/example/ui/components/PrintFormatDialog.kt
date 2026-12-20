@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.BluetoothConnected
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Share
@@ -65,6 +66,7 @@ import com.example.util.BluetoothPrinterHelper
 import com.example.util.PairedPrinter
 import com.example.util.PrintHelper
 import com.example.util.PrintPaperFormat
+import com.example.util.PrinterSettingsManager
 import com.example.util.ReportExporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,12 +87,18 @@ sealed interface PrintTarget {
 @Composable
 fun PrintFormatDialog(
     target: PrintTarget,
+    onOpenPrinterSettings: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val palette = LocalWarungColors.current
     val scope = rememberCoroutineScope()
-    var selectedFormat by remember { mutableStateOf(PrintPaperFormat.THERMAL_58MM) }
+    val printerSettings = remember { PrinterSettingsManager.load(context) }
+    var selectedFormat by remember {
+        mutableStateOf(
+            if (printerSettings.is80mm) PrintPaperFormat.THERMAL_80MM else PrintPaperFormat.THERMAL_58MM
+        )
+    }
     var isBusy by remember { mutableStateOf(false) }
     var btBusy by remember { mutableStateOf(false) }
     var savedPrinter by remember { mutableStateOf(BluetoothPrinterHelper.getSavedPrinter(context)) }
@@ -370,7 +378,72 @@ fun PrintFormatDialog(
                             } else {
                                 Icon(Icons.Outlined.BluetoothConnected, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (savedPrinter != null) "Cetak via Bluetooth" else "Sambungkan & Cetak")
+                                Text(if (savedPrinter != null) "Cetak via Bluetooth (${printerSettings.paperWidthMm} mm)" else "Sambungkan & Cetak")
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        val bytes = withContext(Dispatchers.IO) {
+                                            when (target) {
+                                                is PrintTarget.Transaction -> BluetoothPrinterHelper.buildTransactionEscPos(context, target.tx)
+                                                is PrintTarget.PosReceipt -> BluetoothPrinterHelper.buildPosOrderEscPos(context, target.order)
+                                                is PrintTarget.CashClosing -> BluetoothPrinterHelper.buildCashClosingEscPos(context, target.record)
+                                                is PrintTarget.Debt -> BluetoothPrinterHelper.buildDebtEscPos(context, target.debt)
+                                                is PrintTarget.Report -> BluetoothPrinterHelper.buildReportEscPos(
+                                                    context,
+                                                    target.periodTitle,
+                                                    target.periodSubtitle,
+                                                    target.transactions
+                                                )
+                                            }
+                                        }
+                                        val sent = PrinterSettingsManager.sendToRawBt(context, bytes)
+                                        if (!sent) {
+                                            Toast.makeText(
+                                                context,
+                                                "Aplikasi RawBT belum terpasang. Mengarahkan ke Play Store.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        } else {
+                                            onDismiss()
+                                        }
+                                    }
+                                },
+                                enabled = !btBusy && !isBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = secondaryOutlinedColors(),
+                                border = secondaryOutlinedBorder(enabled = !btBusy && !isBusy),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("bt_rawbt_fallback_button")
+                            ) {
+                                Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("RawBT", maxLines = 1)
+                            }
+                            if (onOpenPrinterSettings != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenPrinterSettings()
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = secondaryOutlinedColors(),
+                                    border = secondaryOutlinedBorder(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("bt_open_settings_button")
+                                ) {
+                                    Text("Pengaturan", maxLines = 1)
+                                }
                             }
                         }
                     }

@@ -11,6 +11,8 @@ import com.example.model.ActivityLogEntry
 import com.example.model.CashClosingRecord
 import com.example.model.DebtKind
 import com.example.model.DebtRecord
+import com.example.model.DrawerMovement
+import com.example.model.DrawerMovementKind
 import com.example.model.EntryKind
 import com.example.model.FIRST_CEO_EMAIL
 import com.example.model.FeeInputMode
@@ -91,8 +93,12 @@ data class WalletBalances(
     val tunai: Long = 0L,
     val qris: Long = 0L,
     val rekening: Long = 0L,
-    val saldoPlatform: Long = 0L
+    val saldoPlatform: Long = 0L,
+    val uangLaci: Long = 0L
 ) {
+    /**
+     * Total saldo operasional warung — TIDAK termasuk Uang Laci (modal kembalian).
+     */
     val total: Long get() = tunai + qris + rekening + saldoPlatform
 }
 
@@ -526,6 +532,42 @@ class WarungViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = null
+        )
+
+    val drawerInitialAmount: StateFlow<Long> = accessStatus
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized) {
+                repository.observeDrawerFloat()
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat modal laci awal", error)
+                        emit(0L)
+                    }
+            } else {
+                flowOf(0L)
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = 0L
+        )
+
+    val drawerMovements: StateFlow<List<DrawerMovement>> = accessStatus
+        .flatMapLatest { status ->
+            if (status is AccessStatus.Authorized) {
+                repository.observeDrawerMovements(status.role, Formatters.todayDateKey())
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat mutasi uang laci", error)
+                        emit(emptyList())
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
         )
 
     init {
@@ -1075,6 +1117,85 @@ class WarungViewModel(
         }
     }
 
+    fun saveDrawerInitialAmount(amount: Long, onSuccess: () -> Unit = {}) {
+        val role = currentRole()
+        if (role != UserRole.CEO && role != UserRole.OWNER) {
+            _actionMessage.value = "Hanya CEO atau Owner yang dapat mengatur modal laci."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.saveDrawerInitialAmount(amount.coerceAtLeast(0L), role)
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "Modal Uang Laci awal diperbarui (${Formatters.formatRupiah(amount)})"
+                onSuccess()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menyimpan modal Uang Laci"
+            }
+        }
+    }
+
+    fun addDrawerMovement(
+        kind: DrawerMovementKind,
+        amount: Long,
+        reason: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        val role = currentRole()
+        if (role != UserRole.CEO && role != UserRole.OWNER) {
+            _actionMessage.value = "Hanya CEO atau Owner yang dapat mengubah Uang Laci."
+            return
+        }
+        if (amount <= 0L) {
+            _actionMessage.value = "Nominal harus lebih dari Rp 0."
+            return
+        }
+        if (reason.trim().isBlank()) {
+            _actionMessage.value = "Alasan wajib diisi."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.addDrawerMovement(
+                kind = kind,
+                amount = amount,
+                reason = reason,
+                dateKey = Formatters.todayDateKey(),
+                actorRole = role
+            )
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "${kind.label} ${Formatters.formatRupiah(amount)} tersimpan"
+                onSuccess()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menyimpan mutasi Uang Laci"
+            }
+        }
+    }
+
+    fun deleteDrawerMovement(movement: DrawerMovement) {
+        val role = currentRole()
+        if (role != UserRole.CEO) {
+            _actionMessage.value = "Hanya CEO yang dapat menghapus mutasi laci."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.deleteDrawerMovement(
+                movementId = movement.id,
+                summary = "${movement.kindEnum.label} ${Formatters.formatRupiah(movement.amount)}",
+                actorRole = role
+            )
+            _isSaving.value = false
+            result.onSuccess {
+                _actionMessage.value = "Mutasi laci dihapus"
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menghapus mutasi laci"
+            }
+        }
+    }
+
     fun saveCashClosing(
         dateKey: String,
         openingCash: Long,
@@ -1083,11 +1204,12 @@ class WarungViewModel(
         actualCash: Long,
         note: String,
         viaStaffMode: Boolean = false,
+        drawerAdjustmentNet: Long = 0L,
         onSaved: (CashClosingRecord) -> Unit = {}
     ) {
         val role = currentRole()
         val effectiveDateKey = if (role == UserRole.STAF || viaStaffMode) Formatters.todayDateKey() else dateKey
-        val expectedCash = openingCash + cashInToday - cashOutToday
+        val expectedCash = openingCash + cashInToday - cashOutToday + drawerAdjustmentNet
         viewModelScope.launch {
             _isSaving.value = true
             val result = repository.saveCashClosing(
@@ -1099,7 +1221,9 @@ class WarungViewModel(
                 actualCash = actualCash,
                 note = note,
                 actorRole = role,
-                viaStaffMode = viaStaffMode
+                viaStaffMode = viaStaffMode,
+                drawerInitial = openingCash,
+                drawerAdjustmentNet = drawerAdjustmentNet
             )
             _isSaving.value = false
             result.onSuccess { record ->
@@ -1489,11 +1613,38 @@ class WarungViewModel(
         private const val STOP_TIMEOUT_MILLIS = 5000L
         private const val FCM_ALERTS_TOPIC = "warung_nyanyak_alerts"
 
+        fun calculateUangLaciBalance(
+            initialAmount: Long,
+            movements: List<DrawerMovement>,
+            transactions: List<WarungTransaction>
+        ): Long {
+            val movementNet = movements.sumOf { it.signedAmount }
+            var transferNet = 0L
+            transactions.filter { !it.softDeleted }.forEach { tx ->
+                if (tx.entryKindEnum == EntryKind.PINDAH_DANA) {
+                    if (tx.targetPaymentMethodEnum == PaymentMethod.UANG_LACI) transferNet += tx.amount
+                    if (tx.paymentMethodEnum == PaymentMethod.UANG_LACI) transferNet -= tx.amount
+                } else if (tx.paymentMethodEnum == PaymentMethod.UANG_LACI) {
+                    val sign = if (tx.transactionType == TransactionType.PEMASUKAN) 1L else -1L
+                    transferNet += tx.amount * sign
+                }
+            }
+            return initialAmount + movementNet + transferNet
+        }
+
+        fun calculateTodayDrawerMovementNet(
+            movements: List<DrawerMovement>,
+            todayKey: String = Formatters.todayDateKey()
+        ): Long = movements
+            .filter { it.dateKey == todayKey }
+            .sumOf { it.signedAmount }
+
         fun calculateWalletBalances(transactions: List<WarungTransaction>): WalletBalances {
             var tunai = 0L
             var qris = 0L
             var rekening = 0L
             var saldoPlatform = 0L
+            var uangLaci = 0L
 
             fun applyDelta(method: PaymentMethod, delta: Long) {
                 when (method) {
@@ -1501,6 +1652,7 @@ class WarungViewModel(
                     PaymentMethod.QRIS -> qris += delta
                     PaymentMethod.TRANSFER -> rekening += delta
                     PaymentMethod.SALDO_PLATFORM -> saldoPlatform += delta
+                    PaymentMethod.UANG_LACI -> uangLaci += delta
                 }
             }
 
@@ -1519,7 +1671,8 @@ class WarungViewModel(
                 tunai = tunai,
                 qris = qris,
                 rekening = rekening,
-                saldoPlatform = saldoPlatform
+                saldoPlatform = saldoPlatform,
+                uangLaci = uangLaci
             )
         }
 

@@ -44,6 +44,8 @@ import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.Fastfood
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.LocalFireDepartment
@@ -137,6 +139,8 @@ fun KasirScreen(
     onUpdateCartQty: (cartKey: String, delta: Int) -> Unit = { _, _ -> },
     onUpdateCartItemNote: (cartKey: String, note: String) -> Unit = { _, _ -> },
     onDecrementMenuFromCart: (menuId: String) -> Unit = {},
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -174,62 +178,103 @@ fun KasirScreen(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWidePos = maxWidth >= 680.dp
+        val totalScreenWidth = maxWidth
 
         Row(modifier = Modifier.fillMaxSize()) {
-            // Panel Kiri (atau Penuh di HP): Pill Jenis Pesanan + Cari + Dropdown Kategori + Toggle Grid/List + Menu
+            // Panel Kiri (68% di tablet/laptop, penuh di HP): Pill Jenis Pesanan + Cari + Dropdown Kategori + Toggle Grid/List + Menu
             Column(
                 modifier = Modifier
-                    .weight(if (isWidePos) 1.38f else 1f)
+                    .weight(if (isWidePos) 0.68f else 1f)
                     .fillMaxHeight()
                     .background(MaterialTheme.colorScheme.background)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // 1. Pill Jenis Pesanan (seperti Normal / Dine In / Take Away / Delivery)
+                    // 1. Pill Jenis Pesanan + Tombol Layar Penuh
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OrderType.entries.forEach { type ->
-                            val selected = selectedOrderType == type
-                            Surface(
-                                onClick = { onSelectOrderType(type) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                ),
-                                shadowElevation = if (selected) 2.dp else 0.dp,
-                                modifier = Modifier
-                                    .heightIn(min = 44.dp)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("kasir_order_type_${type.name.lowercase()}")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OrderType.entries.forEach { type ->
+                                val selected = selectedOrderType == type
+                                Surface(
+                                    onClick = { onSelectOrderType(type) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                    ),
+                                    shadowElevation = if (selected) 2.dp else 0.dp,
+                                    modifier = Modifier
+                                        .heightIn(min = 42.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("kasir_order_type_${type.name.lowercase()}")
                                 ) {
-                                    Icon(
-                                        imageVector = orderTypeIcon(type),
-                                        contentDescription = null,
-                                        tint = if (selected) PutihBersih else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = orderTypeIcon(type),
+                                            contentDescription = null,
+                                            tint = if (selected) PutihBersih else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = type.label,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (selected) PutihBersih else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = onToggleFullscreen,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isFullscreen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isFullscreen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("kasir_fullscreen_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                                    contentDescription = if (isFullscreen) "Keluar Layar Penuh" else "Layar Penuh",
+                                    tint = if (isFullscreen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                if (isWidePos) {
                                     Text(
-                                        text = type.label,
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        color = if (selected) PutihBersih else MaterialTheme.colorScheme.onSurface,
+                                        text = if (isFullscreen) "Keluar" else "Layar Penuh",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isFullscreen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1
                                     )
                                 }
@@ -483,15 +528,18 @@ fun KasirScreen(
 
                 if (isGridView) {
                     val columnCount = when {
+                        isWidePos && totalScreenWidth >= 1200.dp -> 6
+                        isWidePos && totalScreenWidth >= 1000.dp -> 5
+                        isWidePos && totalScreenWidth >= 820.dp -> 4
                         isWidePos -> 3
-                        this@BoxWithConstraints.maxWidth >= 540.dp -> 3
+                        totalScreenWidth >= 560.dp -> 3
                         else -> 2
                     }
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(columnCount),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.weight(1f).fillMaxWidth()
                     ) {
                         if (filteredMenus.isEmpty()) {
@@ -519,8 +567,8 @@ fun KasirScreen(
                     }
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.weight(1f).fillMaxWidth()
                     ) {
                         if (filteredMenus.isEmpty()) {
@@ -611,7 +659,7 @@ fun KasirScreen(
                 }
             }
 
-            // Panel Kanan Daftar Pesan (layar lebar / tablet landscape)
+            // Panel Kanan Daftar Pesan (32% di layar lebar / tablet / laptop)
             if (isWidePos) {
                 VerticalDivider(color = MaterialTheme.colorScheme.outline)
                 KasirOrderPanel(
@@ -623,7 +671,7 @@ fun KasirScreen(
                     onClearCart = onClearDraft,
                     onHoldOrDraft = onOpenCartSheet,
                     onCheckout = onOpenCartSheet,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(0.32f)
                 )
             }
         }
@@ -731,7 +779,7 @@ private fun KasirGridMenuCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(106.dp)
+                    .height(122.dp)
                     .background(
                         if (menu.isOutOfStock) {
                             MaterialTheme.colorScheme.surfaceVariant
@@ -897,8 +945,8 @@ private fun KasirGridMenuCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 Text(
                     text = menu.name,

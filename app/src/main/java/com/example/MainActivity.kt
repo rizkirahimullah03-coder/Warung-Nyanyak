@@ -1,7 +1,9 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PointOfSale
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -89,6 +92,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -112,6 +118,7 @@ import com.example.data.PosRepository
 import com.example.data.WarungRepository
 import com.example.messaging.NotificationHelper
 import com.example.model.AccessStatus
+import com.example.model.DrawerMovementKind
 import com.example.model.EntryKind
 import com.example.model.NotificationTargetKind
 import com.example.model.OrderType
@@ -122,12 +129,15 @@ import com.example.model.UserRole
 import com.example.model.WarungNotification
 import com.example.model.WarungTransaction
 import com.example.ui.components.AccessManagerSheet
+import com.example.ui.components.DrawerInitialModalDialog
+import com.example.ui.components.DrawerMovementDialog
 import com.example.ui.components.KasirCartSheet
 import com.example.ui.components.KasirOrdersSheet
 import com.example.ui.components.LampiranViewerDialog
 import com.example.ui.components.NotificationCenterSheet
 import com.example.ui.components.PrintFormatDialog
 import com.example.ui.components.PrintTarget
+import com.example.ui.components.PrinterSettingsDialog
 import com.example.ui.components.StaffModeBadgePill
 import com.example.ui.components.StaffModeChangePinDialog
 import com.example.ui.components.StaffModePinSetupDialog
@@ -149,10 +159,12 @@ import com.example.ui.theme.WarungColorVars
 import com.example.ui.theme.rupiahTextStyle
 import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
+import com.example.util.BluetoothPrinterHelper
 import com.example.util.Formatters
 import com.example.util.OrderSuccessSoundPlayer
 import com.example.util.PrintHelper
 import com.example.util.PrintPaperFormat
+import com.example.util.PrinterSettingsManager
 import com.example.util.ReceiptImageHelper
 import com.example.viewmodel.HistoryTypeFilter
 import com.example.viewmodel.PosAnalytics
@@ -352,6 +364,8 @@ private fun WarungAuthenticatedShell(
     val qrisSetting by viewModel.qrisSetting.collectAsStateWithLifecycle()
     val qrisImageBase64 by viewModel.qrisImageBase64.collectAsStateWithLifecycle()
     val orderSuccessMusicEnabled by viewModel.orderSuccessMusicEnabled.collectAsStateWithLifecycle()
+    val drawerInitialAmount by viewModel.drawerInitialAmount.collectAsStateWithLifecycle()
+    val drawerMovements by viewModel.drawerMovements.collectAsStateWithLifecycle()
 
     val palette = LocalWarungColors.current
 
@@ -446,11 +460,42 @@ private fun WarungAuthenticatedShell(
             var showKasirOrdersSheet by remember { mutableStateOf(false) }
             var selectedKasirOrderType by remember { mutableStateOf(OrderType.MAKAN_DI_TEMPAT) }
             var justPaidOrder by remember { mutableStateOf<SalesOrder?>(null) }
+            var isKasirFullscreen by remember { mutableStateOf(false) }
+            var showPrinterSettingsDialog by remember { mutableStateOf(false) }
+            var showDrawerInitialDialog by remember { mutableStateOf(false) }
+            var activeDrawerMovementKind by remember { mutableStateOf<DrawerMovementKind?>(null) }
+            var unprintedOrderBanner by remember { mutableStateOf<SalesOrder?>(null) }
 
             var showStaffPinSetupDialog by remember { mutableStateOf(false) }
             var pendingActionAfterPinSetup by remember { mutableStateOf<String?>(null) } // "ENTER", "ALWAYS_ON", or null
             var showStaffPinChangeDialog by remember { mutableStateOf(false) }
             var showStaffUnlockDialog by remember { mutableStateOf(false) }
+
+            LaunchedEffect(currentRoute) {
+                if (currentRoute != ROUTE_KASIR && isKasirFullscreen) {
+                    isKasirFullscreen = false
+                }
+            }
+
+            val hostActivity = remember(context) { context.findActivity() }
+            DisposableEffect(isKasirFullscreen, currentRoute, hostActivity) {
+                val window = hostActivity?.window
+                val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+                if (controller != null) {
+                    if (isKasirFullscreen && currentRoute == ROUTE_KASIR) {
+                        controller.systemBarsBehavior =
+                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        controller.hide(WindowInsetsCompat.Type.systemBars())
+                    } else {
+                        controller.show(WindowInsetsCompat.Type.systemBars())
+                    }
+                }
+                onDispose {
+                    if (isKasirFullscreen && controller != null) {
+                        controller.show(WindowInsetsCompat.Type.systemBars())
+                    }
+                }
+            }
 
             val requestEnterStaffMode: () -> Unit = {
                 if (canUseStaffMode) {
@@ -536,11 +581,14 @@ private fun WarungAuthenticatedShell(
                     }
                 }
 
+                val hideShellBars = isKasirFullscreen && currentRoute == ROUTE_KASIR
+
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     topBar = {
+                        if (!hideShellBars) {
                         Column {
                             TopAppBar(
                                 colors = TopAppBarDefaults.topAppBarColors(
@@ -672,9 +720,10 @@ private fun WarungAuthenticatedShell(
                             )
                             HorizontalDivider(thickness = 2.dp, color = palette.goldAccent)
                         }
+                        }
                     },
                     bottomBar = {
-                        if (!isWideScreen) {
+                        if (!isWideScreen && !hideShellBars) {
                             Column {
                                 HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
                                 NavigationBar(
@@ -720,7 +769,7 @@ private fun WarungAuthenticatedShell(
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        if (isWideScreen) {
+                        if (isWideScreen && !hideShellBars) {
                             NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 navItems.forEach { (route, label, icons) ->
@@ -852,6 +901,17 @@ private fun WarungAuthenticatedShell(
                                         )
                                     }
 
+                                    val uangLaciBalance = remember(drawerInitialAmount, drawerMovements, allTransactions) {
+                                        WarungViewModel.calculateUangLaciBalance(
+                                            initialAmount = drawerInitialAmount,
+                                            movements = drawerMovements,
+                                            transactions = allTransactions
+                                        )
+                                    }
+                                    val todayDrawerAdjustmentNet = remember(drawerMovements) {
+                                        WarungViewModel.calculateTodayDrawerMovementNet(drawerMovements)
+                                    }
+
                                     NavHost(
                                         navController = navController,
                                         startDestination = ROUTE_BERANDA,
@@ -859,9 +919,13 @@ private fun WarungAuthenticatedShell(
                                         exitTransition = { fadeOut(tween(180)) },
                                         popEnterTransition = { fadeIn(tween(200)) },
                                         popExitTransition = { fadeOut(tween(180)) },
-                                        modifier = Modifier
-                                            .widthIn(max = 780.dp)
-                                            .fillMaxSize()
+                                        modifier = if (currentRoute == ROUTE_KASIR) {
+                                            Modifier.fillMaxSize()
+                                        } else {
+                                            Modifier
+                                                .widthIn(max = 780.dp)
+                                                .fillMaxSize()
+                                        }
                                     ) {
                                         composable(ROUTE_BERANDA) {
                                             BerandaScreen(
@@ -900,32 +964,94 @@ private fun WarungAuthenticatedShell(
                                                     kelolaSubTab = if (isStaffModeActive) KelolaSubTab.TUTUP_KAS else sub
                                                     navigateTo(ROUTE_LAINNYA)
                                                 },
+                                                uangLaciBalance = uangLaciBalance,
+                                                drawerInitialAmount = drawerInitialAmount,
+                                                onEditDrawerInitial = if (isExecutive && !isStaffModeActive) {
+                                                    { showDrawerInitialDialog = true }
+                                                } else null,
+                                                onAddToDrawer = if (isExecutive && !isStaffModeActive) {
+                                                    { activeDrawerMovementKind = DrawerMovementKind.TAMBAH }
+                                                } else null,
+                                                onTakeFromDrawer = if (isExecutive && !isStaffModeActive) {
+                                                    { activeDrawerMovementKind = DrawerMovementKind.AMBIL }
+                                                } else null,
                                                 hideRecentHistory = isStaffModeActive
                                             )
                                         }
 
                                         composable(ROUTE_KASIR) {
-                                            KasirScreen(
-                                                userRole = role,
-                                                menus = menus,
-                                                visibleMenuCategories = visibleMenuCats,
-                                                cartItems = cartItems,
-                                                editingDraftOrder = editingDraftOrder,
-                                                salesOrders = salesOrders,
-                                                onAddToCart = posViewModel::addToCart,
-                                                onClearDraft = posViewModel::clearCart,
-                                                onOpenCartSheet = { showKasirCartSheet = true },
-                                                onOpenOrdersSheet = { showKasirOrdersSheet = true },
-                                                onOpenMenuProduk = {
-                                                    kelolaSubTab = KelolaSubTab.MENU_PRODUK
-                                                    navigateTo(ROUTE_LAINNYA)
-                                                },
-                                                selectedOrderType = selectedKasirOrderType,
-                                                onSelectOrderType = { selectedKasirOrderType = it },
-                                                onUpdateCartQty = posViewModel::updateCartItemQty,
-                                                onUpdateCartItemNote = posViewModel::updateCartItemNote,
-                                                onDecrementMenuFromCart = posViewModel::decrementMenuFromCart
-                                            )
+                                            Column(modifier = Modifier.fillMaxSize()) {
+                                                unprintedOrderBanner?.let { pendingOrder ->
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.errorContainer,
+                                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                            .testTag("printer_not_connected_banner")
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Print,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                            Text(
+                                                                text = "Printer belum terhubung (${pendingOrder.receiptNumber})",
+                                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                                                maxLines = 2,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            TextButton(
+                                                                onClick = {
+                                                                    showPrinterSettingsDialog = true
+                                                                },
+                                                                modifier = Modifier.testTag("banner_connect_printer_button")
+                                                            ) {
+                                                                Text("Hubungkan", maxLines = 1)
+                                                            }
+                                                            TextButton(
+                                                                onClick = { unprintedOrderBanner = null },
+                                                                modifier = Modifier.testTag("banner_print_later_button")
+                                                            ) {
+                                                                Text("Cetak Nanti", maxLines = 1)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                KasirScreen(
+                                                    userRole = role,
+                                                    menus = menus,
+                                                    visibleMenuCategories = visibleMenuCats,
+                                                    cartItems = cartItems,
+                                                    editingDraftOrder = editingDraftOrder,
+                                                    salesOrders = salesOrders,
+                                                    onAddToCart = posViewModel::addToCart,
+                                                    onClearDraft = posViewModel::clearCart,
+                                                    onOpenCartSheet = { showKasirCartSheet = true },
+                                                    onOpenOrdersSheet = { showKasirOrdersSheet = true },
+                                                    onOpenMenuProduk = {
+                                                        kelolaSubTab = KelolaSubTab.MENU_PRODUK
+                                                        navigateTo(ROUTE_LAINNYA)
+                                                    },
+                                                    selectedOrderType = selectedKasirOrderType,
+                                                    onSelectOrderType = { selectedKasirOrderType = it },
+                                                    onUpdateCartQty = posViewModel::updateCartItemQty,
+                                                    onUpdateCartItemNote = posViewModel::updateCartItemNote,
+                                                    onDecrementMenuFromCart = posViewModel::decrementMenuFromCart,
+                                                    isFullscreen = isKasirFullscreen,
+                                                    onToggleFullscreen = { isKasirFullscreen = !isKasirFullscreen },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
                                         }
 
                                         composable(ROUTE_TRANSAKSI) {
@@ -1028,7 +1154,7 @@ private fun WarungAuthenticatedShell(
                                                 platforms = platforms,
                                                 activityLogs = activityLogs,
                                                 isSaving = isSaving || isPosSaving,
-                                                onSaveCashClosing = { dateKey, opening, cashIn, cashOut, actual, note ->
+                                                onSaveCashClosing = { dateKey, opening, cashIn, cashOut, actual, note, drawerAdjNet ->
                                                     viewModel.saveCashClosing(
                                                         dateKey = dateKey,
                                                         openingCash = opening,
@@ -1036,12 +1162,19 @@ private fun WarungAuthenticatedShell(
                                                         cashOutToday = cashOut,
                                                         actualCash = actual,
                                                         note = note,
-                                                        viaStaffMode = isStaffModeActive
+                                                        viaStaffMode = isStaffModeActive,
+                                                        drawerAdjustmentNet = drawerAdjNet
                                                     )
                                                 },
                                                 onPrintCashClosing = { record ->
                                                     printTarget = PrintTarget.CashClosing(record)
                                                 },
+                                                drawerInitialAmount = drawerInitialAmount,
+                                                drawerAdjustmentNetToday = todayDrawerAdjustmentNet,
+                                                drawerMovements = drawerMovements,
+                                                onDeleteDrawerMovement = if (role == UserRole.CEO && !isStaffModeActive) {
+                                                    viewModel::deleteDrawerMovement
+                                                } else null,
                                                 onAddDebt = viewModel::addDebtRecord,
                                                 onRecordDebtPayment = viewModel::recordDebtPayment,
                                                 onDeleteDebt = viewModel::deleteDebtRecord,
@@ -1234,6 +1367,10 @@ private fun WarungAuthenticatedShell(
                     } else null,
                     orderSuccessMusicEnabled = orderSuccessMusicEnabled,
                     onToggleOrderSuccessMusic = viewModel::toggleOrderSuccessMusic,
+                    onOpenPrinterSettings = {
+                        showAccessSheet = false
+                        showPrinterSettingsDialog = true
+                    },
                     onDismiss = { showAccessSheet = false }
                 )
             }
@@ -1407,7 +1544,23 @@ private fun WarungAuthenticatedShell(
                             onPaid = { paidOrder ->
                                 OrderSuccessSoundPlayer.play(context)
                                 showKasirCartSheet = false
-                                justPaidOrder = paidOrder
+                                if (PrinterSettingsManager.isAutoPrintEnabled(context)) {
+                                    scope.launch {
+                                        val printRes = withContext(Dispatchers.IO) {
+                                            BluetoothPrinterHelper.printPosOrderDirect(context, paidOrder)
+                                        }
+                                        if (printRes.isSuccess) {
+                                            unprintedOrderBanner = null
+                                            snackbarHostState.showSnackbar("Struk dicetak")
+                                        } else {
+                                            unprintedOrderBanner = paidOrder
+                                            snackbarHostState.showSnackbar("Printer belum terhubung")
+                                        }
+                                    }
+                                } else {
+                                    unprintedOrderBanner = null
+                                    justPaidOrder = paidOrder
+                                }
                             }
                         )
                     },
@@ -1426,7 +1579,20 @@ private fun WarungAuthenticatedShell(
                     },
                     onPrintOrder = { order ->
                         showKasirOrdersSheet = false
-                        printTarget = PrintTarget.PosReceipt(order)
+                        if (BluetoothPrinterHelper.getSavedPrinter(context) != null) {
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    BluetoothPrinterHelper.printPosOrderDirect(context, order)
+                                }
+                                if (res.isSuccess) {
+                                    snackbarHostState.showSnackbar("Struk dicetak")
+                                } else {
+                                    printTarget = PrintTarget.PosReceipt(order)
+                                }
+                            }
+                        } else {
+                            printTarget = PrintTarget.PosReceipt(order)
+                        }
                     },
                     onCancelOrReturnOrder = { order, targetStatus, reason ->
                         posViewModel.cancelOrReturnOrder(order, targetStatus, reason)
@@ -1631,7 +1797,40 @@ private fun WarungAuthenticatedShell(
             printTarget?.let { target ->
                 PrintFormatDialog(
                     target = target,
+                    onOpenPrinterSettings = { showPrinterSettingsDialog = true },
                     onDismiss = { printTarget = null }
+                )
+            }
+
+            if (showPrinterSettingsDialog) {
+                PrinterSettingsDialog(
+                    onDismiss = { showPrinterSettingsDialog = false }
+                )
+            }
+
+            if (showDrawerInitialDialog) {
+                DrawerInitialModalDialog(
+                    currentInitialAmount = drawerInitialAmount,
+                    isSaving = isSaving,
+                    onSave = { amount ->
+                        viewModel.saveDrawerInitialAmount(amount) {
+                            showDrawerInitialDialog = false
+                        }
+                    },
+                    onDismiss = { showDrawerInitialDialog = false }
+                )
+            }
+
+            activeDrawerMovementKind?.let { kind ->
+                DrawerMovementDialog(
+                    kind = kind,
+                    isSaving = isSaving,
+                    onSave = { amount, reason ->
+                        viewModel.addDrawerMovement(kind, amount, reason) {
+                            activeDrawerMovementKind = null
+                        }
+                    },
+                    onDismiss = { activeDrawerMovementKind = null }
                 )
             }
 
@@ -1874,4 +2073,10 @@ private fun WarungAuthenticatedShell(
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

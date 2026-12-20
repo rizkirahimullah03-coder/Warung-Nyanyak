@@ -1065,3 +1065,143 @@ test("CEO and Owner can manage warung_settings/qris; Staf can read only", async 
   await assertSucceeds(owner.collection("warung_settings").doc("qris").delete());
 });
 
+test("Uang Laci (drawer_float, drawer_movements, PINDAH_DANA) enforces CEO/Owner write and Staf today-only read", async () => {
+  await seedUsers();
+  const past = new Date(Date.now() - 5000);
+  const today = jakartaToday();
+  const ceo = ceoDb();
+  const owner = ownerDb();
+  const staf = stafDb();
+  const stranger = strangerDb();
+
+  const floatDoc = {
+    warungId: "warung_nyanyak",
+    initialAmount: 200000,
+    updatedByEmail: CEO_EMAIL,
+    updatedByName: "Rizki CEO",
+    updatedAtMillis: Date.now() - 500,
+    updatedAt: past,
+  };
+
+  // CEO & Owner can set drawer_float
+  await assertSucceeds(ceo.collection("warung_settings").doc("drawer_float").set(floatDoc));
+  await assertSucceeds(
+    owner.collection("warung_settings").doc("drawer_float").set({
+      ...floatDoc,
+      initialAmount: 250000,
+      updatedByEmail: OWNER_EMAIL,
+      updatedByName: "Istri Owner",
+    })
+  );
+
+  // Staf can read drawer_float for Tutup Kas, CANNOT write or delete
+  await assertSucceeds(staf.collection("warung_settings").doc("drawer_float").get());
+  await assertFails(
+    staf.collection("warung_settings").doc("drawer_float").set({
+      ...floatDoc,
+      updatedByEmail: STAF_EMAIL,
+    })
+  );
+  await assertFails(ceo.collection("warung_settings").doc("drawer_float").delete());
+  await assertFails(stranger.collection("warung_settings").doc("drawer_float").get());
+
+  // drawer_movements: CEO & Owner can create; Staf can only read/list today
+  const movToday = {
+    warungId: "warung_nyanyak",
+    kind: "TAMBAH",
+    amount: 50000,
+    reason: "Tambah uang receh",
+    dateKey: today,
+    actorUid: OWNER_UID,
+    actorEmail: OWNER_EMAIL,
+    actorName: "Istri Owner",
+    actorRole: "OWNER",
+    createdAtMillis: Date.now() - 400,
+    createdAt: past,
+  };
+  const movOld = {
+    ...movToday,
+    kind: "AMBIL",
+    reason: "Setor kemarin",
+    dateKey: "2025-01-01",
+    actorUid: CEO_UID,
+    actorEmail: CEO_EMAIL,
+    actorName: "Rizki CEO",
+    actorRole: "CEO",
+  };
+  await assertSucceeds(owner.collection("drawer_movements").doc("mov_today").set(movToday));
+  await assertSucceeds(ceo.collection("drawer_movements").doc("mov_old").set(movOld));
+
+  await assertSucceeds(staf.collection("drawer_movements").doc("mov_today").get());
+  await assertSucceeds(staf.collection("drawer_movements").where("dateKey", "==", today).get());
+  await assertFails(staf.collection("drawer_movements").doc("mov_old").get());
+  await assertFails(staf.collection("drawer_movements").get());
+  await assertFails(
+    staf.collection("drawer_movements").doc("mov_staf_bad").set({
+      ...movToday,
+      actorUid: STAF_UID,
+      actorEmail: STAF_EMAIL,
+      actorRole: "STAF",
+    })
+  );
+  await assertFails(owner.collection("drawer_movements").doc("mov_today").update({ amount: 1000 }));
+  await assertFails(owner.collection("drawer_movements").doc("mov_today").delete());
+  await assertSucceeds(ceo.collection("drawer_movements").doc("mov_today").delete());
+
+  // PINDAH_DANA touching Uang Laci: Owner/CEO allowed, Staf denied
+  const pindahUangLaci = {
+    warungId: "warung_nyanyak",
+    createdByUid: OWNER_UID,
+    createdByEmail: OWNER_EMAIL,
+    createdByName: "Istri Owner",
+    createdByRole: "OWNER",
+    updatedByEmail: OWNER_EMAIL,
+    updatedByName: "Istri Owner",
+    entryKind: "PINDAH_DANA",
+    type: "PENGELUARAN",
+    amount: 100000,
+    grossAmount: 100000,
+    platformFee: 0,
+    platformName: "",
+    feeInputMode: "",
+    feeInputValue: 0,
+    category: "Pindah Dana",
+    paymentMethod: "Tunai",
+    targetPaymentMethod: "Uang Laci",
+    note: "Top up laci kembalian",
+    receiptPhotoBase64: "",
+    dateKey: today,
+    transactionAtMillis: Date.now() - 300,
+    updatedAtMillis: Date.now() - 300,
+    deletedAtMillis: 0,
+    deletedByEmail: "",
+    deletedByName: "",
+    createdAt: past,
+    updatedAt: past,
+  };
+  await assertSucceeds(owner.collection("transactions").doc("tx_pindah_laci").set(pindahUangLaci));
+  await assertFails(
+    staf.collection("transactions").doc("tx_pindah_laci_staf").set({
+      ...pindahUangLaci,
+      createdByUid: STAF_UID,
+      createdByEmail: STAF_EMAIL,
+      createdByRole: "STAF",
+      updatedByEmail: STAF_EMAIL,
+    })
+  );
+  await assertFails(
+    staf.collection("transactions").doc("tx_op_laci_staf").set({
+      ...pindahUangLaci,
+      entryKind: "OPERASIONAL",
+      category: "Makanan",
+      paymentMethod: "Uang Laci",
+      targetPaymentMethod: "",
+      createdByUid: STAF_UID,
+      createdByEmail: STAF_EMAIL,
+      createdByRole: "STAF",
+      updatedByEmail: STAF_EMAIL,
+    })
+  );
+});
+
+

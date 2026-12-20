@@ -35,6 +35,8 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -55,6 +58,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -86,10 +90,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
+import com.example.util.BluetoothPrinterHelper
 import com.example.util.CompressedImageResult
 import com.example.util.ImageCompressionProfile
 import com.example.util.OrderSuccessSoundPlayer
+import com.example.util.PrinterSettingsManager
 import com.example.util.QrisDynamicHelper
+import com.example.util.QrisVoiceAnnouncer
 import com.example.util.ReceiptImageHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -120,6 +127,7 @@ fun AccessManagerSheet(
     onDeleteQrisImage: (() -> Unit)? = null,
     orderSuccessMusicEnabled: Boolean = true,
     onToggleOrderSuccessMusic: ((Boolean) -> Unit)? = null,
+    onOpenPrinterSettings: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
@@ -389,6 +397,146 @@ fun AccessManagerSheet(
                         Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Tes Musik")
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Pengaturan > Suara Konfirmasi QRIS
+            var qrisVoiceEnabled by remember { mutableStateOf(QrisVoiceAnnouncer.isVoiceEnabled(context)) }
+            var qrisVoiceVolume by remember { mutableFloatStateOf(QrisVoiceAnnouncer.getVoiceVolume(context)) }
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Outlined.RecordVoiceOver,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text("Suara Konfirmasi QRIS", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Ucapkan nominal rupiah dalam Bahasa Indonesia (id-ID)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = qrisVoiceEnabled,
+                            onCheckedChange = { enabled ->
+                                qrisVoiceEnabled = enabled
+                                QrisVoiceAnnouncer.setVoiceEnabled(context, enabled)
+                            },
+                            modifier = Modifier.testTag("qris_voice_switch")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Volume",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Slider(
+                            value = qrisVoiceVolume,
+                            onValueChange = { v ->
+                                qrisVoiceVolume = v
+                                QrisVoiceAnnouncer.setVoiceVolume(context, v)
+                            },
+                            valueRange = 0f..1f,
+                            enabled = qrisVoiceEnabled,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("qris_voice_volume_slider")
+                        )
+                        Text(
+                            text = "${(qrisVoiceVolume * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { QrisVoiceAnnouncer.testVoice(context) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("qris_voice_test_button")
+                    ) {
+                        Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Tes Suara")
+                    }
+                }
+            }
+
+            if (onOpenPrinterSettings != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val savedPrinterInfo = remember { BluetoothPrinterHelper.getSavedPrinter(context) }
+                val printerCfg = remember { PrinterSettingsManager.load(context) }
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Print,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Printer Bluetooth (${printerCfg.paperWidthMm} mm)", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = savedPrinterInfo?.let {
+                                        "${it.name} • Cetak otomatis ${if (printerCfg.autoPrintAfterPay) "aktif" else "nonaktif"}"
+                                    } ?: "Belum terhubung • Default ${printerCfg.paperWidthMm} mm (${printerCfg.charWidth} kar)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onOpenPrinterSettings,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = secondaryOutlinedColors(),
+                            border = secondaryOutlinedBorder(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_open_printer_button")
+                        ) {
+                            Icon(Icons.Outlined.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Pengaturan Printer")
+                        }
                     }
                 }
             }

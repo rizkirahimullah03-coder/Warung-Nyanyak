@@ -23,6 +23,9 @@ import com.example.model.OrderType
 import com.example.model.SalesOrder
 import com.example.model.TransactionType
 import com.example.model.WarungTransaction
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.charset.Charset
@@ -37,13 +40,25 @@ data class PairedPrinter(
     val address: String
 )
 
+enum class PrinterConnectionState {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED
+}
+
 object BluetoothPrinterHelper {
     val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private const val PREFS_NAME = "kas_warung_printer_prefs"
     private const val KEY_ADDRESS = "saved_printer_address"
     private const val KEY_NAME = "saved_printer_name"
-    private const val LINE_WIDTH = 32
+    private const val DEFAULT_CHUNK_SIZE = 160
     private val TEXT_CHARSET: Charset = Charset.forName("CP437")
+
+    private val _connectionState = MutableStateFlow(PrinterConnectionState.DISCONNECTED)
+    val connectionState: StateFlow<PrinterConnectionState> = _connectionState.asStateFlow()
+
+    private val _lastStatusMessage = MutableStateFlow<String?>(null)
+    val lastStatusMessage: StateFlow<String?> = _lastStatusMessage.asStateFlow()
 
     fun requiredPermissions(): Array<String> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -102,6 +117,13 @@ object BluetoothPrinterHelper {
             .remove(KEY_ADDRESS)
             .remove(KEY_NAME)
             .apply()
+        _connectionState.value = PrinterConnectionState.DISCONNECTED
+        _lastStatusMessage.value = "Printer diputuskan."
+    }
+
+    fun disconnect() {
+        _connectionState.value = PrinterConnectionState.DISCONNECTED
+        _lastStatusMessage.value = "Koneksi printer diputuskan."
     }
 
     @SuppressLint("MissingPermission")
@@ -135,23 +157,63 @@ object BluetoothPrinterHelper {
     }
 
     @SuppressLint("MissingPermission")
+    fun verifyConnection(context: Context, printer: PairedPrinter): Result<Unit> {
+        val adapter = bluetoothAdapter(context)
+            ?: return Result.failure(IllegalStateException("Perangkat ini tidak memiliki Bluetooth."))
+        if (!hasConnectPermission(context)) {
+            return Result.failure(SecurityException("Izin Bluetooth belum diberikan."))
+        }
+        if (!adapter.isEnabled) {
+            return Result.failure(IllegalStateException("Bluetooth sedang mati. Aktifkan Bluetooth terlebih dahulu."))
+        }
+        _connectionState.value = PrinterConnectionState.CONNECTING
+        var socket: BluetoothSocket? = null
+        return try {
+            val device = adapter.getRemoteDevice(printer.address)
+            try {
+                if (adapter.isDiscovering) adapter.cancelDiscovery()
+            } catch (_: Throwable) {
+            }
+            socket = openPrinterSocket(device)
+            savePrinter(context, printer)
+            _connectionState.value = PrinterConnectionState.CONNECTED
+            _lastStatusMessage.value = "Terhubung ke ${printer.name}."
+            Result.success(Unit)
+        } catch (e: Throwable) {
+            _connectionState.value = PrinterConnectionState.DISCONNECTED
+            val msg = "Gagal terhubung ke ${printer.name}. Pastikan printer menyala & sudah paired."
+            _lastStatusMessage.value = msg
+            Result.failure(IOException(msg, e))
+        } finally {
+            try {
+                socket?.close()
+            } catch (_: IOException) {
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     fun printBytes(
         context: Context,
         printer: PairedPrinter,
-        payload: ByteArray
+        payload: ByteArray,
+        chunkSize: Int = DEFAULT_CHUNK_SIZE
     ): Result<Unit> {
         val adapter = bluetoothAdapter(context)
             ?: return Result.failure(IllegalStateException("Perangkat ini tidak memiliki Bluetooth."))
         if (!hasConnectPermission(context)) {
-            return Result.failure(SecurityException("Izin Bluetooth belum diberikan. Tekan 'Pilih Printer' untuk mengizinkan."))
+            _connectionState.value = PrinterConnectionState.DISCONNECTED
+            return Result.failure(SecurityException("Izin Bluetooth belum diberikan. Tekan 'Hubungkan Printer Bluetooth' untuk mengizinkan."))
         }
         if (!adapter.isEnabled) {
+            _connectionState.value = PrinterConnectionState.DISCONNECTED
             return Result.failure(IllegalStateException("Bluetooth sedang mati. Aktifkan Bluetooth di HP terlebih dahulu."))
         }
 
         val device: BluetoothDevice = try {
             adapter.getRemoteDevice(printer.address)
         } catch (e: Exception) {
+            _connectionState.value = PrinterConnectionState.DISCONNECTED
             return Result.failure(IllegalStateException("Alamat printer tidak valid: ${printer.address}", e))
         }
 
@@ -163,37 +225,54 @@ object BluetoothPrinterHelper {
             // Aman diabaikan jika izin SCAN tidak aktif pada beberapa ROM
         }
 
+        _connectionState.value = PrinterConnectionState.CONNECTING
         var socket: BluetoothSocket? = null
         return try {
             socket = openPrinterSocket(device)
             val out = socket.outputStream
+            val safeChunk = chunkSize.coerceIn(100, 180)
             var offset = 0
-            val chunkSize = 1024
             while (offset < payload.size) {
-                val end = (offset + chunkSize).coerceAtMost(payload.size)
+                val end = (offset + safeChunk).coerceAtMost(payload.size)
                 out.write(payload, offset, end - offset)
+                out.flush()
                 offset = end
+                if (offset < payload.size) {
+                    Thread.sleep(16L)
+                }
             }
-            out.flush()
-            Thread.sleep(280L)
+            Thread.sleep(240L)
+            _connectionState.value = PrinterConnectionState.CONNECTED
+            _lastStatusMessage.value = "Struk dicetak ke ${printer.name}."
             Result.success(Unit)
         } catch (e: SecurityException) {
+            _connectionState.value = PrinterConnectionState.DISCONNECTED
+            _lastStatusMessage.value = "Izin Bluetooth ditolak."
             Result.failure(SecurityException("Izin Bluetooth ditolak: ${e.message}", e))
         } catch (e: IOException) {
-            Result.failure(
-                IOException(
-                    "Gagal terhubung ke ${printer.name}. Pastikan printer menyala, kertas terpasang, dan sudah dipasangkan (paired) di Bluetooth HP.",
-                    e
-                )
-            )
+            _connectionState.value = PrinterConnectionState.DISCONNECTED
+            val msg = "Gagal terhubung ke ${printer.name}. Pastikan printer menyala, kertas terpasang, dan sudah dipasangkan (paired) di Bluetooth HP."
+            _lastStatusMessage.value = msg
+            Result.failure(IOException(msg, e))
         } catch (e: Exception) {
-            Result.failure(IllegalStateException("Gagal mencetak ke ${printer.name}: ${e.message}", e))
+            _connectionState.value = PrinterConnectionState.DISCONNECTED
+            val msg = "Gagal mencetak ke ${printer.name}: ${e.message}"
+            _lastStatusMessage.value = msg
+            Result.failure(IllegalStateException(msg, e))
         } finally {
             try {
                 socket?.close()
             } catch (_: IOException) {
             }
         }
+    }
+
+    fun printPosOrderDirect(context: Context, order: SalesOrder): Result<Unit> {
+        val printer = getSavedPrinter(context)
+            ?: return Result.failure(IllegalStateException("Printer belum terhubung"))
+        val settings = PrinterSettingsManager.load(context)
+        val payload = buildPosOrderEscPos(context, order, settings)
+        return printBytes(context, printer, payload)
     }
 
     @SuppressLint("MissingPermission")
@@ -223,23 +302,37 @@ object BluetoothPrinterHelper {
         ).any { lower.contains(it) }
     }
 
-    fun buildTestReceiptEscPos(context: Context, printerName: String): ByteArray {
-        val buf = EscPosBuilder()
+    fun buildTestReceiptEscPos(
+        context: Context,
+        printerName: String,
+        settings: PrinterSettings = PrinterSettingsManager.load(context)
+    ): ByteArray {
+        val buf = EscPosBuilder(settings.charWidth)
         buf.init()
-        buf.appendLogo(context)
+        buf.appendLogo(context, settings.is80mm)
         buf.centerBold("WARUNG NYANYAK")
         buf.center("Struk Kasir Warung Nyanyak")
+        if (settings.storeAddress.isNotBlank()) buf.center(settings.storeAddress)
         buf.divider()
         buf.centerBold("TES CETAK BERHASIL")
-        buf.pair("Printer", printerName.take(18))
+        buf.pair("Printer", printerName.take(if (settings.is80mm) 28 else 18))
+        buf.pair("Ukuran Kertas", "${settings.paperWidthMm} mm (${settings.charWidth} kar)")
+        buf.pair("Potong Otomatis", if (settings.autoCut) "Aktif" else "Nonaktif")
+        buf.pair("Salinan", "${settings.safeCopies}x")
         buf.pair("Waktu", nowDisplay())
         buf.divider()
         buf.center("Koneksi Bluetooth siap dipakai.")
         buf.feed(3)
+        if (settings.autoCut) buf.cutPaper()
+        if (settings.openCashDrawer) buf.openCashDrawer()
         return buf.toByteArray()
     }
 
-    fun buildPosOrderEscPos(context: Context, order: SalesOrder): ByteArray {
+    fun buildPosOrderEscPos(
+        context: Context,
+        order: SalesOrder,
+        settings: PrinterSettings = PrinterSettingsManager.load(context)
+    ): ByteArray {
         val items = order.parseItems()
         val splits = order.parsePayments()
         val typeText = when (order.orderTypeEnum) {
@@ -249,66 +342,84 @@ object BluetoothPrinterHelper {
             OrderType.BAWA_PULANG -> "Bawa Pulang"
         }
 
-        val buf = EscPosBuilder()
-        buf.init()
-        buf.appendLogo(context)
-        buf.centerBold("WARUNG NYANYAK")
-        buf.center("Struk Kasir Warung Nyanyak")
-        buf.divider()
-        buf.pair("No", order.receiptNumber)
-        buf.pair("Tgl", "${Formatters.formatDateIndonesian(order.dateKey)} ${Formatters.formatTimeFromMillis(order.orderAtMillis)}")
-        buf.left("Jenis: $typeText")
-        buf.left("Kasir: ${order.cashierName}")
-        buf.divider()
-        items.forEach { item ->
-            buf.left(item.menuName)
-            if (item.variantsLabel.isNotBlank()) buf.left("  ${item.variantsLabel}")
-            if (item.note.isNotBlank()) buf.left("  Cat: ${item.note}")
-            buf.pair(
-                "${item.qty} x ${Formatters.formatRupiah(item.effectiveUnitPrice, withPrefix = false)}",
-                Formatters.formatRupiah(item.lineTotal)
-            )
-        }
-        buf.divider()
-        buf.pair("Subtotal", Formatters.formatRupiah(order.subtotal))
-        if (order.discountAmount > 0L) {
-            buf.pair("Diskon", "-${Formatters.formatRupiah(order.discountAmount)}")
-        }
-        if (order.orderTypeEnum == OrderType.MAKOL && order.platformFee > 0L) {
-            buf.pair("Pot. ${order.platformName}", "-${Formatters.formatRupiah(order.platformFee)}")
-            buf.pairBold("BERSIH", Formatters.formatRupiah(order.netAfterPlatformFee))
-        } else {
-            buf.pairBold("TOTAL", Formatters.formatRupiah(order.finalTotal))
-        }
-        buf.pair("Bayar (${order.paymentMethod.take(10)})", Formatters.formatRupiah(order.paidAmount))
-        if (splits.size > 1) {
-            splits.forEach { sp ->
-                buf.pair("  ${sp.method}", Formatters.formatRupiah(sp.amount))
+        val allCopies = ByteArrayOutputStream()
+        repeat(settings.safeCopies) { copyIdx ->
+            val buf = EscPosBuilder(settings.charWidth)
+            buf.init()
+            if (copyIdx == 0 && settings.openCashDrawer) {
+                buf.openCashDrawer()
             }
-        }
-        if (order.changeAmount > 0L) {
-            buf.pairBold("KEMBALI", Formatters.formatRupiah(order.changeAmount))
-        }
-        if (order.remainingPreOrderDue > 0L) {
-            buf.pairBold("SISA PO", Formatters.formatRupiah(order.remainingPreOrderDue))
-        }
-        if (order.note.isNotBlank()) {
+            buf.appendLogo(context, settings.is80mm)
+            buf.centerBold("WARUNG NYANYAK")
+            buf.center("Struk Kasir Warung Nyanyak")
+            if (settings.storeAddress.isNotBlank()) buf.center(settings.storeAddress)
             buf.divider()
-            buf.left("Ket: ${order.note}")
+            buf.pair("No. Transaksi", order.receiptNumber)
+            buf.pair("Tanggal/Jam", "${Formatters.formatDateIndonesian(order.dateKey)} ${Formatters.formatTimeFromMillis(order.orderAtMillis)}")
+            buf.pair("Jenis", typeText)
+            buf.pair("Kasir", order.cashierName)
+            if (settings.safeCopies > 1) {
+                buf.pair("Salinan", "${copyIdx + 1}/${settings.safeCopies}")
+            }
+            buf.divider()
+            items.forEach { item ->
+                buf.left(item.menuName)
+                if (item.variantsLabel.isNotBlank()) buf.left("  ${item.variantsLabel}")
+                if (item.note.isNotBlank()) buf.left("  Cat: ${item.note}")
+                buf.pair(
+                    "  ${item.qty} x ${Formatters.formatRupiah(item.effectiveUnitPrice, withPrefix = false)}",
+                    Formatters.formatRupiah(item.lineTotal)
+                )
+            }
+            buf.divider()
+            buf.pair("Subtotal", Formatters.formatRupiah(order.subtotal))
+            if (order.discountAmount > 0L) {
+                buf.pair("Diskon", "-${Formatters.formatRupiah(order.discountAmount)}")
+            }
+            if (order.orderTypeEnum == OrderType.MAKOL && order.platformFee > 0L) {
+                buf.pair("Pot. ${order.platformName}", "-${Formatters.formatRupiah(order.platformFee)}")
+                buf.pairBold("BERSIH", Formatters.formatRupiah(order.netAfterPlatformFee))
+            } else {
+                buf.pairBold("TOTAL", Formatters.formatRupiah(order.finalTotal))
+            }
+            buf.pair("Metode Bayar", order.paymentMethod.take(if (settings.is80mm) 24 else 16))
+            buf.pair("Uang Diterima", Formatters.formatRupiah(order.paidAmount))
+            if (splits.size > 1) {
+                splits.forEach { sp ->
+                    buf.pair("  ${sp.method}", Formatters.formatRupiah(sp.amount))
+                }
+            }
+            if (order.changeAmount > 0L) {
+                buf.pairBold("KEMBALIAN", Formatters.formatRupiah(order.changeAmount))
+            }
+            if (order.remainingPreOrderDue > 0L) {
+                buf.pairBold("SISA PO", Formatters.formatRupiah(order.remainingPreOrderDue))
+            }
+            if (order.note.isNotBlank()) {
+                buf.divider()
+                buf.left("Ket: ${order.note}")
+            }
+            buf.divider()
+            buf.center("Cetak: ${nowDisplay()}")
+            buf.center("Terima kasih atas kunjungan Anda!")
+            buf.feed(3)
+            if (settings.autoCut) buf.cutPaper()
+            allCopies.write(buf.toByteArray())
         }
-        buf.divider()
-        buf.center("Cetak: ${nowDisplay()}")
-        buf.center("Terima kasih!")
-        buf.feed(3)
-        return buf.toByteArray()
+        return allCopies.toByteArray()
     }
 
-    fun buildTransactionEscPos(context: Context, tx: WarungTransaction): ByteArray {
-        val buf = EscPosBuilder()
+    fun buildTransactionEscPos(
+        context: Context,
+        tx: WarungTransaction,
+        settings: PrinterSettings = PrinterSettingsManager.load(context)
+    ): ByteArray {
+        val buf = EscPosBuilder(settings.charWidth)
         buf.init()
-        buf.appendLogo(context)
+        buf.appendLogo(context, settings.is80mm)
         buf.centerBold("WARUNG NYANYAK")
         buf.center("Struk Kasir Warung Nyanyak")
+        if (settings.storeAddress.isNotBlank()) buf.center(settings.storeAddress)
         buf.divider()
         buf.centerBold("STRUK TRANSAKSI")
         buf.pair("Tgl", Formatters.formatDateIndonesian(tx.dateKey))
@@ -336,27 +447,36 @@ object BluetoothPrinterHelper {
         buf.center("Cetak: ${nowDisplay()}")
         buf.center("Terima kasih!")
         buf.feed(3)
+        if (settings.autoCut) buf.cutPaper()
         return buf.toByteArray()
     }
 
-    fun buildCashClosingEscPos(context: Context, record: CashClosingRecord): ByteArray {
+    fun buildCashClosingEscPos(
+        context: Context,
+        record: CashClosingRecord,
+        settings: PrinterSettings = PrinterSettingsManager.load(context)
+    ): ByteArray {
         val selisihLabel = when {
             record.difference == 0L -> "Pas (Rp 0)"
             record.difference > 0L -> "Lebih ${Formatters.formatRupiah(record.difference)}"
             else -> "Kurang ${Formatters.formatRupiah(abs(record.difference))}"
         }
-        val buf = EscPosBuilder()
+        val buf = EscPosBuilder(settings.charWidth)
         buf.init()
-        buf.appendLogo(context)
+        buf.appendLogo(context, settings.is80mm)
         buf.centerBold("WARUNG NYANYAK")
         buf.center("Struk Kasir Warung Nyanyak")
         buf.divider()
         buf.centerBold("LAPORAN TUTUP KAS")
         buf.center(Formatters.formatDateIndonesian(record.dateKey))
         buf.divider()
-        buf.pair("Modal Awal", Formatters.formatRupiah(record.openingCash))
+        buf.pair("Uang Laci Awal", Formatters.formatRupiah(record.openingCash))
         buf.pair("Tunai Masuk", Formatters.formatRupiah(record.cashInToday))
         buf.pair("Tunai Keluar", Formatters.formatRupiah(record.cashOutToday))
+        if (record.drawerAdjustmentNet != 0L) {
+            val sign = if (record.drawerAdjustmentNet > 0L) "+" else "-"
+            buf.pair("Mutasi Laci/Pindah", "$sign${Formatters.formatRupiah(abs(record.drawerAdjustmentNet))}")
+        }
         buf.divider()
         buf.pairBold("Seharusnya", Formatters.formatRupiah(record.expectedCash))
         buf.pairBold("Uang Fisik", Formatters.formatRupiah(record.actualCash))
@@ -369,15 +489,20 @@ object BluetoothPrinterHelper {
         buf.left("Oleh: ${record.createdByName}")
         buf.center("Cetak: ${nowDisplay()}")
         buf.feed(3)
+        if (settings.autoCut) buf.cutPaper()
         return buf.toByteArray()
     }
 
-    fun buildDebtEscPos(context: Context, debt: DebtRecord): ByteArray {
+    fun buildDebtEscPos(
+        context: Context,
+        debt: DebtRecord,
+        settings: PrinterSettings = PrinterSettingsManager.load(context)
+    ): ByteArray {
         val statusText = if (debt.settled) "LUNAS" else "BELUM LUNAS"
         val payments = debt.parsePayments()
-        val buf = EscPosBuilder()
+        val buf = EscPosBuilder(settings.charWidth)
         buf.init()
-        buf.appendLogo(context)
+        buf.appendLogo(context, settings.is80mm)
         buf.centerBold("WARUNG NYANYAK")
         buf.center("Struk Kasir Warung Nyanyak")
         buf.divider()
@@ -406,6 +531,7 @@ object BluetoothPrinterHelper {
         buf.divider()
         buf.center("Cetak: ${nowDisplay()}")
         buf.feed(3)
+        if (settings.autoCut) buf.cutPaper()
         return buf.toByteArray()
     }
 
@@ -413,7 +539,8 @@ object BluetoothPrinterHelper {
         context: Context,
         periodTitle: String,
         periodSubtitle: String,
-        transactions: List<WarungTransaction>
+        transactions: List<WarungTransaction>,
+        settings: PrinterSettings = PrinterSettingsManager.load(context)
     ): ByteArray {
         val opTx = transactions.filter { it.entryKindEnum == EntryKind.OPERASIONAL && !it.softDeleted }
         val masuk = opTx.filter { it.transactionType == TransactionType.PEMASUKAN }.sumOf { it.amount }
@@ -422,9 +549,9 @@ object BluetoothPrinterHelper {
         val makolTx = opTx.filter { it.isMakol }
         val byMethod = opTx.groupBy { it.paymentMethod }
 
-        val buf = EscPosBuilder()
+        val buf = EscPosBuilder(settings.charWidth)
         buf.init()
-        buf.appendLogo(context)
+        buf.appendLogo(context, settings.is80mm)
         buf.centerBold("WARUNG NYANYAK")
         buf.center("Struk Kasir Warung Nyanyak")
         buf.divider()
@@ -452,6 +579,7 @@ object BluetoothPrinterHelper {
         buf.divider()
         buf.center("Cetak: ${nowDisplay()}")
         buf.feed(3)
+        if (settings.autoCut) buf.cutPaper()
         return buf.toByteArray()
     }
 
@@ -509,7 +637,7 @@ object BluetoothPrinterHelper {
     private fun nowDisplay(): String =
         SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.forLanguageTag("id-ID")).format(Date())
 
-    private class EscPosBuilder {
+    private class EscPosBuilder(private val lineWidth: Int = 48) {
         private val out = ByteArrayOutputStream()
 
         fun init() {
@@ -517,14 +645,14 @@ object BluetoothPrinterHelper {
             out.write(byteArrayOf(0x1B, 0x74, 0x00)) // CP437
         }
 
-        fun appendLogo(context: Context) {
+        fun appendLogo(context: Context, is80mm: Boolean = lineWidth >= 48) {
             val bmp = try {
                 BitmapFactory.decodeResource(context.resources, R.drawable.ic_warung_logo_nyanyak)
             } catch (_: Throwable) {
                 null
             } ?: return
             alignCenter()
-            out.write(encodeBitmapToEscPosRaster(bmp, maxWidthPx = 160))
+            out.write(encodeBitmapToEscPosRaster(bmp, maxWidthPx = if (is80mm) 192 else 152))
             out.write(byteArrayOf(0x0A))
         }
 
@@ -537,12 +665,12 @@ object BluetoothPrinterHelper {
 
         fun center(text: String) {
             alignCenter()
-            writeLine(text)
+            wrap(text, lineWidth).forEach { writeLine(it) }
         }
 
         fun left(text: String) {
             alignLeft()
-            wrap(text, LINE_WIDTH).forEach { writeLine(it) }
+            wrap(text, lineWidth).forEach { writeLine(it) }
         }
 
         fun pair(leftText: String, rightText: String) {
@@ -559,11 +687,21 @@ object BluetoothPrinterHelper {
 
         fun divider() {
             alignLeft()
-            writeLine("-".repeat(LINE_WIDTH))
+            writeLine("-".repeat(lineWidth))
         }
 
         fun feed(lines: Int) {
             out.write(ByteArray(lines.coerceIn(1, 6)) { 0x0A })
+        }
+
+        fun cutPaper() {
+            // GS V 66 3 (partial cut with feed)
+            out.write(byteArrayOf(0x1D, 0x56, 0x42, 0x03))
+        }
+
+        fun openCashDrawer() {
+            // ESC p 0 25 250 (pulse pin 2)
+            out.write(byteArrayOf(0x1B, 0x70, 0x00, 0x19, 0xFA.toByte()))
         }
 
         fun toByteArray(): ByteArray = out.toByteArray()
@@ -582,10 +720,11 @@ object BluetoothPrinterHelper {
         }
 
         private fun formatPair(leftRaw: String, rightRaw: String): String {
-            val right = rightRaw.trim().take(16)
-            val maxLeft = (LINE_WIDTH - right.length - 1).coerceAtLeast(1)
+            val rightLimit = if (lineWidth >= 48) 22 else 16
+            val right = rightRaw.trim().take(rightLimit)
+            val maxLeft = (lineWidth - right.length - 1).coerceAtLeast(1)
             val left = leftRaw.trim().take(maxLeft)
-            val spaces = (LINE_WIDTH - left.length - right.length).coerceAtLeast(1)
+            val spaces = (lineWidth - left.length - right.length).coerceAtLeast(1)
             return left + " ".repeat(spaces) + right
         }
 

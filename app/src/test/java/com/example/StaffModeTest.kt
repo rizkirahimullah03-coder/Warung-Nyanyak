@@ -290,7 +290,7 @@ class StaffModeTest {
                         cashOutToday = 0L,
                         history = listOf(closing),
                         isSaving = false,
-                        onSaveClosing = { _, _, _, _, _, _ -> },
+                        onSaveClosing = { _, _, _, _, _, _, _ -> },
                         onPrintClosing = {}
                     )
                 }
@@ -348,7 +348,7 @@ class StaffModeTest {
                         platforms = emptyList(),
                         activityLogs = emptyList(),
                         isSaving = false,
-                        onSaveCashClosing = { _, _, _, _, _, _ -> },
+                        onSaveCashClosing = { _, _, _, _, _, _, _ -> },
                         onPrintCashClosing = {},
                         onAddDebt = { _, _, _, _, _, _, _, _, _ -> },
                         onRecordDebtPayment = { _, _, _, _, _ -> },
@@ -394,7 +394,7 @@ class StaffModeTest {
                         platforms = emptyList(),
                         activityLogs = emptyList(),
                         isSaving = false,
-                        onSaveCashClosing = { _, _, _, _, _, _ -> },
+                        onSaveCashClosing = { _, _, _, _, _, _, _ -> },
                         onPrintCashClosing = {},
                         onAddDebt = { _, _, _, _, _, _, _, _, _ -> },
                         onRecordDebtPayment = { _, _, _, _, _ -> },

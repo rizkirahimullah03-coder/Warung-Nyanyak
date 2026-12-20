@@ -306,7 +306,7 @@ fun PindahDanaSection(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            PaymentMethod.entries.forEach { m ->
+                            PaymentMethod.operationalMethods.forEach { m ->
                                 FilterChip(
                                     selected = personalWallet == m,
                                     onClick = { personalWallet = m },

@@ -216,6 +216,7 @@ fun KasirCartSheet(
     var showNewPlatformDialog by remember { mutableStateOf(false) }
     var newPlatformInput by remember { mutableStateOf("") }
     var showQrisDialog by remember { mutableStateOf(false) }
+    var pendingQrisConfirmAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val subtotal = remember(cartItems) { cartItems.sumOf { it.lineTotal } }
     val discountVal = discountInput.toLongOrNull() ?: 0L
@@ -595,7 +596,7 @@ fun KasirCartSheet(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    PaymentMethod.entries.forEach { method ->
+                    PaymentMethod.operationalMethods.forEach { method ->
                         FilterChip(
                             selected = singleMethod == method,
                             onClick = { singleMethod = method },
@@ -826,27 +827,35 @@ fun KasirCartSheet(
                                 Toast.makeText(context, "Uang tunai diterima masih kurang.", Toast.LENGTH_SHORT).show()
                                 return@Button
                             }
-                            onCompletePayment(
-                                orderType,
-                                tableNumber,
-                                if (orderType == OrderType.MAKOL) platformName else "",
-                                platformFee,
-                                if (orderType == OrderType.MAKOL) feeMode else FeeInputMode.NONE,
-                                if (orderType == OrderType.MAKOL) feeVal else 0L,
-                                if (orderType == OrderType.PRE_ORDER) pickupDateKey else "",
-                                if (orderType == OrderType.PRE_ORDER && payPreOrderDpOnly) targetCollectNow else 0L,
-                                discountMode,
-                                discountVal,
-                                discountAmount,
-                                subtotal,
-                                finalTotal,
-                                if (singleMethod == PaymentMethod.TUNAI) cashReceived else targetCollectNow,
-                                singleChange,
-                                singleMethod.label,
-                                listOf(OrderPaymentSplit(method = singleMethod.label, amount = targetCollectNow)),
-                                orderNote,
-                                uploadedIds
-                            )
+                            val finalizeSingle = {
+                                onCompletePayment(
+                                    orderType,
+                                    tableNumber,
+                                    if (orderType == OrderType.MAKOL) platformName else "",
+                                    platformFee,
+                                    if (orderType == OrderType.MAKOL) feeMode else FeeInputMode.NONE,
+                                    if (orderType == OrderType.MAKOL) feeVal else 0L,
+                                    if (orderType == OrderType.PRE_ORDER) pickupDateKey else "",
+                                    if (orderType == OrderType.PRE_ORDER && payPreOrderDpOnly) targetCollectNow else 0L,
+                                    discountMode,
+                                    discountVal,
+                                    discountAmount,
+                                    subtotal,
+                                    finalTotal,
+                                    if (singleMethod == PaymentMethod.TUNAI) cashReceived else targetCollectNow,
+                                    singleChange,
+                                    singleMethod.label,
+                                    listOf(OrderPaymentSplit(method = singleMethod.label, amount = targetCollectNow)),
+                                    orderNote,
+                                    uploadedIds
+                                )
+                            }
+                            if (singleMethod == PaymentMethod.QRIS) {
+                                pendingQrisConfirmAction = finalizeSingle
+                                showQrisDialog = true
+                            } else {
+                                finalizeSingle()
+                            }
                         } else {
                             if (splitTotalEntered < targetCollectNow) {
                                 Toast.makeText(context, "Total pembayaran gabungan masih kurang.", Toast.LENGTH_SHORT).show()
@@ -868,27 +877,35 @@ fun KasirCartSheet(
                             } else {
                                 "Gabungan (${splits.joinToString("+") { it.method }})"
                             }
-                            onCompletePayment(
-                                orderType,
-                                tableNumber,
-                                if (orderType == OrderType.MAKOL) platformName else "",
-                                platformFee,
-                                if (orderType == OrderType.MAKOL) feeMode else FeeInputMode.NONE,
-                                if (orderType == OrderType.MAKOL) feeVal else 0L,
-                                if (orderType == OrderType.PRE_ORDER) pickupDateKey else "",
-                                if (orderType == OrderType.PRE_ORDER && payPreOrderDpOnly) targetCollectNow else 0L,
-                                discountMode,
-                                discountVal,
-                                discountAmount,
-                                subtotal,
-                                finalTotal,
-                                splitTotalEntered,
-                                splitChange,
-                                label,
-                                splits,
-                                orderNote,
-                                uploadedIds
-                            )
+                            val finalizeSplit = {
+                                onCompletePayment(
+                                    orderType,
+                                    tableNumber,
+                                    if (orderType == OrderType.MAKOL) platformName else "",
+                                    platformFee,
+                                    if (orderType == OrderType.MAKOL) feeMode else FeeInputMode.NONE,
+                                    if (orderType == OrderType.MAKOL) feeVal else 0L,
+                                    if (orderType == OrderType.PRE_ORDER) pickupDateKey else "",
+                                    if (orderType == OrderType.PRE_ORDER && payPreOrderDpOnly) targetCollectNow else 0L,
+                                    discountMode,
+                                    discountVal,
+                                    discountAmount,
+                                    subtotal,
+                                    finalTotal,
+                                    splitTotalEntered,
+                                    splitChange,
+                                    label,
+                                    splits,
+                                    orderNote,
+                                    uploadedIds
+                                )
+                            }
+                            if (sQris > 0L) {
+                                pendingQrisConfirmAction = finalizeSplit
+                                showQrisDialog = true
+                            } else {
+                                finalizeSplit()
+                            }
                         }
                     },
                     enabled = !isSaving,
@@ -997,6 +1014,7 @@ fun KasirCartSheet(
 
     if (showQrisDialog) {
         val displayAmount = if (splitPaymentMode) sQris.coerceAtLeast(0L) else targetCollectNow
+        val confirmAction = pendingQrisConfirmAction
         QrisPaymentDialog(
             amountToPay = displayAmount,
             qrisImageBase64 = qrisImageBase64,
@@ -1004,7 +1022,60 @@ fun KasirCartSheet(
             canManageQris = userRole == UserRole.CEO || userRole == UserRole.OWNER,
             onUploadQrisImage = onSaveQrisImage,
             onUploadQrisSetting = onSaveQrisSetting,
-            onDismiss = { showQrisDialog = false }
+            onPaymentReceived = if (confirmAction != null) {
+                {
+                    showQrisDialog = false
+                    pendingQrisConfirmAction = null
+                    confirmAction()
+                }
+            } else {
+                {
+                    // Bahkan jika dibuka dari tombol "Tampilkan QRIS", pastikan tombol Pembayaran Diterima siap dipakai saat nominal > 0
+                    if (displayAmount > 0L) {
+                        val uploadedIds = if (orderType == OrderType.MAKOL) {
+                            makolLampiranItems
+                                .filter { it.status == LampiranItemStatus.UPLOADED }
+                                .mapNotNull { it.uploadedId }
+                                .distinct()
+                                .take(3)
+                        } else emptyList()
+                        showQrisDialog = false
+                        if (!splitPaymentMode) {
+                            onCompletePayment(
+                                orderType,
+                                tableNumber,
+                                if (orderType == OrderType.MAKOL) platformName else "",
+                                platformFee,
+                                if (orderType == OrderType.MAKOL) feeMode else FeeInputMode.NONE,
+                                if (orderType == OrderType.MAKOL) feeVal else 0L,
+                                if (orderType == OrderType.PRE_ORDER) pickupDateKey else "",
+                                if (orderType == OrderType.PRE_ORDER && payPreOrderDpOnly) targetCollectNow else 0L,
+                                discountMode,
+                                discountVal,
+                                discountAmount,
+                                subtotal,
+                                finalTotal,
+                                targetCollectNow,
+                                0L,
+                                PaymentMethod.QRIS.label,
+                                listOf(OrderPaymentSplit(method = PaymentMethod.QRIS.label, amount = targetCollectNow)),
+                                orderNote,
+                                uploadedIds
+                            )
+                        }
+                    } else {
+                        showQrisDialog = false
+                    }
+                }
+            },
+            onCancelPayment = {
+                showQrisDialog = false
+                pendingQrisConfirmAction = null
+            },
+            onDismiss = {
+                showQrisDialog = false
+                pendingQrisConfirmAction = null
+            }
         )
     }
 }

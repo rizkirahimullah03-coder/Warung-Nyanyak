@@ -58,6 +58,7 @@ import com.example.model.ActivityLogEntry
 import com.example.model.CashClosingRecord
 import com.example.model.DebtKind
 import com.example.model.DebtRecord
+import com.example.model.DrawerMovement
 import com.example.model.EntryKind
 import com.example.model.MakolPlatform
 import com.example.model.MenuCategory
@@ -106,9 +107,14 @@ fun KelolaScreen(
         cashInToday: Long,
         cashOutToday: Long,
         actualCash: Long,
-        note: String
+        note: String,
+        drawerAdjustmentNet: Long
     ) -> Unit,
     onPrintCashClosing: (CashClosingRecord) -> Unit,
+    drawerInitialAmount: Long = 0L,
+    drawerAdjustmentNetToday: Long = 0L,
+    drawerMovements: List<DrawerMovement> = emptyList(),
+    onDeleteDrawerMovement: ((DrawerMovement) -> Unit)? = null,
     onAddDebt: (
         kind: DebtKind,
         personName: String,
@@ -333,7 +339,12 @@ fun KelolaScreen(
                 history = cashClosings,
                 isSaving = isSaving,
                 onSaveClosing = onSaveCashClosing,
-                onPrintClosing = onPrintCashClosing
+                onPrintClosing = onPrintCashClosing,
+                drawerInitialAmount = drawerInitialAmount,
+                drawerAdjustmentNetToday = drawerAdjustmentNetToday,
+                drawerMovements = drawerMovements,
+                canDeleteDrawerMovement = userRole == UserRole.CEO,
+                onDeleteDrawerMovement = onDeleteDrawerMovement
             )
 
             KelolaSubTab.MENU_PRODUK -> MenuProdukScreen(

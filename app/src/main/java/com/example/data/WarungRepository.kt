@@ -7,6 +7,9 @@ import com.example.model.CashClosingRecord
 import com.example.model.DebtKind
 import com.example.model.DebtPaymentEntry
 import com.example.model.DebtRecord
+import com.example.model.DrawerFloatSetting
+import com.example.model.DrawerMovement
+import com.example.model.DrawerMovementKind
 import com.example.model.EntryKind
 import com.example.model.FIRST_CEO_EMAIL
 import com.example.model.FeeInputMode
@@ -1372,7 +1375,9 @@ class WarungRepository(
         actualCash: Long,
         note: String,
         actorRole: UserRole,
-        viaStaffMode: Boolean = false
+        viaStaffMode: Boolean = false,
+        drawerInitial: Long = openingCash,
+        drawerAdjustmentNet: Long = 0L
     ): Result<CashClosingRecord> {
         val docRef = db.collection("cash_closings").document()
         return try {
@@ -1392,6 +1397,8 @@ class WarungRepository(
                     "openingCash" to openingCash,
                     "cashInToday" to cashInToday.coerceAtLeast(0L),
                     "cashOutToday" to cashOutToday.coerceAtLeast(0L),
+                    "drawerInitial" to drawerInitial.coerceAtLeast(0L),
+                    "drawerAdjustmentNet" to drawerAdjustmentNet,
                     "expectedCash" to expectedCash,
                     "actualCash" to actualCash,
                     "difference" to diff,
@@ -1434,6 +1441,8 @@ class WarungRepository(
                     openingCash = openingCash,
                     cashInToday = cashInToday,
                     cashOutToday = cashOutToday,
+                    drawerInitial = drawerInitial.coerceAtLeast(0L),
+                    drawerAdjustmentNet = drawerAdjustmentNet,
                     expectedCash = expectedCash,
                     actualCash = actualCash,
                     difference = diff,
@@ -1725,6 +1734,141 @@ class WarungRepository(
             requireUserId()
             db.collection("warung_settings").document("qris").delete().await()
             logActivity("QRIS", "Menghapus gambar QRIS Warung Nyanyak", actorRole)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeDrawerFloat(): Flow<Long> = flow {
+        val uid = requireUserId()
+        val path = "warung_settings/drawer_float"
+        emitAll(
+            db.collection("warung_settings").document("drawer_float")
+                .snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) 0L
+                    else snapshot.getLong("initialAmount")?.coerceAtLeast(0L) ?: 0L
+                }
+                .catch { error ->
+                    unwrapAndThrowFirestore(error, uid, OperationType.GET, path)
+                }
+        )
+    }
+
+    suspend fun saveDrawerInitialAmount(amount: Long, actorRole: UserRole): Result<Unit> {
+        val path = "warung_settings/drawer_float"
+        return try {
+            requireUserId()
+            val email = requireVerifiedEmail()
+            val name = currentDisplayName().take(80)
+            require(amount in 0L..10_000_000_000L) { "Modal laci awal tidak valid." }
+            db.collection("warung_settings").document("drawer_float")
+                .set(
+                    mapOf(
+                        "warungId" to WARUNG_ID,
+                        "initialAmount" to amount,
+                        "updatedByEmail" to email,
+                        "updatedByName" to name,
+                        "updatedAtMillis" to System.currentTimeMillis(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            logActivity(
+                "UANG_LACI",
+                "Atur modal laci awal menjadi ${Formatters.formatRupiah(amount)}",
+                actorRole
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeDrawerMovements(role: UserRole, todayKey: String): Flow<List<DrawerMovement>> = flow {
+        val uid = requireUserId()
+        val path = "drawer_movements"
+        val query = if (role == UserRole.STAF) {
+            db.collection("drawer_movements").whereEqualTo("dateKey", todayKey)
+        } else {
+            db.collection("drawer_movements")
+        }
+        emitAll(
+            query.snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        DrawerMovement::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAtMillis }
+                }
+                .catch { error ->
+                    unwrapAndThrowFirestore(error, uid, OperationType.LIST, path)
+                }
+        )
+    }
+
+    suspend fun addDrawerMovement(
+        kind: DrawerMovementKind,
+        amount: Long,
+        reason: String,
+        dateKey: String,
+        actorRole: UserRole
+    ): Result<Unit> {
+        val docRef = db.collection("drawer_movements").document()
+        return try {
+            val uid = requireUserId()
+            val email = requireVerifiedEmail()
+            val name = currentDisplayName().take(80)
+            val cleanedReason = reason.trim().take(160)
+            require(amount in 1L..10_000_000_000L) { "Nominal harus lebih dari Rp 0." }
+            require(cleanedReason.isNotBlank()) { "Alasan mutasi laci wajib diisi." }
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat mengubah Uang Laci."
+            }
+            val now = System.currentTimeMillis()
+            docRef.set(
+                mapOf(
+                    "warungId" to WARUNG_ID,
+                    "kind" to kind.value,
+                    "amount" to amount,
+                    "reason" to cleanedReason,
+                    "dateKey" to dateKey,
+                    "actorUid" to uid,
+                    "actorEmail" to email,
+                    "actorName" to name,
+                    "actorRole" to actorRole.value,
+                    "createdAtMillis" to now,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            logActivity(
+                "UANG_LACI",
+                "${kind.label} ${Formatters.formatRupiah(amount)} • $cleanedReason",
+                actorRole
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteDrawerMovement(movementId: String, summary: String, actorRole: UserRole): Result<Unit> {
+        val path = "drawer_movements/$movementId"
+        return try {
+            requireUserId()
+            require(movementId.isNotBlank()) { "ID mutasi tidak valid." }
+            db.collection("drawer_movements").document(movementId).delete().await()
+            logActivity("UANG_LACI", "Hapus mutasi laci: $summary", actorRole)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

@@ -725,7 +725,7 @@ fun TransactionFormSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
-            val methodRows = PaymentMethod.entries.chunked(2)
+            val methodRows = PaymentMethod.operationalMethods.chunked(2)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 methodRows.forEach { rowMethods ->
                     Row(
@@ -739,6 +739,7 @@ fun TransactionFormSheet(
                                 PaymentMethod.QRIS -> Icons.Outlined.QrCode2
                                 PaymentMethod.TRANSFER -> Icons.Outlined.AccountBalance
                                 PaymentMethod.SALDO_PLATFORM -> Icons.Outlined.DeliveryDining
+                                PaymentMethod.UANG_LACI -> Icons.Outlined.Payments
                             }
                             OutlinedButton(
                                 onClick = { selectedPayment = method },

@@ -58,9 +58,12 @@ enum class PaymentMethod(val label: String, val walletTitle: String) {
     TUNAI("Tunai", "Tunai"),
     QRIS("QRIS", "QRIS"),
     TRANSFER("Transfer", "Rekening"),
-    SALDO_PLATFORM("Saldo Platform", "Saldo Platform");
+    SALDO_PLATFORM("Saldo Platform", "Saldo Platform"),
+    UANG_LACI("Uang Laci", "Uang Laci");
 
     companion object {
+        val operationalMethods: List<PaymentMethod> = listOf(TUNAI, QRIS, TRANSFER, SALDO_PLATFORM)
+
         fun fromRaw(raw: String): PaymentMethod =
             entries.firstOrNull {
                 it.label.equals(raw, ignoreCase = true) ||
@@ -266,6 +269,8 @@ data class CashClosingRecord(
     val openingCash: Long = 0L,
     val cashInToday: Long = 0L,
     val cashOutToday: Long = 0L,
+    val drawerInitial: Long = 0L,
+    val drawerAdjustmentNet: Long = 0L,
     val expectedCash: Long = 0L,
     val actualCash: Long = 0L,
     val difference: Long = 0L,
@@ -276,6 +281,51 @@ data class CashClosingRecord(
     val viaStaffMode: Boolean = false,
     val recordedAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+enum class DrawerMovementKind(val value: String, val label: String) {
+    TAMBAH("TAMBAH", "Tambah ke Laci"),
+    AMBIL("AMBIL", "Ambil dari Laci");
+
+    companion object {
+        fun fromRaw(raw: String): DrawerMovementKind =
+            entries.firstOrNull { it.value.equals(raw, ignoreCase = true) } ?: TAMBAH
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class DrawerMovement(
+    @DocumentId val id: String = "",
+    val warungId: String = WARUNG_ID,
+    val kind: String = DrawerMovementKind.TAMBAH.value,
+    val amount: Long = 0L,
+    val reason: String = "",
+    val dateKey: String = "",
+    val actorUid: String = "",
+    val actorEmail: String = "",
+    val actorName: String = "",
+    val actorRole: String = UserRole.CEO.value,
+    val createdAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+) {
+    val kindEnum: DrawerMovementKind
+        get() = DrawerMovementKind.fromRaw(kind)
+
+    val signedAmount: Long
+        get() = if (kindEnum == DrawerMovementKind.TAMBAH) amount else -amount
+}
+
+@Keep
+@IgnoreExtraProperties
+data class DrawerFloatSetting(
+    @DocumentId val id: String = "drawer_float",
+    val warungId: String = WARUNG_ID,
+    val initialAmount: Long = 0L,
+    val updatedByEmail: String = "",
+    val updatedByName: String = "",
+    val updatedAtMillis: Long = 0L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 

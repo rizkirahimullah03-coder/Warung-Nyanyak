@@ -350,7 +350,7 @@ class MenuAndKasirFlowTest {
                             platforms = emptyList(),
                             activityLogs = emptyList(),
                             isSaving = false,
-                            onSaveCashClosing = { _, _, _, _, _, _ -> },
+                            onSaveCashClosing = { _, _, _, _, _, _, _ -> },
                             onPrintCashClosing = {},
                             onAddDebt = { _, _, _, _, _, _, _, _, _ -> },
                             onRecordDebtPayment = { _, _, _, _, _ -> },
