@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.MenuCabangOverride
 import com.example.model.MenuCategory
 import com.example.model.MenuItem
 import com.example.model.OrderStatus
@@ -124,6 +125,18 @@ fun MenuProdukScreen(
     onToggleFavorite: (MenuItem) -> Unit,
     onToggleBestSeller: (MenuItem) -> Unit,
     onDeleteMenu: (MenuItem) -> Unit,
+    branchName: String = "",
+    menuCabangOverrides: Map<String, MenuCabangOverride> = emptyMap(),
+    onSaveBranchOverride: ((
+        menuId: String,
+        enabled: Boolean,
+        sellPriceOverride: Long,
+        costPriceOverride: Long,
+        available: Boolean,
+        trackStock: Boolean,
+        stockQty: Int,
+        lowStockThreshold: Int
+    ) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -198,7 +211,7 @@ fun MenuProdukScreen(
                         )
                         Text(
                             text = if (canManageMenu) {
-                                "${menus.size} menu • Kelola harga jual, modal, varian & stok"
+                                "${menus.size} menu${if (branchName.isNotBlank()) " • $branchName" else ""} • Kelola harga jual, modal, varian & stok"
                             } else {
                                 "${menus.size} menu • Tampilan harga jual & ketersediaan"
                             },
@@ -468,6 +481,20 @@ fun MenuProdukScreen(
                     showMenuForm = false
                     editingMenu = null
                 }
+            },
+            branchName = branchName,
+            branchOverride = editingMenu?.let { menuCabangOverrides[it.id] },
+            onSaveBranchOverride = if (onSaveBranchOverride != null && editingMenu != null) {
+                { enabled, sellOv, costOv, avail, trackStk, stkQty, lowThr ->
+                    val target = editingMenu
+                    if (target != null) {
+                        onSaveBranchOverride(target.id, enabled, sellOv, costOv, avail, trackStk, stkQty, lowThr)
+                        showMenuForm = false
+                        editingMenu = null
+                    }
+                }
+            } else {
+                null
             }
         )
     }

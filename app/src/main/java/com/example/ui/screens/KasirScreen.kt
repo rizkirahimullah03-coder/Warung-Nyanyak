@@ -141,6 +141,7 @@ fun KasirScreen(
     onDecrementMenuFromCart: (menuId: String) -> Unit = {},
     isFullscreen: Boolean = false,
     onToggleFullscreen: () -> Unit = {},
+    branchName: String = "",
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -244,6 +245,23 @@ fun KasirScreen(
                                         )
                                     }
                                 }
+                            }
+                        }
+
+                        if (branchName.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.testTag("kasir_branch_badge")
+                            ) {
+                                Text(
+                                    text = branchName,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
                             }
                         }
 

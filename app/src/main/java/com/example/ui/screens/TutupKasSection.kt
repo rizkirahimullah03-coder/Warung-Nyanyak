@@ -76,6 +76,7 @@ fun TutupKasSection(
     drawerMovements: List<DrawerMovement> = emptyList(),
     canDeleteDrawerMovement: Boolean = false,
     onDeleteDrawerMovement: ((DrawerMovement) -> Unit)? = null,
+    branchName: String = "",
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -126,7 +127,11 @@ fun TutupKasSection(
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        text = Formatters.formatDateFullIndonesian(todayDateKey),
+                        text = if (branchName.isNotBlank()) {
+                            "$branchName • ${Formatters.formatDateFullIndonesian(todayDateKey)}"
+                        } else {
+                            Formatters.formatDateFullIndonesian(todayDateKey)
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

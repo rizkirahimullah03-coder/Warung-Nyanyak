@@ -1,11 +1,15 @@
 package com.example.data
 
+import com.example.model.ALL_CABANG_ID
+import com.example.model.DEFAULT_CABANG_ID
 import com.example.model.DefaultMenuCategories
 import com.example.model.DiscountMode
 import com.example.model.EntryKind
 import com.example.model.FeeInputMode
+import com.example.model.MenuCabangOverride
 import com.example.model.MenuCategory
 import com.example.model.MenuCost
+import com.example.model.MenuCostCabang
 import com.example.model.MenuItem
 import com.example.model.NotificationKind
 import com.example.model.NotificationTargetKind
@@ -54,7 +58,31 @@ interface PosGateway {
     fun observeMenus(): Flow<List<MenuItem>>
     fun observeMenuPhotos(): Flow<Map<String, String>> = flowOf(emptyMap())
     fun observeMenuCosts(role: UserRole): Flow<Map<String, Long>>
-    fun observeSalesOrders(role: UserRole, todayKey: String): Flow<List<SalesOrder>>
+    fun observeMenuCabangOverrides(
+        role: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID
+    ): Flow<Map<String, MenuCabangOverride>> = flowOf(emptyMap())
+    fun observeMenuCostsCabang(
+        role: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID
+    ): Flow<Map<String, Long>> = flowOf(emptyMap())
+    suspend fun saveMenuCabangOverride(
+        menuId: String,
+        cabangId: String,
+        enabled: Boolean,
+        sellPriceOverride: Long,
+        costPriceOverride: Long?,
+        available: Boolean,
+        trackStock: Boolean,
+        stockQty: Int,
+        lowStockThreshold: Int,
+        actorRole: UserRole
+    ): Result<Unit> = Result.success(Unit)
+    fun observeSalesOrders(
+        role: UserRole,
+        todayKey: String,
+        cabangId: String = DEFAULT_CABANG_ID
+    ): Flow<List<SalesOrder>>
     suspend fun addMenuCategory(name: String, actorRole: UserRole): Result<String>
     suspend fun updateMenuCategory(
         catId: String,
@@ -142,7 +170,9 @@ interface PosGateway {
         note: String,
         lampiranIds: List<String> = emptyList(),
         actorRole: UserRole,
-        viaStaffMode: Boolean = false
+        viaStaffMode: Boolean = false,
+        cabangId: String = DEFAULT_CABANG_ID,
+        cabangName: String = ""
     ): Result<SalesOrder>
 
     suspend fun completeOrderPayment(
@@ -170,7 +200,9 @@ interface PosGateway {
         lampiranIds: List<String> = emptyList(),
         menusSnapshot: List<MenuItem>,
         actorRole: UserRole,
-        viaStaffMode: Boolean = false
+        viaStaffMode: Boolean = false,
+        cabangId: String = DEFAULT_CABANG_ID,
+        cabangName: String = ""
     ): Result<SalesOrder>
 
     suspend fun cancelOrReturnOrder(
@@ -317,12 +349,140 @@ class PosRepository(
         }
     }
 
-    override fun observeSalesOrders(role: UserRole, todayKey: String): Flow<List<SalesOrder>> = flow {
+    override fun observeMenuCabangOverrides(
+        role: UserRole,
+        cabangId: String
+    ): Flow<Map<String, MenuCabangOverride>> = flow {
         requireUserId()
-        val query = if (role == UserRole.STAF) {
-            db.collection("sales_orders").whereEqualTo("dateKey", todayKey)
+        val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
+        val query = if (role == UserRole.CEO && safeCabangId == ALL_CABANG_ID) {
+            db.collection("menu_cabang")
         } else {
-            db.collection("sales_orders")
+            val targetId = if (safeCabangId == ALL_CABANG_ID) DEFAULT_CABANG_ID else safeCabangId
+            db.collection("menu_cabang").whereEqualTo("cabangId", targetId)
+        }
+        emitAll(
+            query.snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        MenuCabangOverride::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).associateBy { it.menuId }
+                }
+                .catch { emit(emptyMap()) }
+        )
+    }
+
+    override fun observeMenuCostsCabang(
+        role: UserRole,
+        cabangId: String
+    ): Flow<Map<String, Long>> {
+        if (role != UserRole.CEO && role != UserRole.OWNER) {
+            return flowOf(emptyMap())
+        }
+        return flow {
+            requireUserId()
+            val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }.let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+            emitAll(
+                db.collection("menu_costs_cabang")
+                    .whereEqualTo("cabangId", safeCabangId)
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(
+                            MenuCostCabang::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ).associate { it.menuId to it.costPrice }
+                    }
+                    .catch { emit(emptyMap()) }
+            )
+        }
+    }
+
+    override suspend fun saveMenuCabangOverride(
+        menuId: String,
+        cabangId: String,
+        enabled: Boolean,
+        sellPriceOverride: Long,
+        costPriceOverride: Long?,
+        available: Boolean,
+        trackStock: Boolean,
+        stockQty: Int,
+        lowStockThreshold: Int,
+        actorRole: UserRole
+    ): Result<Unit> {
+        return try {
+            requireUserId()
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat mengatur harga/stok per cabang."
+            }
+            val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
+            require(menuId.isNotBlank() && safeCabangId != ALL_CABANG_ID) {
+                "Pilih cabang spesifik untuk mengatur menu."
+            }
+            val docId = "${menuId}__${safeCabangId}"
+            val now = System.currentTimeMillis()
+            awaitCommitOrOfflineQueued(
+                db.collection("menu_cabang").document(docId).set(
+                    mapOf(
+                        "warungId" to WARUNG_ID,
+                        "menuId" to menuId,
+                        "cabangId" to safeCabangId,
+                        "enabled" to enabled,
+                        "sellPriceOverride" to sellPriceOverride.coerceIn(0L, 100_000_000L),
+                        "available" to available,
+                        "trackStock" to trackStock,
+                        "stockQty" to stockQty.coerceAtLeast(0),
+                        "lowStockThreshold" to lowStockThreshold.coerceAtLeast(0),
+                        "updatedAtMillis" to now,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            )
+            if (costPriceOverride != null && costPriceOverride >= 0L) {
+                awaitCommitOrOfflineQueued(
+                    db.collection("menu_costs_cabang").document(docId).set(
+                        mapOf(
+                            "warungId" to WARUNG_ID,
+                            "menuId" to menuId,
+                            "cabangId" to safeCabangId,
+                            "costPrice" to costPriceOverride.coerceIn(0L, 100_000_000L),
+                            "updatedAtMillis" to now,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                )
+            }
+            repository.logActivity(
+                action = "KELOLA_MENU",
+                detail = "Atur menu cabang ($safeCabangId): ${if (enabled) "Aktif" else "Nonaktif"} • ${if (available) "Tersedia" else "Habis"}",
+                actorRole = actorRole,
+                cabangId = safeCabangId
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override fun observeSalesOrders(
+        role: UserRole,
+        todayKey: String,
+        cabangId: String
+    ): Flow<List<SalesOrder>> = flow {
+        requireUserId()
+        val baseCol = db.collection("sales_orders")
+        val query = when {
+            role == UserRole.STAF -> {
+                baseCol
+                    .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+                    .whereEqualTo("dateKey", todayKey)
+            }
+            cabangId != ALL_CABANG_ID -> {
+                baseCol.whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+            }
+            else -> baseCol
         }
         emitAll(
             query
@@ -705,13 +865,17 @@ class PosRepository(
         note: String,
         lampiranIds: List<String>,
         actorRole: UserRole,
-        viaStaffMode: Boolean
+        viaStaffMode: Boolean,
+        cabangId: String,
+        cabangName: String
     ): Result<SalesOrder> {
         return try {
             val uid = requireUserId()
             val email = requireVerifiedEmail()
             val name = currentDisplayName()
             require(items.isNotEmpty()) { "Keranjang kasir masih kosong." }
+            val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }.let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+            val safeCabangName = cabangName.trim().take(60)
 
             val now = System.currentTimeMillis()
             val todayKey = Formatters.todayDateKey()
@@ -726,6 +890,8 @@ class PosRepository(
 
             val payload = hashMapOf<String, Any>(
                 "warungId" to WARUNG_ID,
+                "cabangId" to safeCabangId,
+                "cabangName" to safeCabangName,
                 "receiptNumber" to receipt,
                 "status" to OrderStatus.DRAFT.value,
                 "orderType" to orderType.value,
@@ -772,13 +938,17 @@ class PosRepository(
             repository.logActivity(
                 action = "KASIR_DRAFT",
                 detail = "Simpan sementara pesanan $receipt (${Formatters.formatRupiah(finalTotal)})$staffModeSuffix",
-                actorRole = actorRole
+                actorRole = actorRole,
+                cabangId = safeCabangId,
+                cabangName = safeCabangName
             )
 
             Result.success(
                 SalesOrder(
                     id = docRef.id,
                     warungId = WARUNG_ID,
+                    cabangId = safeCabangId,
+                    cabangName = safeCabangName,
                     receiptNumber = receipt,
                     status = OrderStatus.DRAFT.value,
                     orderType = orderType.value,
@@ -842,7 +1012,9 @@ class PosRepository(
         lampiranIds: List<String>,
         menusSnapshot: List<MenuItem>,
         actorRole: UserRole,
-        viaStaffMode: Boolean
+        viaStaffMode: Boolean,
+        cabangId: String,
+        cabangName: String
     ): Result<SalesOrder> {
         return try {
             val uid = requireUserId()
@@ -851,6 +1023,8 @@ class PosRepository(
             require(items.isNotEmpty()) { "Keranjang kasir masih kosong." }
             val nonZeroSplits = walletSplits.filter { it.amount > 0L }
             require(nonZeroSplits.isNotEmpty()) { "Nominal pembayaran harus lebih dari Rp 0." }
+            val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }.let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+            val safeCabangName = cabangName.trim().take(60)
 
             val now = System.currentTimeMillis()
             val todayKey = Formatters.todayDateKey()
@@ -909,7 +1083,9 @@ class PosRepository(
                     transactionAtMillis = now,
                     actorRole = actorRole,
                     viaStaffMode = viaStaffMode,
-                    emitNotification = false
+                    emitNotification = false,
+                    cabangId = safeCabangId,
+                    cabangName = safeCabangName
                 )
                 txResult.getOrThrow().let { createdTx ->
                     linkedTxIds.add(createdTx.id)
@@ -933,6 +1109,8 @@ class PosRepository(
 
             val payload = hashMapOf<String, Any>(
                 "warungId" to WARUNG_ID,
+                "cabangId" to safeCabangId,
+                "cabangName" to safeCabangName,
                 "receiptNumber" to receipt,
                 "status" to OrderStatus.PAID.value,
                 "orderType" to orderType.value,
@@ -975,8 +1153,13 @@ class PosRepository(
                 awaitCommitOrOfflineQueued(orderRef.update(payload))
             }
 
-            // Kurangi stok menu yang mengaktifkan pelacakan stok
-            adjustMenuStockForItems(items = items, menusSnapshot = menusSnapshot, isRestoring = false)
+            // Kurangi stok menu (override cabang jika ada, else menu global)
+            adjustMenuStockForItems(
+                items = items,
+                menusSnapshot = menusSnapshot,
+                isRestoring = false,
+                cabangId = safeCabangId
+            )
 
             // Kirim 1 notifikasi ringkas penjualan kasir
             val staffModeSuffix = if (viaStaffMode) " (via Mode Staf)" else ""
@@ -994,19 +1177,25 @@ class PosRepository(
                 suffixText = "($detailBracket) oleh $name$staffModeSuffix, $timeDot",
                 targetKind = NotificationTargetKind.TRANSACTION,
                 targetId = linkedTxIds.firstOrNull().orEmpty(),
-                actorRole = actorRole
+                actorRole = actorRole,
+                cabangId = safeCabangId,
+                cabangName = safeCabangName
             )
 
             repository.logActivity(
                 action = "KASIR_BAYAR",
                 detail = "Penjualan $receipt ($contextTag) ${Formatters.formatRupiah(totalSplitsNet)} via $paymentSummaryLabel$staffModeSuffix",
-                actorRole = actorRole
+                actorRole = actorRole,
+                cabangId = safeCabangId,
+                cabangName = safeCabangName
             )
 
             Result.success(
                 SalesOrder(
                     id = orderRef.id,
                     warungId = WARUNG_ID,
+                    cabangId = safeCabangId,
+                    cabangName = safeCabangName,
                     receiptNumber = receipt,
                     status = OrderStatus.PAID.value,
                     orderType = orderType.value,
@@ -1065,6 +1254,8 @@ class PosRepository(
             val now = System.currentTimeMillis()
             val actorName = currentDisplayName()
             val cleanReason = reason.trim().take(120).ifBlank { targetStatus.label }
+            val orderCabangId = order.effectiveCabangId
+            val orderCabangName = order.cabangName
 
             awaitCommitOrOfflineQueued(
                 db.collection("sales_orders").document(order.id).update(
@@ -1087,7 +1278,9 @@ class PosRepository(
                     amount = order.paidAmount,
                     paymentMethod = order.paymentMethod,
                     actorRole = actorRole,
-                    emitNotification = false
+                    emitNotification = false,
+                    cabangId = orderCabangId,
+                    cabangName = orderCabangName
                 )
             }
 
@@ -1095,7 +1288,8 @@ class PosRepository(
                 adjustMenuStockForItems(
                     items = order.parseItems(),
                     menusSnapshot = menusSnapshot,
-                    isRestoring = true
+                    isRestoring = true,
+                    cabangId = orderCabangId
                 )
                 val timeDot = Formatters.formatTimeDotFromMillis(now)
                 repository.emitNotificationPublic(
@@ -1106,14 +1300,18 @@ class PosRepository(
                     suffixText = "($cleanReason) oleh $actorName, $timeDot",
                     targetKind = NotificationTargetKind.TRANSACTION,
                     targetId = linkedIds.firstOrNull().orEmpty(),
-                    actorRole = actorRole
+                    actorRole = actorRole,
+                    cabangId = orderCabangId,
+                    cabangName = orderCabangName
                 )
             }
 
             repository.logActivity(
                 action = if (targetStatus == OrderStatus.RETURNED) "RETUR_KASIR" else "BATAL_KASIR",
                 detail = "${targetStatus.label} ${order.receiptNumber} (${Formatters.formatRupiah(order.finalTotal)}) - $cleanReason",
-                actorRole = actorRole
+                actorRole = actorRole,
+                cabangId = orderCabangId,
+                cabangName = orderCabangName
             )
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1126,14 +1324,34 @@ class PosRepository(
     private suspend fun adjustMenuStockForItems(
         items: List<OrderItemLine>,
         menusSnapshot: List<MenuItem>,
-        isRestoring: Boolean
+        isRestoring: Boolean,
+        cabangId: String = DEFAULT_CABANG_ID
     ) {
         val qtyByMenu = items.groupBy { it.menuId }.mapValues { (_, list) -> list.sumOf { it.qty } }
+        val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
         qtyByMenu.forEach { (menuId, totalQty) ->
             if (menuId.isBlank() || totalQty <= 0) return@forEach
             val localMenu = menusSnapshot.firstOrNull { it.id == menuId } ?: return@forEach
             if (!localMenu.trackStock) return@forEach
             try {
+                val overrideRef = db.collection("menu_cabang").document("${menuId}__${safeCabangId}")
+                val overrideSnap = withTimeoutOrNull(1400L) { overrideRef.get().await() }
+                if (overrideSnap != null && overrideSnap.exists() && overrideSnap.getBoolean("trackStock") == true) {
+                    val currentStock = overrideSnap.getLong("stockQty")?.toInt() ?: localMenu.stockQty
+                    val updatedStock = if (isRestoring) currentStock + totalQty else (currentStock - totalQty).coerceAtLeast(0)
+                    val updatedAvailable = if (updatedStock <= 0) false else (isRestoring || localMenu.available)
+                    awaitCommitOrOfflineQueued(
+                        overrideRef.update(
+                            mapOf(
+                                "stockQty" to updatedStock,
+                                "available" to updatedAvailable,
+                                "updatedAtMillis" to System.currentTimeMillis(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    )
+                    return@forEach
+                }
                 val ref = db.collection("menu").document(menuId)
                 val snap = withTimeoutOrNull(1800L) { ref.get().await() }
                 val currentStock = snap?.getLong("stockQty")?.toInt() ?: localMenu.stockQty

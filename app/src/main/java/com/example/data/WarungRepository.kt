@@ -2,8 +2,12 @@ package com.example.data
 
 import android.content.Context
 import com.example.R
+import com.example.model.ALL_CABANG_ID
 import com.example.model.ActivityLogEntry
+import com.example.model.Cabang
 import com.example.model.CashClosingRecord
+import com.example.model.DEFAULT_CABANG_ID
+import com.example.model.DEFAULT_CABANG_NAME
 import com.example.model.DebtKind
 import com.example.model.DebtPaymentEntry
 import com.example.model.DebtRecord
@@ -13,12 +17,16 @@ import com.example.model.DrawerMovementKind
 import com.example.model.EntryKind
 import com.example.model.FIRST_CEO_EMAIL
 import com.example.model.FeeInputMode
+import com.example.model.InterBranchTransfer
 import com.example.model.MakolPlatform
 import com.example.model.NotificationKind
 import com.example.model.NotificationPreferences
 import com.example.model.NotificationTargetKind
 import com.example.model.PaymentMethod
+import com.example.model.SECOND_CABANG_ID
+import com.example.model.SECOND_CABANG_NAME
 import com.example.model.TransactionType
+import com.example.model.TransferItemKind
 import com.example.model.UserRole
 import com.example.model.WARUNG_ID
 import com.example.model.WarungAttachment
@@ -43,6 +51,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -112,6 +121,7 @@ class WarungRepository(
                         "role" to UserRole.CEO.value,
                         "displayName" to currentDisplayName(),
                         "active" to true,
+                        "cabangIds" to emptyList<String>(),
                         "addedByEmail" to FIRST_CEO_EMAIL,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -123,6 +133,260 @@ class WarungRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun ensureDefaultCabangAndMigrateIfNeeded(actorRole: UserRole): Result<Unit> {
+        if (actorRole != UserRole.CEO) return Result.success(Unit)
+        return try {
+            requireUserId()
+            val c1Ref = db.collection("cabang").document(DEFAULT_CABANG_ID)
+            val c2Ref = db.collection("cabang").document(SECOND_CABANG_ID)
+            val c1Snap = c1Ref.get().await()
+            if (!c1Snap.exists()) {
+                c1Ref.set(
+                    mapOf(
+                        "warungId" to WARUNG_ID,
+                        "nama" to DEFAULT_CABANG_NAME,
+                        "alamat" to "",
+                        "telepon" to "",
+                        "kepalaStruk" to "Warung Nyanyak - $DEFAULT_CABANG_NAME",
+                        "aktif" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            val c2Snap = c2Ref.get().await()
+            if (!c2Snap.exists()) {
+                c2Ref.set(
+                    mapOf(
+                        "warungId" to WARUNG_ID,
+                        "nama" to SECOND_CABANG_NAME,
+                        "alamat" to "",
+                        "telepon" to "",
+                        "kepalaStruk" to "Warung Nyanyak - $SECOND_CABANG_NAME",
+                        "aktif" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+
+            // Salin modal laci lama ke dokumen cabang_1 bila belum ada
+            val legacyDrawer = db.collection("warung_settings").document("drawer_float").get().await()
+            val c1DrawerRef = db.collection("warung_settings").document("drawer_float_$DEFAULT_CABANG_ID")
+            val c1Drawer = c1DrawerRef.get().await()
+            if (legacyDrawer.exists() && !c1Drawer.exists()) {
+                c1DrawerRef.set(
+                    mapOf(
+                        "warungId" to WARUNG_ID,
+                        "cabangId" to DEFAULT_CABANG_ID,
+                        "initialAmount" to (legacyDrawer.getLong("initialAmount") ?: 0L),
+                        "updatedByEmail" to (legacyDrawer.getString("updatedByEmail") ?: requireVerifiedEmail()),
+                        "updatedByName" to (legacyDrawer.getString("updatedByName") ?: currentDisplayName()),
+                        "updatedAtMillis" to (legacyDrawer.getLong("updatedAtMillis") ?: System.currentTimeMillis()),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+
+            // Backfill dokumen lama tanpa cabangId ke cabang_1 (best-effort & idempoten)
+            val backfillCollections = listOf(
+                "transactions",
+                "sales_orders",
+                "cash_closings",
+                "debts",
+                "drawer_movements",
+                "notifications"
+            )
+            for (col in backfillCollections) {
+                try {
+                    val snap = db.collection(col).get().await()
+                    val missing = snap.documents.filter { doc ->
+                        doc.getString("cabangId").isNullOrBlank()
+                    }
+                    missing.chunked(200).forEach { chunk ->
+                        val batch = db.batch()
+                        chunk.forEach { doc ->
+                            val updateMap = hashMapOf<String, Any>(
+                                "cabangId" to DEFAULT_CABANG_ID,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                            if (col == "notifications" || col == "sales_orders") {
+                                updateMap["cabangName"] = DEFAULT_CABANG_NAME
+                            }
+                            batch.update(doc.reference, updateMap)
+                        }
+                        batch.commit().await()
+                    }
+                } catch (_: Exception) {
+                    // Jangan gagalkan bootstrap jika sebagian koleksi tidak perlu di-backfill
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun observeCabangList(role: UserRole, assignedIds: List<String>): Flow<List<Cabang>> = flow {
+        val uid = requireUserId()
+        if (role == UserRole.CEO) {
+            emitAll(
+                db.collection("cabang")
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(
+                            Cabang::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ).sortedWith(compareBy<Cabang> { it.id != DEFAULT_CABANG_ID }.thenBy { it.nama.lowercase() })
+                    }
+                    .catch { error ->
+                        unwrapAndThrowFirestore(error, uid, OperationType.LIST, "cabang")
+                    }
+            )
+        } else {
+            val safeIds = assignedIds.filter { it.isNotBlank() }.distinct().ifEmpty { listOf(DEFAULT_CABANG_ID) }
+            val docFlows = safeIds.map { cid ->
+                db.collection("cabang").document(cid)
+                    .snapshots()
+                    .map { snap ->
+                        if (!snap.exists()) null
+                        else snap.toObject(
+                            Cabang::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    }
+                    .catch { emit(null) }
+            }
+            emitAll(
+                combine(docFlows) { arr ->
+                    arr.filterNotNull()
+                        .sortedWith(compareBy<Cabang> { it.id != DEFAULT_CABANG_ID }.thenBy { it.nama.lowercase() })
+                        .ifEmpty {
+                            safeIds.map { cid ->
+                                Cabang(
+                                    id = cid,
+                                    nama = when (cid) {
+                                        DEFAULT_CABANG_ID -> DEFAULT_CABANG_NAME
+                                        SECOND_CABANG_ID -> SECOND_CABANG_NAME
+                                        else -> cid.replace('_', ' ').replaceFirstChar { it.uppercase() }
+                                    },
+                                    aktif = true
+                                )
+                            }
+                        }
+                }
+            )
+        }
+    }
+
+    suspend fun saveCabang(
+        existingId: String?,
+        nama: String,
+        alamat: String,
+        telepon: String,
+        kepalaStruk: String,
+        aktif: Boolean,
+        actorRole: UserRole
+    ): Result<Cabang> {
+        var path = "cabang"
+        return try {
+            requireUserId()
+            require(actorRole == UserRole.CEO) { "Hanya CEO yang dapat mengelola cabang." }
+            val cleanName = nama.trim().take(60)
+            val cleanAlamat = alamat.trim().take(200)
+            val cleanTelp = telepon.trim().take(40)
+            val cleanHeader = kepalaStruk.trim().take(120).ifBlank { "Warung Nyanyak - $cleanName" }
+            require(cleanName.isNotBlank()) { "Nama cabang wajib diisi." }
+
+            val docRef = if (existingId.isNullOrBlank()) {
+                val slug = cleanName.lowercase()
+                    .replace(Regex("[^a-z0-9]+"), "_")
+                    .trim('_')
+                    .take(36)
+                    .ifBlank { "cabang" }
+                val candidate = db.collection("cabang").document(slug)
+                val snap = candidate.get().await()
+                if (!snap.exists()) candidate
+                else db.collection("cabang").document("${slug}_${(System.currentTimeMillis() % 10000)}")
+            } else {
+                db.collection("cabang").document(existingId)
+            }
+            path = docRef.path
+
+            val payload = hashMapOf<String, Any>(
+                "warungId" to WARUNG_ID,
+                "nama" to cleanName,
+                "alamat" to cleanAlamat,
+                "telepon" to cleanTelp,
+                "kepalaStruk" to cleanHeader,
+                "aktif" to aktif,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existingId.isNullOrBlank()) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                docRef.set(payload).await()
+                logActivity("KELOLA_CABANG", "Tambah cabang: $cleanName", actorRole, cabangId = docRef.id, cabangName = cleanName)
+            } else {
+                docRef.update(payload).await()
+                logActivity(
+                    "KELOLA_CABANG",
+                    "Ubah cabang: $cleanName (${if (aktif) "Aktif" else "Nonaktif"})",
+                    actorRole,
+                    cabangId = docRef.id,
+                    cabangName = cleanName
+                )
+            }
+            Result.success(
+                Cabang(
+                    id = docRef.id,
+                    warungId = WARUNG_ID,
+                    nama = cleanName,
+                    alamat = cleanAlamat,
+                    telepon = cleanTelp,
+                    kepalaStruk = cleanHeader,
+                    aktif = aktif
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCabangIfEmpty(
+        cabang: Cabang,
+        actorRole: UserRole
+    ): Result<Unit> {
+        val path = "cabang/${cabang.id}"
+        return try {
+            requireUserId()
+            require(actorRole == UserRole.CEO) { "Hanya CEO yang dapat menghapus cabang." }
+            require(cabang.id != DEFAULT_CABANG_ID) { "Cabang utama tidak dapat dihapus permanen." }
+            require(!cabang.aktif) { "Nonaktifkan cabang terlebih dahulu sebelum menghapus." }
+
+            val hasTx = !db.collection("transactions").whereEqualTo("cabangId", cabang.id).limit(1).get().await().isEmpty
+            val hasOrders = !db.collection("sales_orders").whereEqualTo("cabangId", cabang.id).limit(1).get().await().isEmpty
+            val hasClosings = !db.collection("cash_closings").whereEqualTo("cabangId", cabang.id).limit(1).get().await().isEmpty
+            val hasDebts = !db.collection("debts").whereEqualTo("cabangId", cabang.id).limit(1).get().await().isEmpty
+            require(!hasTx && !hasOrders && !hasClosings && !hasDebts) {
+                "Cabang yang sudah memiliki transaksi tidak boleh dihapus permanen. Biarkan berstatus Nonaktif."
+            }
+
+            db.collection("cabang").document(cabang.id).delete().await()
+            logActivity("KELOLA_CABANG", "Hapus cabang kosong: ${cabang.nama}", actorRole, cabangId = cabang.id, cabangName = cabang.nama)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -295,16 +559,26 @@ class WarungRepository(
         )
     }
 
-    fun observeTransactions(role: UserRole, todayKey: String): Flow<List<WarungTransaction>> = flow {
+    fun observeTransactions(
+        role: UserRole,
+        todayKey: String,
+        cabangId: String = DEFAULT_CABANG_ID
+    ): Flow<List<WarungTransaction>> = flow {
         val uid = requireUserId()
         val path = "transactions"
-        val query = if (role == UserRole.STAF) {
-            db.collection("transactions")
-                .whereEqualTo("dateKey", todayKey)
-                .whereEqualTo("deletedAtMillis", 0L)
-                .whereEqualTo("entryKind", EntryKind.OPERASIONAL.value)
-        } else {
-            db.collection("transactions")
+        val baseCol = db.collection("transactions")
+        val query = when {
+            role == UserRole.STAF -> {
+                baseCol
+                    .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+                    .whereEqualTo("dateKey", todayKey)
+                    .whereEqualTo("deletedAtMillis", 0L)
+                    .whereEqualTo("entryKind", EntryKind.OPERASIONAL.value)
+            }
+            cabangId != ALL_CABANG_ID -> {
+                baseCol.whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+            }
+            else -> baseCol
         }
 
         emitAll(
@@ -325,13 +599,24 @@ class WarungRepository(
         )
     }
 
-    fun observeCashClosings(role: UserRole, todayKey: String): Flow<List<CashClosingRecord>> = flow {
+    fun observeCashClosings(
+        role: UserRole,
+        todayKey: String,
+        cabangId: String = DEFAULT_CABANG_ID
+    ): Flow<List<CashClosingRecord>> = flow {
         val uid = requireUserId()
         val path = "cash_closings"
-        val query = if (role == UserRole.STAF) {
-            db.collection("cash_closings").whereEqualTo("dateKey", todayKey)
-        } else {
-            db.collection("cash_closings")
+        val baseCol = db.collection("cash_closings")
+        val query = when {
+            role == UserRole.STAF -> {
+                baseCol
+                    .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+                    .whereEqualTo("dateKey", todayKey)
+            }
+            cabangId != ALL_CABANG_ID -> {
+                baseCol.whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+            }
+            else -> baseCol
         }
 
         emitAll(
@@ -349,11 +634,16 @@ class WarungRepository(
         )
     }
 
-    fun observeDebts(): Flow<List<DebtRecord>> = flow {
+    fun observeDebts(cabangId: String = DEFAULT_CABANG_ID): Flow<List<DebtRecord>> = flow {
         val uid = requireUserId()
         val path = "debts"
-        emitAll(
+        val query = if (cabangId != ALL_CABANG_ID) {
+            db.collection("debts").whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+        } else {
             db.collection("debts")
+        }
+        emitAll(
+            query
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
@@ -370,11 +660,16 @@ class WarungRepository(
         )
     }
 
-    fun observeActivityLogs(): Flow<List<ActivityLogEntry>> = flow {
+    fun observeActivityLogs(cabangId: String = ALL_CABANG_ID): Flow<List<ActivityLogEntry>> = flow {
         val uid = requireUserId()
         val path = "activity_logs"
-        emitAll(
+        val query = if (cabangId != ALL_CABANG_ID && cabangId.isNotBlank()) {
+            db.collection("activity_logs").whereEqualTo("cabangId", cabangId)
+        } else {
             db.collection("activity_logs")
+        }
+        emitAll(
+            query
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
@@ -388,21 +683,30 @@ class WarungRepository(
         )
     }
 
-    fun observeNotifications(role: UserRole): Flow<List<WarungNotification>> {
+    fun observeNotifications(
+        role: UserRole,
+        cabangId: String = ALL_CABANG_ID
+    ): Flow<List<WarungNotification>> {
         if (role != UserRole.CEO && role != UserRole.OWNER) {
             return flowOf(emptyList())
         }
         return flow {
             val uid = requireUserId()
             val path = "notifications"
-            emitAll(
+            val query = if (role == UserRole.OWNER || (cabangId != ALL_CABANG_ID && cabangId.isNotBlank())) {
                 db.collection("notifications")
+                    .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+            } else {
+                db.collection("notifications")
+            }
+            emitAll(
+                query
                     .snapshots()
                     .map { snapshot ->
                         snapshot.toObjects(
                             WarungNotification::class.java,
                             DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                        ).sortedByDescending { it.createdAtMillis }.take(100)
+                        ).sortedByDescending { it.createdAtMillis }.take(120)
                     }
                     .catch { error ->
                         unwrapAndThrowFirestore(error, uid, OperationType.LIST, path)
@@ -572,7 +876,9 @@ class WarungRepository(
                         suffixText = "(Tempo ${Formatters.formatDateIndonesian(debt.dueDateKey)})",
                         targetKind = NotificationTargetKind.DEBT,
                         targetId = debt.id,
-                        actorRole = actorRole
+                        actorRole = actorRole,
+                        cabangId = debt.effectiveCabangId,
+                        cabangName = ""
                     )
                 }
             }
@@ -589,7 +895,9 @@ class WarungRepository(
         suffixText: String,
         targetKind: NotificationTargetKind,
         targetId: String,
-        actorRole: UserRole
+        actorRole: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID,
+        cabangName: String = ""
     ) {
         emitNotification(
             docId = null,
@@ -600,7 +908,9 @@ class WarungRepository(
             suffixText = suffixText,
             targetKind = targetKind,
             targetId = targetId,
-            actorRole = actorRole
+            actorRole = actorRole,
+            cabangId = cabangId,
+            cabangName = cabangName
         )
     }
 
@@ -613,13 +923,23 @@ class WarungRepository(
         suffixText: String,
         targetKind: NotificationTargetKind,
         targetId: String,
-        actorRole: UserRole
+        actorRole: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID,
+        cabangName: String = ""
     ) {
         try {
             if (auth.currentUser == null) return
             val email = requireVerifiedEmail()
             val name = currentDisplayName()
             val now = System.currentTimeMillis()
+            val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
+            val safeCabangName = cabangName.trim().take(60)
+            val rawPrefix = prefixText.trim()
+            val finalPrefix = if (safeCabangName.isNotBlank() && !rawPrefix.startsWith(safeCabangName)) {
+                "$safeCabangName • $rawPrefix".take(120)
+            } else {
+                rawPrefix.take(120)
+            }
             val ref = if (docId.isNullOrBlank()) {
                 db.collection("notifications").document()
             } else {
@@ -628,9 +948,11 @@ class WarungRepository(
             ref.set(
                 mapOf(
                     "warungId" to WARUNG_ID,
+                    "cabangId" to safeCabangId,
+                    "cabangName" to safeCabangName,
                     "kind" to kind.value,
                     "title" to title.trim().take(80),
-                    "prefixText" to prefixText.trim().take(120),
+                    "prefixText" to finalPrefix,
                     "amount" to amount.coerceIn(0L, 100_000_000_000L),
                     "suffixText" to suffixText.trim().take(160),
                     "targetKind" to targetKind.value,
@@ -654,7 +976,8 @@ class WarungRepository(
         parentKind: String,
         category: String,
         dateKey: String,
-        actorRole: UserRole
+        actorRole: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID
     ): Result<String> {
         var docPath = "lampiran"
         return try {
@@ -668,12 +991,14 @@ class WarungRepository(
             val effectiveDateKey = if (actorRole == UserRole.STAF) Formatters.todayDateKey() else dateKey
             val safeWidth = image.width.coerceIn(1, 1280)
             val safeHeight = image.height.coerceIn(1, 1280)
+            val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
             val now = System.currentTimeMillis()
             val docRef = db.collection("lampiran").document()
             docPath = docRef.path
             docRef.set(
                 mapOf(
                     "warungId" to WARUNG_ID,
+                    "cabangId" to safeCabangId,
                     "parentKind" to safeKind,
                     "category" to category.trim().take(40),
                     "mimeType" to "image/jpeg",
@@ -817,7 +1142,13 @@ class WarungRepository(
         }
     }
 
-    suspend fun logActivity(action: String, detail: String, actorRole: UserRole) {
+    suspend fun logActivity(
+        action: String,
+        detail: String,
+        actorRole: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID,
+        cabangName: String = ""
+    ) {
         try {
             if (auth.currentUser == null) return
             val email = requireVerifiedEmail()
@@ -826,6 +1157,8 @@ class WarungRepository(
             db.collection("activity_logs").document().set(
                 mapOf(
                     "warungId" to WARUNG_ID,
+                    "cabangId" to cabangId.ifBlank { DEFAULT_CABANG_ID },
+                    "cabangName" to cabangName.trim().take(60),
                     "action" to action.trim().take(50),
                     "detail" to detail.trim().take(300),
                     "actorEmail" to email,
@@ -845,7 +1178,8 @@ class WarungRepository(
         displayName: String,
         role: UserRole,
         active: Boolean = true,
-        actorRole: UserRole
+        actorRole: UserRole,
+        cabangIds: List<String> = listOf(DEFAULT_CABANG_ID)
     ): Result<Unit> {
         val cleanedEmail = targetEmail.trim().lowercase()
         val path = "users/$cleanedEmail"
@@ -858,6 +1192,11 @@ class WarungRepository(
             if (cleanedEmail == FIRST_CEO_EMAIL && (role != UserRole.CEO || !active)) {
                 throw IllegalArgumentException("CEO utama tidak dapat diturunkan atau dinonaktifkan.")
             }
+            val cleanCabangIds = when (role) {
+                UserRole.CEO -> emptyList()
+                UserRole.STAF -> listOf(cabangIds.firstOrNull { it.isNotBlank() } ?: DEFAULT_CABANG_ID)
+                UserRole.OWNER -> cabangIds.filter { it.isNotBlank() }.distinct().ifEmpty { listOf(DEFAULT_CABANG_ID) }
+            }
 
             val docRef = db.collection("users").document(cleanedEmail)
             val snap = docRef.get().await()
@@ -869,10 +1208,15 @@ class WarungRepository(
                         "role" to role.value,
                         "displayName" to cleanName,
                         "active" to active,
+                        "cabangIds" to cleanCabangIds,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
-                logActivity("KELOLA_AKUN", "Ubah peran $cleanedEmail menjadi ${role.label} (${if (active) "Aktif" else "Nonaktif"})", actorRole)
+                logActivity(
+                    "KELOLA_AKUN",
+                    "Ubah peran $cleanedEmail menjadi ${role.label} (${if (active) "Aktif" else "Nonaktif"}) • Cabang: ${if (cleanCabangIds.isEmpty()) "Semua" else cleanCabangIds.joinToString()}",
+                    actorRole
+                )
             } else {
                 docRef.set(
                     mapOf(
@@ -880,12 +1224,17 @@ class WarungRepository(
                         "role" to role.value,
                         "displayName" to cleanName,
                         "active" to active,
+                        "cabangIds" to cleanCabangIds,
                         "addedByEmail" to callerEmail,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
-                logActivity("KELOLA_AKUN", "Daftarkan $cleanedEmail sebagai ${role.label}", actorRole)
+                logActivity(
+                    "KELOLA_AKUN",
+                    "Daftarkan $cleanedEmail sebagai ${role.label} • Cabang: ${if (cleanCabangIds.isEmpty()) "Semua" else cleanCabangIds.joinToString()}",
+                    actorRole
+                )
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1047,7 +1396,9 @@ class WarungRepository(
         transactionAtMillis: Long,
         actorRole: UserRole,
         viaStaffMode: Boolean = false,
-        emitNotification: Boolean = true
+        emitNotification: Boolean = true,
+        cabangId: String = DEFAULT_CABANG_ID,
+        cabangName: String = ""
     ): Result<WarungTransaction> {
         var docPath = "transactions"
         return try {
@@ -1059,6 +1410,7 @@ class WarungRepository(
             val docRef = db.collection("transactions").document()
             docPath = docRef.path
             val nowMillis = System.currentTimeMillis()
+            val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
             val cleanCat = category.trim().take(40)
             val cleanNote = note.trim().take(200)
             val cleanPlat = platformName.trim().take(40)
@@ -1066,6 +1418,7 @@ class WarungRepository(
 
             val payload = mapOf(
                 "warungId" to WARUNG_ID,
+                "cabangId" to safeCabangId,
                 "createdByUid" to uid,
                 "createdByEmail" to email,
                 "createdByName" to displayName,
@@ -1103,11 +1456,14 @@ class WarungRepository(
             logActivity(
                 action = when (entryKind) {
                     EntryKind.PINDAH_DANA -> "PINDAH_DANA"
+                    EntryKind.TRANSFER_CABANG -> "TRANSFER_CABANG"
                     EntryKind.PRIBADI -> "UANG_PRIBADI"
                     else -> "TAMBAH_TRANSAKSI"
                 },
                 detail = "${type.label} $cleanCat$detailPlat ${Formatters.formatRupiah(amount)} via ${paymentMethod.label}$staffModeSuffix",
-                actorRole = actorRole
+                actorRole = actorRole,
+                cabangId = safeCabangId,
+                cabangName = cabangName
             )
 
             if (emitNotification && entryKind == EntryKind.OPERASIONAL) {
@@ -1125,7 +1481,9 @@ class WarungRepository(
                     suffixText = "($bracketInfo) oleh $displayName$staffModeSuffix, $timeDot",
                     targetKind = NotificationTargetKind.TRANSACTION,
                     targetId = docRef.id,
-                    actorRole = actorRole
+                    actorRole = actorRole,
+                    cabangId = safeCabangId,
+                    cabangName = cabangName
                 )
             }
 
@@ -1133,6 +1491,7 @@ class WarungRepository(
                 WarungTransaction(
                     id = docRef.id,
                     warungId = WARUNG_ID,
+                    cabangId = safeCabangId,
                     createdByUid = uid,
                     createdByEmail = email,
                     createdByName = displayName,
@@ -1183,7 +1542,9 @@ class WarungRepository(
         lampiranIds: List<String> = emptyList(),
         dateKey: String,
         transactionAtMillis: Long,
-        actorRole: UserRole
+        actorRole: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID,
+        cabangName: String = ""
     ): Result<Unit> {
         var docPath = "transactions/$transactionId"
         return try {
@@ -1193,6 +1554,7 @@ class WarungRepository(
             require(transactionId.isNotBlank()) { "ID transaksi tidak valid." }
             validateTransactionFields(amount, category, note, receiptPhotoBase64, dateKey, transactionAtMillis)
             val cleanLampiranIds = lampiranIds.filter { it.isNotBlank() }.distinct().take(3)
+            val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
 
             val docRef = db.collection("transactions").document(transactionId)
             docPath = docRef.path
@@ -1222,7 +1584,9 @@ class WarungRepository(
             logActivity(
                 "UBAH_TRANSAKSI",
                 "Ubah ${type.label} $category menjadi ${Formatters.formatRupiah(amount)}",
-                actorRole
+                actorRole,
+                cabangId = safeCabangId,
+                cabangName = cabangName
             )
             val nowMillis = System.currentTimeMillis()
             val timeDot = Formatters.formatTimeDotFromMillis(nowMillis)
@@ -1236,7 +1600,9 @@ class WarungRepository(
                 suffixText = "($bracketInfo) oleh $displayName, $timeDot",
                 targetKind = NotificationTargetKind.TRANSACTION,
                 targetId = transactionId,
-                actorRole = actorRole
+                actorRole = actorRole,
+                cabangId = safeCabangId,
+                cabangName = cabangName
             )
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1254,7 +1620,9 @@ class WarungRepository(
         amount: Long = 0L,
         paymentMethod: String = "",
         actorRole: UserRole,
-        emitNotification: Boolean = true
+        emitNotification: Boolean = true,
+        cabangId: String = DEFAULT_CABANG_ID,
+        cabangName: String = ""
     ): Result<Unit> {
         val docPath = "transactions/$transactionId"
         return try {
@@ -1263,6 +1631,7 @@ class WarungRepository(
             val displayName = currentDisplayName()
             require(transactionId.isNotBlank()) { "ID transaksi tidak valid." }
             val now = System.currentTimeMillis()
+            val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
             db.collection("transactions").document(transactionId)
                 .update(
                     mapOf(
@@ -1276,7 +1645,7 @@ class WarungRepository(
                     )
                 )
                 .await()
-            logActivity("HAPUS_TRANSAKSI", "Hapus sementara: $summary", actorRole)
+            logActivity("HAPUS_TRANSAKSI", "Hapus sementara: $summary", actorRole, cabangId = safeCabangId, cabangName = cabangName)
             if (emitNotification) {
                 val timeDot = Formatters.formatTimeDotFromMillis(now)
                 val bracketInfo = if (paymentMethod.isNotBlank()) "($paymentMethod) " else ""
@@ -1288,7 +1657,9 @@ class WarungRepository(
                     suffixText = "${bracketInfo}oleh $displayName, $timeDot",
                     targetKind = NotificationTargetKind.TRANSACTION,
                     targetId = transactionId,
-                    actorRole = actorRole
+                    actorRole = actorRole,
+                    cabangId = safeCabangId,
+                    cabangName = cabangName
                 )
             }
             Result.success(Unit)
@@ -1306,7 +1677,9 @@ class WarungRepository(
         category: String = "Transaksi",
         amount: Long = 0L,
         paymentMethod: String = "",
-        actorRole: UserRole
+        actorRole: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID,
+        cabangName: String = ""
     ): Result<Unit> {
         val docPath = "transactions/$transactionId"
         return try {
@@ -1315,6 +1688,7 @@ class WarungRepository(
             val displayName = currentDisplayName()
             require(transactionId.isNotBlank()) { "ID transaksi tidak valid." }
             val now = System.currentTimeMillis()
+            val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
             db.collection("transactions").document(transactionId)
                 .update(
                     mapOf(
@@ -1328,7 +1702,7 @@ class WarungRepository(
                     )
                 )
                 .await()
-            logActivity("PULIHKAN_TRANSAKSI", "Pulihkan: $summary", actorRole)
+            logActivity("PULIHKAN_TRANSAKSI", "Pulihkan: $summary", actorRole, cabangId = safeCabangId, cabangName = cabangName)
             val timeDot = Formatters.formatTimeDotFromMillis(now)
             val bracketInfo = if (paymentMethod.isNotBlank()) "($paymentMethod) " else ""
             emitNotification(
@@ -1339,7 +1713,9 @@ class WarungRepository(
                 suffixText = "${bracketInfo}oleh $displayName, $timeDot",
                 targetKind = NotificationTargetKind.TRANSACTION,
                 targetId = transactionId,
-                actorRole = actorRole
+                actorRole = actorRole,
+                cabangId = safeCabangId,
+                cabangName = cabangName
             )
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1377,7 +1753,9 @@ class WarungRepository(
         actorRole: UserRole,
         viaStaffMode: Boolean = false,
         drawerInitial: Long = openingCash,
-        drawerAdjustmentNet: Long = 0L
+        drawerAdjustmentNet: Long = 0L,
+        cabangId: String = DEFAULT_CABANG_ID,
+        cabangName: String = ""
     ): Result<CashClosingRecord> {
         val docRef = db.collection("cash_closings").document()
         return try {
@@ -1386,6 +1764,7 @@ class WarungRepository(
             val name = currentDisplayName()
             require(openingCash in 0L..100_000_000_000L) { "Modal awal tidak valid." }
             require(actualCash in 0L..100_000_000_000L) { "Uang fisik tidak valid." }
+            val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
             val diff = actualCash - expectedCash
             val now = System.currentTimeMillis()
             val staffModeSuffix = if (viaStaffMode) " (via Mode Staf)" else ""
@@ -1393,6 +1772,7 @@ class WarungRepository(
             docRef.set(
                 mapOf(
                     "warungId" to WARUNG_ID,
+                    "cabangId" to safeCabangId,
                     "dateKey" to dateKey,
                     "openingCash" to openingCash,
                     "cashInToday" to cashInToday.coerceAtLeast(0L),
@@ -1416,7 +1796,9 @@ class WarungRepository(
             logActivity(
                 "TUTUP_KAS",
                 "Tutup kas $dateKey • Fisik ${Formatters.formatRupiah(actualCash)} (Selisih ${Formatters.formatRupiah(diff)})$staffModeSuffix",
-                actorRole
+                actorRole,
+                cabangId = safeCabangId,
+                cabangName = cabangName
             )
 
             if (diff != 0L) {
@@ -1429,7 +1811,9 @@ class WarungRepository(
                     suffixText = "($dateKey) oleh $name$staffModeSuffix, $timeDot",
                     targetKind = NotificationTargetKind.CASH_CLOSING,
                     targetId = docRef.id,
-                    actorRole = actorRole
+                    actorRole = actorRole,
+                    cabangId = safeCabangId,
+                    cabangName = cabangName
                 )
             }
 
@@ -1437,6 +1821,7 @@ class WarungRepository(
                 CashClosingRecord(
                     id = docRef.id,
                     warungId = WARUNG_ID,
+                    cabangId = safeCabangId,
                     dateKey = dateKey,
                     openingCash = openingCash,
                     cashInToday = cashInToday,
@@ -1471,7 +1856,9 @@ class WarungRepository(
         note: String,
         moveCashNow: Boolean,
         wallet: PaymentMethod,
-        actorRole: UserRole
+        actorRole: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID,
+        cabangName: String = ""
     ): Result<Unit> {
         val docRef = db.collection("debts").document()
         return try {
@@ -1481,12 +1868,14 @@ class WarungRepository(
             val cleanedName = personName.trim().take(80)
             require(cleanedName.isNotBlank()) { "Nama wajib diisi." }
             require(totalAmount in 1L..100_000_000_000L) { "Nominal harus lebih dari Rp 0." }
+            val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
             val now = System.currentTimeMillis()
             val disburseLabel = if (moveCashNow && kind == DebtKind.KASBON_KARYAWAN) wallet.label else ""
 
             docRef.set(
                 mapOf(
                     "warungId" to WARUNG_ID,
+                    "cabangId" to safeCabangId,
                     "kind" to kind.value,
                     "personName" to cleanedName,
                     "phone" to phone.trim().take(30),
@@ -1506,7 +1895,13 @@ class WarungRepository(
                 )
             ).await()
 
-            logActivity("KASBON", "Catat ${kind.label}: $cleanedName (${Formatters.formatRupiah(totalAmount)})", actorRole)
+            logActivity(
+                "KASBON",
+                "Catat ${kind.label}: $cleanedName (${Formatters.formatRupiah(totalAmount)})",
+                actorRole,
+                cabangId = safeCabangId,
+                cabangName = cabangName
+            )
 
             if (moveCashNow && kind == DebtKind.KASBON_KARYAWAN) {
                 addTransaction(
@@ -1518,7 +1913,9 @@ class WarungRepository(
                     note = "Pencairan kasbon: $cleanedName${if (note.isNotBlank()) " - $note" else ""}".take(200),
                     dateKey = Formatters.todayDateKey(),
                     transactionAtMillis = now,
-                    actorRole = actorRole
+                    actorRole = actorRole,
+                    cabangId = safeCabangId,
+                    cabangName = cabangName
                 )
             }
 
@@ -1590,7 +1987,8 @@ class WarungRepository(
                 note = "$actionLabel${if (note.isNotBlank()) " ($note)" else ""}".take(200),
                 dateKey = todayKey,
                 transactionAtMillis = now,
-                actorRole = actorRole
+                actorRole = actorRole,
+                cabangId = debt.effectiveCabangId
             )
 
             Result.success(Unit)
@@ -1623,11 +2021,25 @@ class WarungRepository(
         val qrisPayload: String = ""
     )
 
-    fun observeQrisSetting(): Flow<QrisSettingData?> = flow {
+    fun observeQrisSetting(cabangId: String = DEFAULT_CABANG_ID): Flow<QrisSettingData?> = flow {
         val uid = requireUserId()
-        val path = "warung_settings/qris"
-        emitAll(
-            db.collection("warung_settings").document("qris")
+        val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }.let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+        val docId = "qris_$safeCabangId"
+        val path = "warung_settings/$docId"
+        val scopedFlow = db.collection("warung_settings").document(docId)
+            .snapshots()
+            .map { snapshot ->
+                if (!snapshot.exists()) null
+                else QrisSettingData(
+                    imageBase64 = snapshot.getString("dataBase64").orEmpty(),
+                    qrisPayload = snapshot.getString("qrisPayload").orEmpty()
+                )
+            }
+            .catch { error ->
+                unwrapAndThrowFirestore(error, uid, OperationType.GET, path)
+            }
+        if (safeCabangId == DEFAULT_CABANG_ID) {
+            val legacyFlow = db.collection("warung_settings").document("qris")
                 .snapshots()
                 .map { snapshot ->
                     if (!snapshot.exists()) null
@@ -1636,21 +2048,25 @@ class WarungRepository(
                         qrisPayload = snapshot.getString("qrisPayload").orEmpty()
                     )
                 }
-                .catch { error ->
-                    unwrapAndThrowFirestore(error, uid, OperationType.GET, path)
-                }
-        )
+                .catch { emit(null) }
+            emitAll(combine(scopedFlow, legacyFlow) { scoped, legacy -> scoped ?: legacy })
+        } else {
+            emitAll(scopedFlow)
+        }
     }
 
-    fun observeQrisImageBase64(): Flow<String?> =
-        observeQrisSetting().map { it?.imageBase64?.takeIf { b -> b.isNotBlank() } }
+    fun observeQrisImageBase64(cabangId: String = DEFAULT_CABANG_ID): Flow<String?> =
+        observeQrisSetting(cabangId).map { it?.imageBase64?.takeIf { b -> b.isNotBlank() } }
 
     suspend fun saveQrisSetting(
         image: CompressedImageResult?,
         qrisPayload: String,
-        actorRole: UserRole
+        actorRole: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID
     ): Result<Unit> {
-        val path = "warung_settings/qris"
+        val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }.let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+        val docId = "qris_$safeCabangId"
+        val path = "warung_settings/$docId"
         return try {
             requireUserId()
             val email = requireVerifiedEmail()
@@ -1670,6 +2086,7 @@ class WarungRepository(
             }
             val data = mutableMapOf<String, Any>(
                 "warungId" to WARUNG_ID,
+                "cabangId" to safeCabangId,
                 "mimeType" to safeMime,
                 "dataBase64" to base64,
                 "byteSize" to byteSize,
@@ -1678,13 +2095,14 @@ class WarungRepository(
                 "updatedAtMillis" to System.currentTimeMillis(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            db.collection("warung_settings").document("qris")
+            db.collection("warung_settings").document(docId)
                 .set(data)
                 .await()
             logActivity(
                 "QRIS",
-                if (cleanPayload.isNotBlank()) "Memperbarui QRIS Dinamis Warung Nyanyak" else "Memperbarui gambar QRIS Warung Nyanyak",
-                actorRole
+                if (cleanPayload.isNotBlank()) "Memperbarui QRIS Dinamis ($safeCabangId)" else "Memperbarui gambar QRIS ($safeCabangId)",
+                actorRole,
+                cabangId = safeCabangId
             )
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1695,30 +2113,40 @@ class WarungRepository(
         }
     }
 
-    suspend fun saveQrisImage(image: CompressedImageResult, actorRole: UserRole): Result<Unit> =
-        saveQrisSetting(image = image, qrisPayload = "", actorRole = actorRole)
+    suspend fun saveQrisImage(
+        image: CompressedImageResult,
+        actorRole: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID
+    ): Result<Unit> = saveQrisSetting(image = image, qrisPayload = "", actorRole = actorRole, cabangId = cabangId)
 
-    suspend fun saveQrisPayloadOnly(qrisPayload: String, actorRole: UserRole): Result<Unit> {
-        val path = "warung_settings/qris"
+    suspend fun saveQrisPayloadOnly(
+        qrisPayload: String,
+        actorRole: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID
+    ): Result<Unit> {
+        val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }.let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+        val docId = "qris_$safeCabangId"
+        val path = "warung_settings/$docId"
         return try {
             requireUserId()
             val email = requireVerifiedEmail()
             val cleanPayload = qrisPayload.replace(Regex("[\\r\\n\\t]+"), "").trim()
             require(cleanPayload.length in 20..1024) { "Kode QRIS tidak valid (20–1024 karakter)." }
-            val docRef = db.collection("warung_settings").document("qris")
+            val docRef = db.collection("warung_settings").document(docId)
             val existing = docRef.get().await()
             if (existing.exists()) {
                 val mergeData = mapOf(
+                    "cabangId" to safeCabangId,
                     "qrisPayload" to cleanPayload,
                     "updatedByEmail" to email,
                     "updatedAtMillis" to System.currentTimeMillis(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 docRef.set(mergeData, SetOptions.merge()).await()
-                logActivity("QRIS", "Memperbarui kode QRIS Dinamis Warung Nyanyak", actorRole)
+                logActivity("QRIS", "Memperbarui kode QRIS Dinamis ($safeCabangId)", actorRole, cabangId = safeCabangId)
                 Result.success(Unit)
             } else {
-                saveQrisSetting(image = null, qrisPayload = cleanPayload, actorRole = actorRole)
+                saveQrisSetting(image = null, qrisPayload = cleanPayload, actorRole = actorRole, cabangId = safeCabangId)
             }
         } catch (e: CancellationException) {
             throw e
@@ -1728,12 +2156,20 @@ class WarungRepository(
         }
     }
 
-    suspend fun deleteQrisImage(actorRole: UserRole): Result<Unit> {
-        val path = "warung_settings/qris"
+    suspend fun deleteQrisImage(
+        actorRole: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID
+    ): Result<Unit> {
+        val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }.let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+        val docId = "qris_$safeCabangId"
+        val path = "warung_settings/$docId"
         return try {
             requireUserId()
-            db.collection("warung_settings").document("qris").delete().await()
-            logActivity("QRIS", "Menghapus gambar QRIS Warung Nyanyak", actorRole)
+            db.collection("warung_settings").document(docId).delete().await()
+            if (safeCabangId == DEFAULT_CABANG_ID) {
+                try { db.collection("warung_settings").document("qris").delete().await() } catch (_: Exception) {}
+            }
+            logActivity("QRIS", "Menghapus gambar QRIS ($safeCabangId)", actorRole, cabangId = safeCabangId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1743,33 +2179,52 @@ class WarungRepository(
         }
     }
 
-    fun observeDrawerFloat(): Flow<Long> = flow {
+    fun observeDrawerFloat(cabangId: String = DEFAULT_CABANG_ID): Flow<Long> = flow {
         val uid = requireUserId()
-        val path = "warung_settings/drawer_float"
-        emitAll(
-            db.collection("warung_settings").document("drawer_float")
+        val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }.let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+        val docId = "drawer_float_$safeCabangId"
+        val path = "warung_settings/$docId"
+        val scopedFlow = db.collection("warung_settings").document(docId)
+            .snapshots()
+            .map { snapshot ->
+                if (!snapshot.exists()) null
+                else snapshot.getLong("initialAmount")?.coerceAtLeast(0L) ?: 0L
+            }
+            .catch { error ->
+                unwrapAndThrowFirestore(error, uid, OperationType.GET, path)
+            }
+        if (safeCabangId == DEFAULT_CABANG_ID) {
+            val legacyFlow = db.collection("warung_settings").document("drawer_float")
                 .snapshots()
                 .map { snapshot ->
-                    if (!snapshot.exists()) 0L
+                    if (!snapshot.exists()) null
                     else snapshot.getLong("initialAmount")?.coerceAtLeast(0L) ?: 0L
                 }
-                .catch { error ->
-                    unwrapAndThrowFirestore(error, uid, OperationType.GET, path)
-                }
-        )
+                .catch { emit(null) }
+            emitAll(combine(scopedFlow, legacyFlow) { scoped, legacy -> scoped ?: legacy ?: 0L })
+        } else {
+            emitAll(scopedFlow.map { it ?: 0L })
+        }
     }
 
-    suspend fun saveDrawerInitialAmount(amount: Long, actorRole: UserRole): Result<Unit> {
-        val path = "warung_settings/drawer_float"
+    suspend fun saveDrawerInitialAmount(
+        amount: Long,
+        actorRole: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID
+    ): Result<Unit> {
+        val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }.let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+        val docId = "drawer_float_$safeCabangId"
+        val path = "warung_settings/$docId"
         return try {
             requireUserId()
             val email = requireVerifiedEmail()
             val name = currentDisplayName().take(80)
             require(amount in 0L..10_000_000_000L) { "Modal laci awal tidak valid." }
-            db.collection("warung_settings").document("drawer_float")
+            db.collection("warung_settings").document(docId)
                 .set(
                     mapOf(
                         "warungId" to WARUNG_ID,
+                        "cabangId" to safeCabangId,
                         "initialAmount" to amount,
                         "updatedByEmail" to email,
                         "updatedByName" to name,
@@ -1780,8 +2235,9 @@ class WarungRepository(
                 .await()
             logActivity(
                 "UANG_LACI",
-                "Atur modal laci awal menjadi ${Formatters.formatRupiah(amount)}",
-                actorRole
+                "Atur modal laci awal menjadi ${Formatters.formatRupiah(amount)} ($safeCabangId)",
+                actorRole,
+                cabangId = safeCabangId
             )
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1792,13 +2248,24 @@ class WarungRepository(
         }
     }
 
-    fun observeDrawerMovements(role: UserRole, todayKey: String): Flow<List<DrawerMovement>> = flow {
+    fun observeDrawerMovements(
+        role: UserRole,
+        todayKey: String,
+        cabangId: String = DEFAULT_CABANG_ID
+    ): Flow<List<DrawerMovement>> = flow {
         val uid = requireUserId()
         val path = "drawer_movements"
-        val query = if (role == UserRole.STAF) {
-            db.collection("drawer_movements").whereEqualTo("dateKey", todayKey)
-        } else {
-            db.collection("drawer_movements")
+        val baseCol = db.collection("drawer_movements")
+        val query = when {
+            role == UserRole.STAF -> {
+                baseCol
+                    .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+                    .whereEqualTo("dateKey", todayKey)
+            }
+            cabangId != ALL_CABANG_ID -> {
+                baseCol.whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+            }
+            else -> baseCol
         }
         emitAll(
             query.snapshots()
@@ -1819,7 +2286,8 @@ class WarungRepository(
         amount: Long,
         reason: String,
         dateKey: String,
-        actorRole: UserRole
+        actorRole: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID
     ): Result<Unit> {
         val docRef = db.collection("drawer_movements").document()
         return try {
@@ -1827,6 +2295,7 @@ class WarungRepository(
             val email = requireVerifiedEmail()
             val name = currentDisplayName().take(80)
             val cleanedReason = reason.trim().take(160)
+            val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }.let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
             require(amount in 1L..10_000_000_000L) { "Nominal harus lebih dari Rp 0." }
             require(cleanedReason.isNotBlank()) { "Alasan mutasi laci wajib diisi." }
             require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
@@ -1836,6 +2305,7 @@ class WarungRepository(
             docRef.set(
                 mapOf(
                     "warungId" to WARUNG_ID,
+                    "cabangId" to safeCabangId,
                     "kind" to kind.value,
                     "amount" to amount,
                     "reason" to cleanedReason,
@@ -1851,7 +2321,8 @@ class WarungRepository(
             logActivity(
                 "UANG_LACI",
                 "${kind.label} ${Formatters.formatRupiah(amount)} • $cleanedReason",
-                actorRole
+                actorRole,
+                cabangId = safeCabangId
             )
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1874,6 +2345,347 @@ class WarungRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeInterBranchTransfers(
+        role: UserRole,
+        cabangId: String = ALL_CABANG_ID
+    ): Flow<List<InterBranchTransfer>> {
+        if (role != UserRole.CEO && role != UserRole.OWNER) return flowOf(emptyList())
+        return flow {
+            val uid = requireUserId()
+            val path = "transfer_antar_cabang"
+            if (role == UserRole.CEO || cabangId == ALL_CABANG_ID) {
+                emitAll(
+                    db.collection("transfer_antar_cabang")
+                        .snapshots()
+                        .map { snapshot ->
+                            snapshot.toObjects(
+                                InterBranchTransfer::class.java,
+                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                            ).sortedWith(
+                                compareBy<InterBranchTransfer> { it.settled }
+                                    .thenByDescending { it.createdAtMillis }
+                            )
+                        }
+                        .catch { error ->
+                            unwrapAndThrowFirestore(error, uid, OperationType.LIST, path)
+                        }
+                )
+            } else {
+                val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
+                val outFlow = db.collection("transfer_antar_cabang")
+                    .whereEqualTo("fromCabangId", safeCabangId)
+                    .snapshots()
+                    .map { it.toObjects(InterBranchTransfer::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                    .catch { emit(emptyList()) }
+                val inFlow = db.collection("transfer_antar_cabang")
+                    .whereEqualTo("toCabangId", safeCabangId)
+                    .snapshots()
+                    .map { it.toObjects(InterBranchTransfer::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                    .catch { emit(emptyList()) }
+                emitAll(
+                    combine(outFlow, inFlow) { outList, inList ->
+                        (outList + inList)
+                            .distinctBy { it.id }
+                            .sortedWith(
+                                compareBy<InterBranchTransfer> { it.settled }
+                                    .thenByDescending { it.createdAtMillis }
+                            )
+                    }
+                )
+            }
+        }
+    }
+
+    suspend fun createInterBranchTransfer(
+        fromCabang: Cabang,
+        toCabang: Cabang,
+        fromWallet: PaymentMethod,
+        toWallet: PaymentMethod,
+        itemKind: TransferItemKind,
+        amount: Long,
+        reason: String,
+        dateKey: String,
+        actorRole: UserRole
+    ): Result<InterBranchTransfer> {
+        val transferRef = db.collection("transfer_antar_cabang").document()
+        return try {
+            val uid = requireUserId()
+            val email = requireVerifiedEmail()
+            val name = currentDisplayName().take(80)
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat melakukan transfer antar cabang."
+            }
+            require(fromCabang.id != toCabang.id) { "Cabang pengirim dan penerima harus berbeda." }
+            require(amount in 1L..100_000_000_000L) { "Nominal transfer harus lebih dari Rp 0." }
+            val cleanReason = reason.trim().take(200)
+            require(cleanReason.isNotBlank()) { "Alasan transfer antar cabang wajib diisi." }
+            val now = System.currentTimeMillis()
+            val batch = db.batch()
+
+            val transferPayload = mapOf(
+                "warungId" to WARUNG_ID,
+                "fromCabangId" to fromCabang.id,
+                "toCabangId" to toCabang.id,
+                "fromCabangName" to fromCabang.nama.take(60),
+                "toCabangName" to toCabang.nama.take(60),
+                "fromWallet" to fromWallet.label,
+                "toWallet" to toWallet.label,
+                "amount" to amount,
+                "paidAmount" to 0L,
+                "settled" to false,
+                "itemKind" to itemKind.value,
+                "reason" to cleanReason,
+                "dateKey" to dateKey,
+                "actorUid" to uid,
+                "actorEmail" to email,
+                "actorName" to name,
+                "actorRole" to actorRole.value,
+                "createdAtMillis" to now,
+                "settledAtMillis" to 0L,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            batch.set(transferRef, transferPayload)
+
+            // Transaksi keluar di cabang pengirim (bukan beban operasional / tidak masuk laba rugi)
+            val outTxRef = db.collection("transactions").document()
+            batch.set(
+                outTxRef,
+                mapOf(
+                    "warungId" to WARUNG_ID,
+                    "cabangId" to fromCabang.id,
+                    "createdByUid" to uid,
+                    "createdByEmail" to email,
+                    "createdByName" to name,
+                    "createdByRole" to actorRole.value,
+                    "updatedByEmail" to email,
+                    "updatedByName" to name,
+                    "entryKind" to EntryKind.TRANSFER_CABANG.value,
+                    "type" to TransactionType.PENGELUARAN.value,
+                    "amount" to amount,
+                    "grossAmount" to amount,
+                    "platformFee" to 0L,
+                    "platformName" to "",
+                    "feeInputMode" to FeeInputMode.NONE.value,
+                    "feeInputValue" to 0L,
+                    "category" to "Transfer Antar Cabang",
+                    "paymentMethod" to fromWallet.label,
+                    "targetPaymentMethod" to toWallet.label,
+                    "note" to "Kirim ke ${toCabang.nama} (${itemKind.label}): $cleanReason".take(200),
+                    "receiptPhotoBase64" to "",
+                    "lampiranIds" to emptyList<String>(),
+                    "viaStaffMode" to false,
+                    "dateKey" to dateKey,
+                    "transactionAtMillis" to now,
+                    "updatedAtMillis" to now,
+                    "deletedAtMillis" to 0L,
+                    "deletedByEmail" to "",
+                    "deletedByName" to "",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+
+            // Transaksi masuk di cabang penerima (bukan pemasukan operasional / tidak masuk laba rugi)
+            val inTxRef = db.collection("transactions").document()
+            batch.set(
+                inTxRef,
+                mapOf(
+                    "warungId" to WARUNG_ID,
+                    "cabangId" to toCabang.id,
+                    "createdByUid" to uid,
+                    "createdByEmail" to email,
+                    "createdByName" to name,
+                    "createdByRole" to actorRole.value,
+                    "updatedByEmail" to email,
+                    "updatedByName" to name,
+                    "entryKind" to EntryKind.TRANSFER_CABANG.value,
+                    "type" to TransactionType.PEMASUKAN.value,
+                    "amount" to amount,
+                    "grossAmount" to amount,
+                    "platformFee" to 0L,
+                    "platformName" to "",
+                    "feeInputMode" to FeeInputMode.NONE.value,
+                    "feeInputValue" to 0L,
+                    "category" to "Transfer Antar Cabang",
+                    "paymentMethod" to toWallet.label,
+                    "targetPaymentMethod" to fromWallet.label,
+                    "note" to "Terima dari ${fromCabang.nama} (${itemKind.label}): $cleanReason".take(200),
+                    "receiptPhotoBase64" to "",
+                    "lampiranIds" to emptyList<String>(),
+                    "viaStaffMode" to false,
+                    "dateKey" to dateKey,
+                    "transactionAtMillis" to now,
+                    "updatedAtMillis" to now,
+                    "deletedAtMillis" to 0L,
+                    "deletedByEmail" to "",
+                    "deletedByName" to "",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+
+            batch.commit().await()
+
+            logActivity(
+                "TRANSFER_CABANG",
+                "${fromCabang.nama} → ${toCabang.nama} ${Formatters.formatRupiah(amount)} (${itemKind.label}): $cleanReason",
+                actorRole,
+                cabangId = fromCabang.id,
+                cabangName = fromCabang.nama
+            )
+            Result.success(
+                InterBranchTransfer(
+                    id = transferRef.id,
+                    fromCabangId = fromCabang.id,
+                    toCabangId = toCabang.id,
+                    fromCabangName = fromCabang.nama,
+                    toCabangName = toCabang.nama,
+                    fromWallet = fromWallet.label,
+                    toWallet = toWallet.label,
+                    amount = amount,
+                    paidAmount = 0L,
+                    settled = false,
+                    itemKind = itemKind.value,
+                    reason = cleanReason,
+                    dateKey = dateKey,
+                    actorUid = uid,
+                    actorEmail = email,
+                    actorName = name,
+                    actorRole = actorRole.value,
+                    createdAtMillis = now
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, transferRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun settleInterBranchTransfer(
+        transfer: InterBranchTransfer,
+        actorRole: UserRole
+    ): Result<Unit> {
+        val path = "transfer_antar_cabang/${transfer.id}"
+        return try {
+            val uid = requireUserId()
+            val email = requireVerifiedEmail()
+            val name = currentDisplayName().take(80)
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat melunasi pinjaman antar cabang."
+            }
+            require(!transfer.settled && transfer.remainingAmount > 0L) { "Transfer ini sudah lunas." }
+            val remaining = transfer.remainingAmount
+            val now = System.currentTimeMillis()
+            val todayKey = Formatters.todayDateKey()
+            val batch = db.batch()
+
+            batch.update(
+                db.collection("transfer_antar_cabang").document(transfer.id),
+                mapOf(
+                    "paidAmount" to transfer.amount,
+                    "settled" to true,
+                    "settledAtMillis" to now,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+
+            // Arus balik: cabang penerima mengembalikan ke cabang pengirim
+            val outTxRef = db.collection("transactions").document()
+            batch.set(
+                outTxRef,
+                mapOf(
+                    "warungId" to WARUNG_ID,
+                    "cabangId" to transfer.toCabangId,
+                    "createdByUid" to uid,
+                    "createdByEmail" to email,
+                    "createdByName" to name,
+                    "createdByRole" to actorRole.value,
+                    "updatedByEmail" to email,
+                    "updatedByName" to name,
+                    "entryKind" to EntryKind.TRANSFER_CABANG.value,
+                    "type" to TransactionType.PENGELUARAN.value,
+                    "amount" to remaining,
+                    "grossAmount" to remaining,
+                    "platformFee" to 0L,
+                    "platformName" to "",
+                    "feeInputMode" to FeeInputMode.NONE.value,
+                    "feeInputValue" to 0L,
+                    "category" to "Pelunasan Antar Cabang",
+                    "paymentMethod" to transfer.toWallet,
+                    "targetPaymentMethod" to transfer.fromWallet,
+                    "note" to "Lunasi ke ${transfer.fromCabangName}: ${transfer.reason}".take(200),
+                    "receiptPhotoBase64" to "",
+                    "lampiranIds" to emptyList<String>(),
+                    "viaStaffMode" to false,
+                    "dateKey" to todayKey,
+                    "transactionAtMillis" to now,
+                    "updatedAtMillis" to now,
+                    "deletedAtMillis" to 0L,
+                    "deletedByEmail" to "",
+                    "deletedByName" to "",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+
+            val inTxRef = db.collection("transactions").document()
+            batch.set(
+                inTxRef,
+                mapOf(
+                    "warungId" to WARUNG_ID,
+                    "cabangId" to transfer.fromCabangId,
+                    "createdByUid" to uid,
+                    "createdByEmail" to email,
+                    "createdByName" to name,
+                    "createdByRole" to actorRole.value,
+                    "updatedByEmail" to email,
+                    "updatedByName" to name,
+                    "entryKind" to EntryKind.TRANSFER_CABANG.value,
+                    "type" to TransactionType.PEMASUKAN.value,
+                    "amount" to remaining,
+                    "grossAmount" to remaining,
+                    "platformFee" to 0L,
+                    "platformName" to "",
+                    "feeInputMode" to FeeInputMode.NONE.value,
+                    "feeInputValue" to 0L,
+                    "category" to "Pelunasan Antar Cabang",
+                    "paymentMethod" to transfer.fromWallet,
+                    "targetPaymentMethod" to transfer.toWallet,
+                    "note" to "Pelunasan dari ${transfer.toCabangName}: ${transfer.reason}".take(200),
+                    "receiptPhotoBase64" to "",
+                    "lampiranIds" to emptyList<String>(),
+                    "viaStaffMode" to false,
+                    "dateKey" to todayKey,
+                    "transactionAtMillis" to now,
+                    "updatedAtMillis" to now,
+                    "deletedAtMillis" to 0L,
+                    "deletedByEmail" to "",
+                    "deletedByName" to "",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+
+            batch.commit().await()
+            logActivity(
+                "TRANSFER_CABANG",
+                "Lunasi ${transfer.toCabangName} → ${transfer.fromCabangName} ${Formatters.formatRupiah(remaining)}",
+                actorRole,
+                cabangId = transfer.toCabangId,
+                cabangName = transfer.toCabangName
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

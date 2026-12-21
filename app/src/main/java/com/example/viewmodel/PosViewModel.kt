@@ -4,10 +4,14 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.PosGateway
+import com.example.model.ALL_CABANG_ID
 import com.example.model.AccessStatus
+import com.example.model.DEFAULT_CABANG_ID
+import com.example.model.DEFAULT_CABANG_NAME
 import com.example.model.DefaultMenuCategories
 import com.example.model.DiscountMode
 import com.example.model.FeeInputMode
+import com.example.model.MenuCabangOverride
 import com.example.model.MenuCategory
 import com.example.model.MenuItem
 import com.example.model.OrderItemLine
@@ -32,10 +36,13 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalCoroutinesApi::class)
 class PosViewModel(
     private val posRepository: PosGateway,
-    private val accessStatusFlow: StateFlow<AccessStatus>
+    private val accessStatusFlow: StateFlow<AccessStatus>,
+    private val selectedCabangIdFlow: StateFlow<String> = MutableStateFlow(DEFAULT_CABANG_ID),
+    private val selectedCabangNameFlow: StateFlow<String> = MutableStateFlow(DEFAULT_CABANG_NAME)
 ) : ViewModel() {
 
     private var menuSeedStarted = false
+    private var lastCartCabangId: String? = null
 
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
@@ -63,6 +70,14 @@ class PosViewModel(
                     menuSeedStarted = true
                     posRepository.ensureDefaultMenuCategoriesIfNeeded()
                 }
+            }
+        }
+        viewModelScope.launch {
+            selectedCabangIdFlow.collect { nextCabangId ->
+                if (lastCartCabangId != null && lastCartCabangId != nextCabangId && _cartItems.value.isNotEmpty()) {
+                    clearCart()
+                }
+                lastCartCabangId = nextCabangId
             }
         }
     }
@@ -135,6 +150,48 @@ class PosViewModel(
         initialValue = emptyList()
     )
 
+    val menuCabangOverridesState: StateFlow<Map<String, MenuCabangOverride>> = combine(
+        accessStatusFlow,
+        selectedCabangIdFlow
+    ) { status, cabangId -> status to cabangId }
+        .flatMapLatest { (status, cabangId) ->
+            if (status is AccessStatus.Authorized && cabangId != ALL_CABANG_ID) {
+                posRepository.observeMenuCabangOverrides(status.role, cabangId.ifBlank { DEFAULT_CABANG_ID })
+                    .catch { e ->
+                        Log.w(TAG, "Gagal memuat override menu cabang", e)
+                        emit(emptyMap())
+                    }
+            } else {
+                flowOf(emptyMap())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyMap()
+        )
+
+    /**
+     * Daftar menu efektif untuk cabang yang sedang dipilih: menerapkan harga, status tersedia,
+     * dan stok cabang jika diatur. Menu yang dinonaktifkan di cabang tetap ada di MenuProdukScreen
+     * agar admin bisa mengaktifkannya kembali; layar Kasir memfilter `enabled == true`.
+     */
+    val effectiveMenusForBranch: StateFlow<List<MenuItem>> = combine(
+        menusState,
+        menuCabangOverridesState,
+        selectedCabangIdFlow
+    ) { menus, overrides, cabangId ->
+        if (cabangId == ALL_CABANG_ID || overrides.isEmpty()) {
+            menus
+        } else {
+            menus.map { item -> item.withBranchOverride(overrides[item.id]) }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = emptyList()
+    )
+
     // Rahasia: hanya terisi jika CEO atau OWNER; Staf selalu menerima map kosong
     val menuCostsState: StateFlow<Map<String, Long>> = accessStatusFlow
         .flatMapLatest { status ->
@@ -150,10 +207,51 @@ class PosViewModel(
             initialValue = emptyMap()
         )
 
-    val salesOrdersState: StateFlow<List<SalesOrder>> = accessStatusFlow
-        .flatMapLatest { status ->
+    val menuCostsCabangState: StateFlow<Map<String, Long>> = combine(
+        accessStatusFlow,
+        selectedCabangIdFlow
+    ) { status, cabangId -> status to cabangId }
+        .flatMapLatest { (status, cabangId) ->
+            if (status is AccessStatus.Authorized &&
+                (status.role == UserRole.CEO || status.role == UserRole.OWNER) &&
+                cabangId != ALL_CABANG_ID
+            ) {
+                posRepository.observeMenuCostsCabang(status.role, cabangId.ifBlank { DEFAULT_CABANG_ID })
+            } else {
+                flowOf(emptyMap())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyMap()
+        )
+
+    val effectiveMenuCostsState: StateFlow<Map<String, Long>> = combine(
+        menuCostsState,
+        menuCostsCabangState
+    ) { base, branch ->
+        if (branch.isEmpty()) base else base + branch
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = emptyMap()
+    )
+
+    val salesOrdersState: StateFlow<List<SalesOrder>> = combine(
+        accessStatusFlow,
+        selectedCabangIdFlow
+    ) { status, cabangId -> status to cabangId }
+        .flatMapLatest { (status, cabangId) ->
             if (status is AccessStatus.Authorized) {
-                posRepository.observeSalesOrders(status.role, Formatters.todayDateKey())
+                val queryCabang = when (status.role) {
+                    UserRole.STAF -> status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
+                    UserRole.OWNER -> cabangId.takeIf { it in status.currentUser.assignedCabangIds() }
+                        ?: status.currentUser.assignedCabangIds().firstOrNull()
+                        ?: DEFAULT_CABANG_ID
+                    UserRole.CEO -> cabangId.ifBlank { DEFAULT_CABANG_ID }
+                }
+                posRepository.observeSalesOrders(status.role, Formatters.todayDateKey(), queryCabang)
                     .catch { e ->
                         Log.w(TAG, "Gagal memuat pesanan kasir", e)
                         emit(emptyList())
@@ -167,6 +265,66 @@ class PosViewModel(
             started = SharingStarted.WhileSubscribed(5000L),
             initialValue = emptyList()
         )
+
+    private fun effectiveWriteCabangId(): String {
+        val auth = accessStatusFlow.value as? AccessStatus.Authorized
+        val selected = selectedCabangIdFlow.value
+        return when {
+            auth?.role == UserRole.STAF -> auth.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
+            selected == ALL_CABANG_ID || selected.isBlank() -> DEFAULT_CABANG_ID
+            else -> selected
+        }
+    }
+
+    private fun effectiveWriteCabangName(): String {
+        val raw = selectedCabangNameFlow.value
+        return if (raw.isBlank() || raw.equals("Semua Cabang", ignoreCase = true)) {
+            if (effectiveWriteCabangId() == DEFAULT_CABANG_ID) DEFAULT_CABANG_NAME else effectiveWriteCabangId()
+        } else {
+            raw
+        }
+    }
+
+    fun saveMenuCabangOverride(
+        menuId: String,
+        cabangId: String,
+        enabled: Boolean,
+        sellPriceOverride: Long,
+        costPriceOverride: Long?,
+        available: Boolean,
+        trackStock: Boolean,
+        stockQty: Int,
+        lowStockThreshold: Int,
+        onSaved: () -> Unit = {}
+    ) {
+        val role = currentRole()
+        if (role != UserRole.CEO && role != UserRole.OWNER) {
+            _actionMessage.value = "Hanya CEO atau Owner yang dapat mengatur harga per cabang."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = posRepository.saveMenuCabangOverride(
+                menuId = menuId,
+                cabangId = cabangId,
+                enabled = enabled,
+                sellPriceOverride = sellPriceOverride,
+                costPriceOverride = costPriceOverride,
+                available = available,
+                trackStock = trackStock,
+                stockQty = stockQty,
+                lowStockThreshold = lowStockThreshold,
+                actorRole = role
+            )
+            _isSaving.value = false
+            res.onSuccess {
+                _actionMessage.value = "Pengaturan menu cabang tersimpan"
+                onSaved()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menyimpan pengaturan menu cabang"
+            }
+        }
+    }
 
     private fun currentRole(): UserRole {
         return (accessStatusFlow.value as? AccessStatus.Authorized)?.role ?: UserRole.STAF
@@ -388,7 +546,7 @@ class PosViewModel(
             return
         }
         if (delta > 0) {
-            val menu = menusState.value.firstOrNull { it.id == item.menuId }
+            val menu = effectiveMenusForBranch.value.firstOrNull { it.id == item.menuId }
             val existingTotalForMenu = current.filter { it.menuId == item.menuId }.sumOf { it.qty }
             if (menu != null && menu.trackStock && existingTotalForMenu + delta > menu.stockQty) {
                 _actionMessage.value = "Stok ${menu.name} tersisa ${menu.stockQty}."
@@ -470,7 +628,9 @@ class PosViewModel(
                 note = note,
                 lampiranIds = lampiranIds,
                 actorRole = currentRole(),
-                viaStaffMode = viaStaffMode
+                viaStaffMode = viaStaffMode,
+                cabangId = effectiveWriteCabangId(),
+                cabangName = effectiveWriteCabangName()
             )
             _isSaving.value = false
             res.onSuccess { savedDraft ->
@@ -538,9 +698,11 @@ class PosViewModel(
                 walletSplits = walletSplits,
                 note = note,
                 lampiranIds = lampiranIds,
-                menusSnapshot = menusState.value,
+                menusSnapshot = effectiveMenusForBranch.value.ifEmpty { menusState.value },
                 actorRole = role,
-                viaStaffMode = viaStaffMode
+                viaStaffMode = viaStaffMode,
+                cabangId = effectiveWriteCabangId(),
+                cabangName = effectiveWriteCabangName()
             )
             _isSaving.value = false
             res.onSuccess { paidOrder ->

@@ -67,6 +67,17 @@ data class MenuItem(
     val isOutOfStock: Boolean
         get() = !available || (trackStock && stockQty <= 0)
 
+    fun withBranchOverride(override: MenuCabangOverride?): MenuItem {
+        if (override == null) return this
+        return copy(
+            sellPrice = if (override.sellPriceOverride > 0L) override.sellPriceOverride else sellPrice,
+            available = override.available,
+            trackStock = override.trackStock,
+            stockQty = override.stockQty,
+            lowStockThreshold = override.lowStockThreshold
+        )
+    }
+
     fun parseVariantGroups(): List<MenuOptionGroup> {
         return try {
             val arr = JSONArray(variantsJson.ifBlank { "[]" })
@@ -196,6 +207,8 @@ data class OrderItemLine(
 data class SalesOrder(
     @DocumentId val id: String = "",
     val warungId: String = WARUNG_ID,
+    val cabangId: String = DEFAULT_CABANG_ID,
+    val cabangName: String = "",
     val receiptNumber: String = "",
     val status: String = OrderStatus.PAID.value,
     val orderType: String = OrderType.MAKAN_DI_TEMPAT.value,
@@ -236,6 +249,7 @@ data class SalesOrder(
     val orderTypeEnum: OrderType get() = OrderType.fromRaw(orderType)
     val discountModeEnum: DiscountMode get() = DiscountMode.fromRaw(discountMode)
     val feeModeEnum: FeeInputMode get() = FeeInputMode.fromRaw(feeInputMode)
+    val effectiveCabangId: String get() = cabangId.ifBlank { DEFAULT_CABANG_ID }
 
     val netAfterPlatformFee: Long
         get() = (finalTotal - platformFee).coerceAtLeast(0L)

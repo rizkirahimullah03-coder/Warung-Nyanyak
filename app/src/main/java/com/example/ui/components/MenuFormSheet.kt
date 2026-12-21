@@ -83,6 +83,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.MenuCabangOverride
 import com.example.model.MenuItem
 import com.example.model.MenuOptionChoice
 import com.example.model.MenuOptionGroup
@@ -126,7 +127,18 @@ fun MenuFormSheet(
         lowStockThreshold: Int,
         photoBase64: String,
         variantsJson: String
-    ) -> Unit
+    ) -> Unit,
+    branchName: String = "",
+    branchOverride: MenuCabangOverride? = null,
+    onSaveBranchOverride: ((
+        enabled: Boolean,
+        sellPriceOverride: Long,
+        costPriceOverride: Long,
+        available: Boolean,
+        trackStock: Boolean,
+        stockQty: Int,
+        lowStockThreshold: Int
+    ) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -168,6 +180,16 @@ fun MenuFormSheet(
 
     var validationError by remember(editingMenu) { mutableStateOf<String?>(null) }
     var attemptedSubmit by remember(editingMenu) { mutableStateOf(false) }
+
+    var branchEnabled by remember(editingMenu, branchOverride) {
+        mutableStateOf(branchOverride?.enabled ?: true)
+    }
+    var branchSellOverrideInput by remember(editingMenu, branchOverride) {
+        mutableStateOf(branchOverride?.sellPriceOverride?.takeIf { it > 0L }?.toString().orEmpty())
+    }
+    var branchCostOverrideInput by remember(editingMenu, initialCostPrice, branchOverride) {
+        mutableStateOf("")
+    }
 
     val variantGroups = remember(editingMenu) {
         mutableStateListOf<MenuOptionGroup>().apply {
@@ -648,6 +670,91 @@ fun MenuFormSheet(
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+
+            if (editingMenu != null && branchName.isNotBlank() && onSaveBranchOverride != null) {
+                HorizontalDivider()
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Pengaturan Khusus $branchName",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Nama, kategori, foto & varian dipakai bersama. Atur harga/ketersediaan khusus cabang ini (kosongkan = ikut harga umum).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Dijual di $branchName", style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = branchEnabled,
+                                onCheckedChange = { branchEnabled = it },
+                                modifier = Modifier.testTag("menu_branch_enabled_switch")
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = branchSellOverrideInput,
+                                onValueChange = { raw -> branchSellOverrideInput = raw.filter { it.isDigit() }.take(9).trimStart('0') },
+                                label = { Text("Harga Jual Cabang") },
+                                prefix = { Text("Rp ") },
+                                placeholder = { Text("Ikut umum") },
+                                visualTransformation = MenuRupiahTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("menu_branch_sell_price_input")
+                            )
+                            OutlinedTextField(
+                                value = branchCostOverrideInput,
+                                onValueChange = { raw -> branchCostOverrideInput = raw.filter { it.isDigit() }.take(9).trimStart('0') },
+                                label = { Text("Harga Modal Cabang") },
+                                prefix = { Text("Rp ") },
+                                placeholder = { Text("Opsional") },
+                                visualTransformation = MenuRupiahTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("menu_branch_cost_price_input")
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onSaveBranchOverride(
+                                    branchEnabled,
+                                    branchSellOverrideInput.toLongOrNull() ?: 0L,
+                                    branchCostOverrideInput.toLongOrNull() ?: 0L,
+                                    available,
+                                    trackStock,
+                                    stockQtyInput.toIntOrNull() ?: 0,
+                                    lowThresholdInput.toIntOrNull() ?: 5
+                                )
+                            },
+                            enabled = !isSaving,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("save_menu_branch_override_button")
+                        ) {
+                            Text("Simpan Khusus $branchName")
+                        }
+                    }
                 }
             }
 

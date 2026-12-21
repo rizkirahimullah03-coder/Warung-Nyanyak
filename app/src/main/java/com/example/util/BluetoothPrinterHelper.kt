@@ -16,6 +16,7 @@ import android.graphics.Rect
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.model.Cabang
 import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
 import com.example.model.EntryKind
@@ -267,11 +268,11 @@ object BluetoothPrinterHelper {
         }
     }
 
-    fun printPosOrderDirect(context: Context, order: SalesOrder): Result<Unit> {
+    fun printPosOrderDirect(context: Context, order: SalesOrder, cabang: Cabang? = null): Result<Unit> {
         val printer = getSavedPrinter(context)
             ?: return Result.failure(IllegalStateException("Printer belum terhubung"))
         val settings = PrinterSettingsManager.load(context)
-        val payload = buildPosOrderEscPos(context, order, settings)
+        val payload = buildPosOrderEscPos(context, order, settings, cabang)
         return printBytes(context, printer, payload)
     }
 
@@ -305,14 +306,13 @@ object BluetoothPrinterHelper {
     fun buildTestReceiptEscPos(
         context: Context,
         printerName: String,
-        settings: PrinterSettings = PrinterSettingsManager.load(context)
+        settings: PrinterSettings = PrinterSettingsManager.load(context),
+        cabang: Cabang? = null
     ): ByteArray {
         val buf = EscPosBuilder(settings.charWidth)
         buf.init()
         buf.appendLogo(context, settings.is80mm)
-        buf.centerBold("WARUNG NYANYAK")
-        buf.center("Struk Kasir Warung Nyanyak")
-        if (settings.storeAddress.isNotBlank()) buf.center(settings.storeAddress)
+        buf.appendBranchHeader(cabang, settings)
         buf.divider()
         buf.centerBold("TES CETAK BERHASIL")
         buf.pair("Printer", printerName.take(if (settings.is80mm) 28 else 18))
@@ -331,7 +331,8 @@ object BluetoothPrinterHelper {
     fun buildPosOrderEscPos(
         context: Context,
         order: SalesOrder,
-        settings: PrinterSettings = PrinterSettingsManager.load(context)
+        settings: PrinterSettings = PrinterSettingsManager.load(context),
+        cabang: Cabang? = null
     ): ByteArray {
         val items = order.parseItems()
         val splits = order.parsePayments()
@@ -341,6 +342,7 @@ object BluetoothPrinterHelper {
             OrderType.PRE_ORDER -> "Pre-Order (${Formatters.formatDateIndonesian(order.pickupDateKey)})"
             OrderType.BAWA_PULANG -> "Bawa Pulang"
         }
+        val branchDisplay = cabang?.nama?.ifBlank { null } ?: order.cabangName.ifBlank { null }
 
         val allCopies = ByteArrayOutputStream()
         repeat(settings.safeCopies) { copyIdx ->
@@ -350,12 +352,11 @@ object BluetoothPrinterHelper {
                 buf.openCashDrawer()
             }
             buf.appendLogo(context, settings.is80mm)
-            buf.centerBold("WARUNG NYANYAK")
-            buf.center("Struk Kasir Warung Nyanyak")
-            if (settings.storeAddress.isNotBlank()) buf.center(settings.storeAddress)
+            buf.appendBranchHeader(cabang, settings, fallbackBranchName = order.cabangName)
             buf.divider()
             buf.pair("No. Transaksi", order.receiptNumber)
             buf.pair("Tanggal/Jam", "${Formatters.formatDateIndonesian(order.dateKey)} ${Formatters.formatTimeFromMillis(order.orderAtMillis)}")
+            if (!branchDisplay.isNullOrBlank()) buf.pair("Cabang", branchDisplay)
             buf.pair("Jenis", typeText)
             buf.pair("Kasir", order.cashierName)
             if (settings.safeCopies > 1) {
@@ -412,16 +413,16 @@ object BluetoothPrinterHelper {
     fun buildTransactionEscPos(
         context: Context,
         tx: WarungTransaction,
-        settings: PrinterSettings = PrinterSettingsManager.load(context)
+        settings: PrinterSettings = PrinterSettingsManager.load(context),
+        cabang: Cabang? = null
     ): ByteArray {
         val buf = EscPosBuilder(settings.charWidth)
         buf.init()
         buf.appendLogo(context, settings.is80mm)
-        buf.centerBold("WARUNG NYANYAK")
-        buf.center("Struk Kasir Warung Nyanyak")
-        if (settings.storeAddress.isNotBlank()) buf.center(settings.storeAddress)
+        buf.appendBranchHeader(cabang, settings)
         buf.divider()
         buf.centerBold("STRUK TRANSAKSI")
+        if (!cabang?.nama.isNullOrBlank()) buf.pair("Cabang", cabang!!.nama)
         buf.pair("Tgl", Formatters.formatDateIndonesian(tx.dateKey))
         val jam = Formatters.formatTimeFromMillis(tx.transactionAtMillis)
         if (jam.isNotBlank()) buf.pair("Jam", jam)
@@ -454,7 +455,8 @@ object BluetoothPrinterHelper {
     fun buildCashClosingEscPos(
         context: Context,
         record: CashClosingRecord,
-        settings: PrinterSettings = PrinterSettingsManager.load(context)
+        settings: PrinterSettings = PrinterSettingsManager.load(context),
+        cabang: Cabang? = null
     ): ByteArray {
         val selisihLabel = when {
             record.difference == 0L -> "Pas (Rp 0)"
@@ -464,10 +466,10 @@ object BluetoothPrinterHelper {
         val buf = EscPosBuilder(settings.charWidth)
         buf.init()
         buf.appendLogo(context, settings.is80mm)
-        buf.centerBold("WARUNG NYANYAK")
-        buf.center("Struk Kasir Warung Nyanyak")
+        buf.appendBranchHeader(cabang, settings)
         buf.divider()
         buf.centerBold("LAPORAN TUTUP KAS")
+        if (!cabang?.nama.isNullOrBlank()) buf.center(cabang!!.nama)
         buf.center(Formatters.formatDateIndonesian(record.dateKey))
         buf.divider()
         buf.pair("Uang Laci Awal", Formatters.formatRupiah(record.openingCash))
@@ -496,17 +498,18 @@ object BluetoothPrinterHelper {
     fun buildDebtEscPos(
         context: Context,
         debt: DebtRecord,
-        settings: PrinterSettings = PrinterSettingsManager.load(context)
+        settings: PrinterSettings = PrinterSettingsManager.load(context),
+        cabang: Cabang? = null
     ): ByteArray {
         val statusText = if (debt.settled) "LUNAS" else "BELUM LUNAS"
         val payments = debt.parsePayments()
         val buf = EscPosBuilder(settings.charWidth)
         buf.init()
         buf.appendLogo(context, settings.is80mm)
-        buf.centerBold("WARUNG NYANYAK")
-        buf.center("Struk Kasir Warung Nyanyak")
+        buf.appendBranchHeader(cabang, settings)
         buf.divider()
         buf.centerBold("NOTA ${debt.debtKind.label.uppercase(Locale.ROOT)}")
+        if (!cabang?.nama.isNullOrBlank()) buf.center(cabang!!.nama)
         buf.divider()
         buf.pair("Nama", debt.personName)
         if (debt.phone.isNotBlank()) buf.pair("HP", debt.phone)
@@ -540,7 +543,9 @@ object BluetoothPrinterHelper {
         periodTitle: String,
         periodSubtitle: String,
         transactions: List<WarungTransaction>,
-        settings: PrinterSettings = PrinterSettingsManager.load(context)
+        settings: PrinterSettings = PrinterSettingsManager.load(context),
+        cabang: Cabang? = null,
+        branchLabel: String = ""
     ): ByteArray {
         val opTx = transactions.filter { it.entryKindEnum == EntryKind.OPERASIONAL && !it.softDeleted }
         val masuk = opTx.filter { it.transactionType == TransactionType.PEMASUKAN }.sumOf { it.amount }
@@ -552,10 +557,11 @@ object BluetoothPrinterHelper {
         val buf = EscPosBuilder(settings.charWidth)
         buf.init()
         buf.appendLogo(context, settings.is80mm)
-        buf.centerBold("WARUNG NYANYAK")
-        buf.center("Struk Kasir Warung Nyanyak")
+        buf.appendBranchHeader(cabang, settings, fallbackBranchName = branchLabel)
         buf.divider()
         buf.centerBold("LAPORAN ${periodTitle.uppercase(Locale.ROOT)}")
+        val effectiveLabel = branchLabel.ifBlank { cabang?.nama.orEmpty() }
+        if (effectiveLabel.isNotBlank()) buf.center(effectiveLabel)
         buf.center(periodSubtitle)
         buf.divider()
         buf.pair("Jumlah", "${opTx.size} tx")
@@ -654,6 +660,27 @@ object BluetoothPrinterHelper {
             alignCenter()
             out.write(encodeBitmapToEscPosRaster(bmp, maxWidthPx = if (is80mm) 192 else 152))
             out.write(byteArrayOf(0x0A))
+        }
+
+        fun appendBranchHeader(
+            cabang: Cabang?,
+            settings: PrinterSettings,
+            fallbackBranchName: String = ""
+        ) {
+            val headerTitle = cabang?.kepalaStruk?.trim()?.takeIf { it.isNotBlank() }
+                ?: if (fallbackBranchName.isNotBlank()) "WARUNG NYANYAK - $fallbackBranchName" else "WARUNG NYANYAK"
+            val branchName = cabang?.nama?.trim()?.takeIf { it.isNotBlank() } ?: fallbackBranchName.trim()
+            val address = cabang?.alamat?.trim()?.takeIf { it.isNotBlank() } ?: settings.storeAddress.trim()
+            val phone = cabang?.telepon?.trim().orEmpty()
+
+            centerBold(headerTitle.uppercase(Locale.ROOT))
+            if (branchName.isNotBlank() && !headerTitle.contains(branchName, ignoreCase = true)) {
+                center("Struk Kasir Warung Nyanyak - $branchName")
+            } else {
+                center("Struk Kasir Warung Nyanyak")
+            }
+            if (address.isNotBlank()) center(address)
+            if (phone.isNotBlank()) center("Telp: $phone")
         }
 
         fun centerBold(text: String) {

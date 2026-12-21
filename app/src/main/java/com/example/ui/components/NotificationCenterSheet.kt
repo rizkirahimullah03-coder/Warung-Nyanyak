@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +68,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.ALL_CABANG_ID
+import com.example.model.Cabang
 import com.example.model.NotificationKind
 import com.example.model.NotificationPreferences
 import com.example.model.WarungNotification
@@ -91,6 +95,9 @@ fun NotificationCenterSheet(
     onRequestPushPermission: () -> Unit,
     onOpenSystemSettings: () -> Unit = {},
     onSendTestNotification: () -> Unit = {},
+    cabangList: List<Cabang> = emptyList(),
+    selectedBranchFilter: String = ALL_CABANG_ID,
+    onSelectBranchFilter: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -184,6 +191,30 @@ fun NotificationCenterSheet(
                     onSendTestNotification = onSendTestNotification
                 )
             } else {
+                if (onSelectBranchFilter != null && cabangList.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedBranchFilter == ALL_CABANG_ID,
+                            onClick = { onSelectBranchFilter(ALL_CABANG_ID) },
+                            label = { Text("Semua") },
+                            modifier = Modifier.testTag("notif_filter_all")
+                        )
+                        cabangList.forEach { c ->
+                            FilterChip(
+                                selected = selectedBranchFilter == c.effectiveId,
+                                onClick = { onSelectBranchFilter(c.effectiveId) },
+                                label = { Text(c.displayName) },
+                                modifier = Modifier.testTag("notif_filter_${c.effectiveId}")
+                            )
+                        }
+                    }
+                }
                 if (unreadCount > 0) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -342,6 +373,20 @@ private fun NotificationCardItem(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (notification.cabangName.isNotBlank()) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = notification.cabangName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     if (!isRead) {
                         Box(
                             modifier = Modifier

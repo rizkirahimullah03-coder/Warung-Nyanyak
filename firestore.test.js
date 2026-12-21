@@ -1204,4 +1204,319 @@ test("Uang Laci (drawer_float, drawer_movements, PINDAH_DANA) enforces CEO/Owner
   );
 });
 
+test("Multi-Cabang: Staf Cabang 2 cannot read/write Cabang 1, single-branch Owner is locked, CEO manages all branches and transfer_antar_cabang", async () => {
+  const past = new Date(Date.now() - 5000);
+  const today = jakartaToday();
+  const stafC2Email = "staf.cabang2@gmail.com";
+  const stafC2Uid = "staf_c2_uid";
+  const ownerC1Email = "owner.cabang1@gmail.com";
+  const ownerC1Uid = "owner_c1_uid";
+
+  await seedUsers();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.collection("users").doc(stafC2Email).set({
+      email: stafC2Email,
+      role: "STAF",
+      displayName: "Staf Cabang 2",
+      active: true,
+      cabangIds: ["cabang_2"],
+      addedByEmail: CEO_EMAIL,
+      createdAt: past,
+      updatedAt: past,
+    });
+    await db.collection("users").doc(ownerC1Email).set({
+      email: ownerC1Email,
+      role: "OWNER",
+      displayName: "Owner Cabang 1",
+      active: true,
+      cabangIds: ["cabang_1"],
+      addedByEmail: CEO_EMAIL,
+      createdAt: past,
+      updatedAt: past,
+    });
+    await db.collection("cabang").doc("cabang_1").set({
+      warungId: "warung_nyanyak",
+      nama: "Cabang 1",
+      alamat: "Jl. Utama 1",
+      telepon: "08123456789",
+      kepalaStruk: "Warung Nyanyak Cabang 1",
+      aktif: true,
+      updatedAtMillis: Date.now() - 1000,
+      createdAt: past,
+      updatedAt: past,
+    });
+    await db.collection("cabang").doc("cabang_2").set({
+      warungId: "warung_nyanyak",
+      nama: "Cabang 2",
+      alamat: "Jl. Kedua 2",
+      telepon: "08123456780",
+      kepalaStruk: "Warung Nyanyak Cabang 2",
+      aktif: true,
+      updatedAtMillis: Date.now() - 1000,
+      createdAt: past,
+      updatedAt: past,
+    });
+  });
+
+  const ceo = ceoDb();
+  const stafC2 = testEnv.authenticatedContext(stafC2Uid, {
+    email: stafC2Email,
+    email_verified: true,
+  }).firestore();
+  const ownerC1 = testEnv.authenticatedContext(ownerC1Uid, {
+    email: ownerC1Email,
+    email_verified: true,
+  }).firestore();
+
+  const makeTx = (cabangId, uid, email, role, extra = {}) => ({
+    warungId: "warung_nyanyak",
+    cabangId,
+    createdByUid: uid,
+    createdByEmail: email,
+    createdByName: role,
+    createdByRole: role,
+    updatedByEmail: email,
+    updatedByName: role,
+    entryKind: "OPERASIONAL",
+    type: "PEMASUKAN",
+    amount: 35000,
+    grossAmount: 35000,
+    platformFee: 0,
+    platformName: "",
+    feeInputMode: "",
+    feeInputValue: 0,
+    category: "Makanan",
+    paymentMethod: "Tunai",
+    targetPaymentMethod: "",
+    note: "Tes cabang",
+    receiptPhotoBase64: "",
+    dateKey: today,
+    transactionAtMillis: Date.now() - 500,
+    updatedAtMillis: Date.now() - 500,
+    deletedAtMillis: 0,
+    deletedByEmail: "",
+    deletedByName: "",
+    createdAt: past,
+    updatedAt: past,
+    ...extra,
+  });
+
+  // CEO seeds Cabang 1 & Cabang 2 transactions, settings, and costs
+  await assertSucceeds(
+    ceo.collection("transactions").doc("tx_c1").set(makeTx("cabang_1", CEO_UID, CEO_EMAIL, "CEO"))
+  );
+  await assertSucceeds(
+    ceo.collection("transactions").doc("tx_c2").set(makeTx("cabang_2", CEO_UID, CEO_EMAIL, "CEO"))
+  );
+  await assertSucceeds(
+    ceo.collection("warung_settings").doc("drawer_float_cabang_1").set({
+      warungId: "warung_nyanyak",
+      cabangId: "cabang_1",
+      initialAmount: 200000,
+      updatedByEmail: CEO_EMAIL,
+      updatedByName: "Rizki CEO",
+      updatedAtMillis: Date.now() - 500,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    ceo.collection("warung_settings").doc("drawer_float_cabang_2").set({
+      warungId: "warung_nyanyak",
+      cabangId: "cabang_2",
+      initialAmount: 150000,
+      updatedByEmail: CEO_EMAIL,
+      updatedByName: "Rizki CEO",
+      updatedAtMillis: Date.now() - 500,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    ceo.collection("sales_orders").doc("ord_c1").set({
+      warungId: "warung_nyanyak",
+      cabangId: "cabang_1",
+      receiptNumber: "WN-C1-01",
+      status: "PAID",
+      orderType: "BAWA_PULANG",
+      tableNumber: "",
+      platformName: "",
+      platformFee: 0,
+      feeInputMode: "",
+      feeInputValue: 0,
+      pickupDateKey: "",
+      downPayment: 0,
+      itemsJson: "[]",
+      subtotal: 25000,
+      discountMode: "",
+      discountValue: 0,
+      discountAmount: 0,
+      finalTotal: 25000,
+      paidAmount: 25000,
+      changeAmount: 0,
+      paymentMethod: "Tunai",
+      paymentsJson: "[]",
+      linkedTransactionIdsJson: "[]",
+      note: "",
+      cashierUid: CEO_UID,
+      cashierEmail: CEO_EMAIL,
+      cashierName: "Rizki CEO",
+      cashierRole: "CEO",
+      dateKey: today,
+      orderAtMillis: Date.now() - 500,
+      updatedAtMillis: Date.now() - 500,
+      cancelledByName: "",
+      cancelReason: "",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    ceo.collection("cash_closings").doc("cc_c1").set({
+      warungId: "warung_nyanyak",
+      cabangId: "cabang_1",
+      dateKey: today,
+      openingCash: 100000,
+      cashInToday: 25000,
+      cashOutToday: 0,
+      expectedCash: 125000,
+      actualCash: 125000,
+      difference: 0,
+      note: "",
+      createdByUid: CEO_UID,
+      createdByEmail: CEO_EMAIL,
+      createdByName: "Rizki CEO",
+      recordedAtMillis: Date.now() - 500,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    ceo.collection("menu_costs_cabang").doc("menu_ayam__cabang_1").set({
+      warungId: "warung_nyanyak",
+      menuId: "menu_ayam",
+      cabangId: "cabang_1",
+      costPrice: 12000,
+      updatedAtMillis: Date.now() - 500,
+      updatedAt: past,
+    })
+  );
+
+  // Staf Cabang 2 DENIED reading/writing Cabang 1 data everywhere
+  await assertFails(stafC2.collection("transactions").doc("tx_c1").get());
+  await assertFails(
+    stafC2.collection("transactions")
+      .where("cabangId", "==", "cabang_1")
+      .where("dateKey", "==", today)
+      .where("deletedAtMillis", "==", 0)
+      .where("entryKind", "==", "OPERASIONAL")
+      .get()
+  );
+  await assertFails(
+    stafC2.collection("transactions").doc("tx_c2_hack_c1").set(makeTx("cabang_1", stafC2Uid, stafC2Email, "STAF"))
+  );
+  await assertFails(stafC2.collection("sales_orders").doc("ord_c1").get());
+  await assertFails(stafC2.collection("cash_closings").doc("cc_c1").get());
+  await assertFails(stafC2.collection("warung_settings").doc("drawer_float_cabang_1").get());
+  await assertFails(stafC2.collection("menu_costs_cabang").doc("menu_ayam__cabang_1").get());
+
+  // Staf Cabang 2 ALLOWED reading/writing Cabang 2 only
+  await assertSucceeds(
+    stafC2.collection("transactions").doc("tx_c2_ok").set(makeTx("cabang_2", stafC2Uid, stafC2Email, "STAF"))
+  );
+  await assertSucceeds(
+    stafC2.collection("transactions")
+      .where("cabangId", "==", "cabang_2")
+      .where("dateKey", "==", today)
+      .where("deletedAtMillis", "==", 0)
+      .where("entryKind", "==", "OPERASIONAL")
+      .get()
+  );
+  await assertSucceeds(stafC2.collection("warung_settings").doc("drawer_float_cabang_2").get());
+
+  // Single-branch Owner Cabang 1 DENIED Cabang 2, ALLOWED Cabang 1
+  await assertSucceeds(ownerC1.collection("transactions").doc("tx_c1").get());
+  await assertSucceeds(ownerC1.collection("menu_costs_cabang").doc("menu_ayam__cabang_1").get());
+  await assertFails(ownerC1.collection("transactions").doc("tx_c2").get());
+  await assertFails(ownerC1.collection("warung_settings").doc("drawer_float_cabang_2").get());
+  await assertFails(
+    ownerC1.collection("menu_cabang").doc("menu_ayam__cabang_2").set({
+      warungId: "warung_nyanyak",
+      menuId: "menu_ayam",
+      cabangId: "cabang_2",
+      enabled: true,
+      sellPriceOverride: 20000,
+      available: true,
+      trackStock: false,
+      stockQty: 0,
+      lowStockThreshold: 5,
+      updatedAtMillis: Date.now() - 500,
+      updatedAt: past,
+    })
+  );
+
+  // CEO ALLOWED to manage cabang and create/settle transfer_antar_cabang
+  await assertSucceeds(
+    ceo.collection("cabang").doc("cabang_3").set({
+      warungId: "warung_nyanyak",
+      nama: "Cabang 3",
+      alamat: "Jl. Ketiga 3",
+      telepon: "0812000000",
+      kepalaStruk: "Warung Nyanyak Cabang 3",
+      aktif: true,
+      updatedAtMillis: Date.now() - 500,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    ceo.collection("transfer_antar_cabang").doc("ibt_1").set({
+      warungId: "warung_nyanyak",
+      fromCabangId: "cabang_1",
+      fromCabangName: "Cabang 1",
+      toCabangId: "cabang_2",
+      toCabangName: "Cabang 2",
+      fromWallet: "Tunai",
+      toWallet: "Tunai",
+      itemKind: "UANG",
+      amount: 50000,
+      paidAmount: 0,
+      reason: "Modal awal cabang 2",
+      dateKey: today,
+      settled: false,
+      settledAtMillis: 0,
+      outTransactionId: "tx_tf_out",
+      inTransactionId: "tx_tf_in",
+      actorUid: CEO_UID,
+      actorEmail: CEO_EMAIL,
+      actorName: "Rizki CEO",
+      actorRole: "CEO",
+      createdAtMillis: Date.now() - 500,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    ceo.collection("transfer_antar_cabang").doc("ibt_1").update({
+      paidAmount: 50000,
+      settled: true,
+      settledAtMillis: Date.now(),
+      updatedAt: past,
+    })
+  );
+  await assertFails(stafC2.collection("transfer_antar_cabang").get());
+  await assertFails(
+    ownerC1.collection("cabang").doc("cabang_4").set({
+      warungId: "warung_nyanyak",
+      nama: "Cabang Liar",
+      alamat: "",
+      telepon: "",
+      kepalaStruk: "",
+      aktif: true,
+      updatedAtMillis: Date.now() - 500,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+});
+
 

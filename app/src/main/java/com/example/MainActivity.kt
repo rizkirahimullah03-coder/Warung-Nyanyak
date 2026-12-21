@@ -40,21 +40,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -117,7 +123,9 @@ import com.example.auth.signOut
 import com.example.data.PosRepository
 import com.example.data.WarungRepository
 import com.example.messaging.NotificationHelper
+import com.example.model.ALL_CABANG_ID
 import com.example.model.AccessStatus
+import com.example.model.Cabang
 import com.example.model.DrawerMovementKind
 import com.example.model.EntryKind
 import com.example.model.NotificationTargetKind
@@ -129,6 +137,7 @@ import com.example.model.UserRole
 import com.example.model.WarungNotification
 import com.example.model.WarungTransaction
 import com.example.ui.components.AccessManagerSheet
+import com.example.ui.components.CabangManagerDialog
 import com.example.ui.components.DrawerInitialModalDialog
 import com.example.ui.components.DrawerMovementDialog
 import com.example.ui.components.KasirCartSheet
@@ -143,6 +152,7 @@ import com.example.ui.components.StaffModeChangePinDialog
 import com.example.ui.components.StaffModePinSetupDialog
 import com.example.ui.components.StaffModeUnlockDialog
 import com.example.ui.components.TransactionFormSheet
+import com.example.ui.components.TransferAntarCabangDialog
 import com.example.ui.components.ViewerAttachmentItem
 import com.example.ui.screens.AccessDeniedScreen
 import com.example.ui.screens.AuthScreen
@@ -166,6 +176,7 @@ import com.example.util.PrintHelper
 import com.example.util.PrintPaperFormat
 import com.example.util.PrinterSettingsManager
 import com.example.util.ReceiptImageHelper
+import com.example.viewmodel.BranchAnalytics
 import com.example.viewmodel.HistoryTypeFilter
 import com.example.viewmodel.PosAnalytics
 import com.example.viewmodel.PosViewModel
@@ -301,7 +312,9 @@ private fun WarungAuthenticatedShell(
                 val db = WarungRepository.createOfflineReadyFirestore(app)
                 PosViewModel(
                     posRepository = PosRepository(WarungRepository(db), db),
-                    accessStatusFlow = viewModel.accessStatus
+                    accessStatusFlow = viewModel.accessStatus,
+                    selectedCabangIdFlow = viewModel.selectedCabangId,
+                    selectedCabangNameFlow = viewModel.selectedCabangLabel
                 )
             }
         }
@@ -337,6 +350,13 @@ private fun WarungAuthenticatedShell(
     val notifications by viewModel.notificationsState.collectAsStateWithLifecycle()
     val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
     val notificationPrefs by viewModel.notificationPrefsState.collectAsStateWithLifecycle()
+    val cabangList by viewModel.cabangListState.collectAsStateWithLifecycle()
+    val selectedCabangId by viewModel.selectedCabangId.collectAsStateWithLifecycle()
+    val selectedCabang by viewModel.selectedCabang.collectAsStateWithLifecycle()
+    val isAllCabangSelected by viewModel.isAllCabangSelected.collectAsStateWithLifecycle()
+    val selectedCabangLabel by viewModel.selectedCabangLabel.collectAsStateWithLifecycle()
+    val interBranchTransfers by viewModel.interBranchTransfersState.collectAsStateWithLifecycle()
+    val notificationBranchFilter by viewModel.notificationBranchFilter.collectAsStateWithLifecycle()
 
     val balancesVisible by viewModel.balancesVisible.collectAsStateWithLifecycle()
     val balanceCountdown by viewModel.balanceCountdownSeconds.collectAsStateWithLifecycle()
@@ -345,8 +365,9 @@ private fun WarungAuthenticatedShell(
     val posActionMessage by posViewModel.actionMessage.collectAsStateWithLifecycle()
     val isPosSaving by posViewModel.isSaving.collectAsStateWithLifecycle()
     val menuFormError by posViewModel.menuFormError.collectAsStateWithLifecycle()
-    val menus by posViewModel.menusState.collectAsStateWithLifecycle()
-    val menuCosts by posViewModel.menuCostsState.collectAsStateWithLifecycle()
+    val menus by posViewModel.effectiveMenusForBranch.collectAsStateWithLifecycle()
+    val menuCabangOverrides by posViewModel.menuCabangOverridesState.collectAsStateWithLifecycle()
+    val menuCosts by posViewModel.effectiveMenuCostsState.collectAsStateWithLifecycle()
     val menuCategories by posViewModel.menuCategoriesState.collectAsStateWithLifecycle()
     val salesOrders by posViewModel.salesOrdersState.collectAsStateWithLifecycle()
     val cartItems by posViewModel.cartItems.collectAsStateWithLifecycle()
@@ -470,6 +491,9 @@ private fun WarungAuthenticatedShell(
             var pendingActionAfterPinSetup by remember { mutableStateOf<String?>(null) } // "ENTER", "ALWAYS_ON", or null
             var showStaffPinChangeDialog by remember { mutableStateOf(false) }
             var showStaffUnlockDialog by remember { mutableStateOf(false) }
+            var showBranchMenu by remember { mutableStateOf(false) }
+            var showCabangManagerDialog by remember { mutableStateOf(false) }
+            var showTransferCabangDialog by remember { mutableStateOf(false) }
 
             LaunchedEffect(currentRoute) {
                 if (currentRoute != ROUTE_KASIR && isKasirFullscreen) {
@@ -718,6 +742,127 @@ private fun WarungAuthenticatedShell(
                                     }
                                 }
                             )
+                            val assignedBranchIds = status.currentUser.assignedCabangIds()
+                            val switchableBranches = remember(cabangList, realRole, assignedBranchIds) {
+                                when (realRole) {
+                                    UserRole.CEO -> cabangList
+                                    UserRole.OWNER -> cabangList.filter { it.effectiveId in assignedBranchIds }
+                                    UserRole.STAF -> emptyList()
+                                }
+                            }
+                            val canSwitchBranch = !isStaffModeActive && (
+                                realRole == UserRole.CEO || (realRole == UserRole.OWNER && switchableBranches.size >= 2)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Box {
+                                    Surface(
+                                        onClick = { if (canSwitchBranch) showBranchMenu = true },
+                                        enabled = canSwitchBranch,
+                                        color = PutihBersih.copy(alpha = 0.16f),
+                                        contentColor = PutihBersih,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("header_branch_switcher")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Storefront,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = selectedCabangLabel,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (canSwitchBranch) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                                    contentDescription = "Pilih cabang",
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = showBranchMenu && canSwitchBranch,
+                                        onDismissRequest = { showBranchMenu = false }
+                                    ) {
+                                        if (realRole == UserRole.CEO) {
+                                            DropdownMenuItem(
+                                                text = { Text("Semua Cabang") },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Storefront,
+                                                        contentDescription = null
+                                                    )
+                                                },
+                                                trailingIcon = if (selectedCabangId == ALL_CABANG_ID) {
+                                                    { Icon(Icons.Outlined.Check, contentDescription = null) }
+                                                } else null,
+                                                onClick = {
+                                                    viewModel.selectCabang(ALL_CABANG_ID)
+                                                    showBranchMenu = false
+                                                },
+                                                modifier = Modifier.testTag("branch_option_all")
+                                            )
+                                            HorizontalDivider()
+                                        }
+                                        switchableBranches.forEach { cabang ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Column {
+                                                        Text(
+                                                            text = cabang.displayName,
+                                                            fontWeight = if (cabang.effectiveId == selectedCabangId) FontWeight.Bold else FontWeight.Normal
+                                                        )
+                                                        if (!cabang.aktif) {
+                                                            Text(
+                                                                text = "Nonaktif",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.error
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                trailingIcon = if (cabang.effectiveId == selectedCabangId) {
+                                                    { Icon(Icons.Outlined.Check, contentDescription = null) }
+                                                } else null,
+                                                onClick = {
+                                                    viewModel.selectCabang(cabang.effectiveId)
+                                                    showBranchMenu = false
+                                                },
+                                                modifier = Modifier.testTag("branch_option_${cabang.effectiveId}")
+                                            )
+                                        }
+                                    }
+                                }
+                                if (realRole == UserRole.CEO && !isStaffModeActive && cabangList.size >= 2) {
+                                    TextButton(
+                                        onClick = { showCabangManagerDialog = true },
+                                        modifier = Modifier.testTag("header_manage_branches_button")
+                                    ) {
+                                        Text(
+                                            text = "Kelola",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = PutihBersih.copy(alpha = 0.92f)
+                                        )
+                                    }
+                                }
+                            }
                             HorizontalDivider(thickness = 2.dp, color = palette.goldAccent)
                         }
                         }
@@ -1027,9 +1172,16 @@ private fun WarungAuthenticatedShell(
                                                         }
                                                     }
                                                 }
+                                                val kasirMenus = remember(menus, menuCabangOverrides, isAllCabangSelected) {
+                                                    if (isAllCabangSelected || menuCabangOverrides.isEmpty()) {
+                                                        menus
+                                                    } else {
+                                                        menus.filter { menuCabangOverrides[it.id]?.enabled != false }
+                                                    }
+                                                }
                                                 KasirScreen(
                                                     userRole = role,
-                                                    menus = menus,
+                                                    menus = kasirMenus,
                                                     visibleMenuCategories = visibleMenuCats,
                                                     cartItems = cartItems,
                                                     editingDraftOrder = editingDraftOrder,
@@ -1049,6 +1201,7 @@ private fun WarungAuthenticatedShell(
                                                     onDecrementMenuFromCart = posViewModel::decrementMenuFromCart,
                                                     isFullscreen = isKasirFullscreen,
                                                     onToggleFullscreen = { isKasirFullscreen = !isKasirFullscreen },
+                                                    branchName = selectedCabangLabel,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }
@@ -1101,6 +1254,34 @@ private fun WarungAuthenticatedShell(
 
                                         composable(ROUTE_LAPORAN) {
                                             if (role.canViewReportsAndHistory) {
+                                                val multiBranchSummary = remember(
+                                                    realRole,
+                                                    isAllCabangSelected,
+                                                    isStaffModeActive,
+                                                    cabangList,
+                                                    allTransactions,
+                                                    salesOrders,
+                                                    interBranchTransfers,
+                                                    reportPeriod,
+                                                    selectedDateKey,
+                                                    selectedMonthYear,
+                                                    selectedYear
+                                                ) {
+                                                    if (realRole == UserRole.CEO && isAllCabangSelected && !isStaffModeActive) {
+                                                        BranchAnalytics.buildMultiBranchSummary(
+                                                            cabangList = cabangList,
+                                                            allTransactions = allTransactions,
+                                                            allSalesOrders = salesOrders,
+                                                            interBranchTransfers = interBranchTransfers,
+                                                            period = reportPeriod,
+                                                            selectedDateKey = selectedDateKey,
+                                                            selectedMonthYear = selectedMonthYear,
+                                                            selectedYear = selectedYear
+                                                        )
+                                                    } else {
+                                                        null
+                                                    }
+                                                }
                                                 LaporanScreen(
                                                     userRole = role,
                                                     period = reportPeriod,
@@ -1133,7 +1314,13 @@ private fun WarungAuthenticatedShell(
                                                     onCancelOrReturnPosOrder = { order, targetStatus, reason ->
                                                         posViewModel.cancelOrReturnOrder(order, targetStatus, reason)
                                                     },
-                                                    onLogBackupDownload = viewModel::logBackupDownload
+                                                    onLogBackupDownload = viewModel::logBackupDownload,
+                                                    branchLabel = selectedCabangLabel,
+                                                    multiBranchSummary = multiBranchSummary,
+                                                    interBranchTransfers = interBranchTransfers,
+                                                    onSettleInterBranchTransfer = if ((realRole == UserRole.CEO || realRole == UserRole.OWNER) && !isStaffModeActive) {
+                                                        viewModel::settleInterBranchTransfer
+                                                    } else null
                                                 )
                                             }
                                         }
@@ -1232,7 +1419,32 @@ private fun WarungAuthenticatedShell(
                                                 isStaffModeActive = isStaffModeActive,
                                                 realRoleLabel = realRole.label,
                                                 onEnterStaffMode = requestEnterStaffMode,
-                                                onExitStaffMode = { showStaffUnlockDialog = true }
+                                                onExitStaffMode = { showStaffUnlockDialog = true },
+                                                branchName = selectedCabangLabel,
+                                                menuCabangOverrides = menuCabangOverrides,
+                                                onSaveBranchOverride = if (!isAllCabangSelected && !isStaffModeActive && (realRole == UserRole.CEO || realRole == UserRole.OWNER)) {
+                                                    { menuId, enabled, sellOv, costOv, avail, trackStk, stkQty, lowThr ->
+                                                        posViewModel.saveMenuCabangOverride(
+                                                            menuId = menuId,
+                                                            cabangId = selectedCabangId,
+                                                            enabled = enabled,
+                                                            sellPriceOverride = sellOv,
+                                                            costPriceOverride = if (costOv > 0L) costOv else null,
+                                                            available = avail,
+                                                            trackStock = trackStk,
+                                                            stockQty = stkQty,
+                                                            lowStockThreshold = lowThr
+                                                        )
+                                                    }
+                                                } else null,
+                                                canTransferBetweenBranches = !isStaffModeActive && cabangList.size >= 2 && (
+                                                    realRole == UserRole.CEO || status.currentUser.assignedCabangIds().size >= 2
+                                                ),
+                                                interBranchTransfers = interBranchTransfers,
+                                                onOpenInterBranchTransfer = { showTransferCabangDialog = true },
+                                                onSettleInterBranchTransfer = if (!isStaffModeActive && (realRole == UserRole.CEO || realRole == UserRole.OWNER)) {
+                                                    viewModel::settleInterBranchTransfer
+                                                } else null
                                             )
                                         }
                                     }
@@ -1371,6 +1583,22 @@ private fun WarungAuthenticatedShell(
                         showAccessSheet = false
                         showPrinterSettingsDialog = true
                     },
+                    cabangList = cabangList,
+                    onOpenCabangManager = if (realRole == UserRole.CEO) {
+                        {
+                            showAccessSheet = false
+                            showCabangManagerDialog = true
+                        }
+                    } else null,
+                    onSaveUserRoleWithBranches = { email, displayName, targetRole, active, cIds ->
+                        viewModel.saveUserRole(
+                            email = email,
+                            displayName = displayName,
+                            role = targetRole,
+                            active = active,
+                            cabangIds = cIds
+                        )
+                    },
                     onDismiss = { showAccessSheet = false }
                 )
             }
@@ -1466,6 +1694,9 @@ private fun WarungAuthenticatedShell(
                             NotificationHelper.openSystemNotificationSettings(context)
                         }
                     },
+                    cabangList = cabangList,
+                    selectedBranchFilter = notificationBranchFilter,
+                    onSelectBranchFilter = if (realRole == UserRole.CEO) viewModel::setNotificationBranchFilter else null,
                     onDismiss = { showNotificationsSheet = false }
                 )
             }
@@ -1547,7 +1778,7 @@ private fun WarungAuthenticatedShell(
                                 if (PrinterSettingsManager.isAutoPrintEnabled(context)) {
                                     scope.launch {
                                         val printRes = withContext(Dispatchers.IO) {
-                                            BluetoothPrinterHelper.printPosOrderDirect(context, paidOrder)
+                                            BluetoothPrinterHelper.printPosOrderDirect(context, paidOrder, cabang = selectedCabang)
                                         }
                                         if (printRes.isSuccess) {
                                             unprintedOrderBanner = null
@@ -1582,7 +1813,7 @@ private fun WarungAuthenticatedShell(
                         if (BluetoothPrinterHelper.getSavedPrinter(context) != null) {
                             scope.launch {
                                 val res = withContext(Dispatchers.IO) {
-                                    BluetoothPrinterHelper.printPosOrderDirect(context, order)
+                                    BluetoothPrinterHelper.printPosOrderDirect(context, order, cabang = selectedCabang)
                                 }
                                 if (res.isSuccess) {
                                     snackbarHostState.showSnackbar("Struk dicetak")
@@ -1617,7 +1848,8 @@ private fun WarungAuthenticatedShell(
                                 val tempPdf = PrintHelper.generatePosOrderPdf(
                                     context = context,
                                     order = targetOrder,
-                                    format = PrintPaperFormat.THERMAL_58MM
+                                    format = PrintPaperFormat.THERMAL_58MM,
+                                    cabang = selectedCabang
                                 )
                                 context.contentResolver.openOutputStream(destUri)?.use { out ->
                                     tempPdf.inputStream().use { input -> input.copyTo(out) }
@@ -1740,7 +1972,8 @@ private fun WarungAuthenticatedShell(
                                                 PrintHelper.generatePosOrderPdf(
                                                     context = context,
                                                     order = order,
-                                                    format = PrintPaperFormat.THERMAL_58MM
+                                                    format = PrintPaperFormat.THERMAL_58MM,
+                                                    cabang = selectedCabang
                                                 )
                                             }
                                             PrintHelper.printPdfFile(
@@ -1797,6 +2030,8 @@ private fun WarungAuthenticatedShell(
             printTarget?.let { target ->
                 PrintFormatDialog(
                     target = target,
+                    cabang = selectedCabang,
+                    branchLabel = selectedCabangLabel,
                     onOpenPrinterSettings = { showPrinterSettingsDialog = true },
                     onDismiss = { printTarget = null }
                 )
@@ -1805,6 +2040,62 @@ private fun WarungAuthenticatedShell(
             if (showPrinterSettingsDialog) {
                 PrinterSettingsDialog(
                     onDismiss = { showPrinterSettingsDialog = false }
+                )
+            }
+
+            if (showCabangManagerDialog && realRole == UserRole.CEO && !isStaffModeActive) {
+                CabangManagerDialog(
+                    cabangList = cabangList,
+                    isBusy = isSaving,
+                    onSaveCabang = { existingId, nama, alamat, telepon, kepalaStruk, aktif ->
+                        viewModel.saveCabang(
+                            existingId = existingId,
+                            nama = nama,
+                            alamat = alamat,
+                            telepon = telepon,
+                            kepalaStruk = kepalaStruk,
+                            aktif = aktif
+                        )
+                    },
+                    onDeleteCabang = { cabang ->
+                        viewModel.deleteCabang(cabang)
+                    },
+                    onDismiss = { showCabangManagerDialog = false }
+                )
+            }
+
+            if (showTransferCabangDialog && !isStaffModeActive && cabangList.size >= 2) {
+                val allowedTransferBranches = remember(cabangList, realRole, status.currentUser) {
+                    if (realRole == UserRole.CEO) {
+                        cabangList
+                    } else {
+                        val ids = status.currentUser.assignedCabangIds()
+                        cabangList.filter { it.effectiveId in ids }
+                    }
+                }
+                TransferAntarCabangDialog(
+                    cabangList = allowedTransferBranches,
+                    existingTransfers = interBranchTransfers,
+                    initialFromCabangId = selectedCabang?.effectiveId,
+                    isBusy = isSaving,
+                    onCreateTransfer = { fromCabang, toCabang, fromWallet, toWallet, itemKind, amount, reason, dateKey ->
+                        viewModel.recordInterBranchTransfer(
+                            fromCabang = fromCabang,
+                            toCabang = toCabang,
+                            fromWallet = fromWallet,
+                            toWallet = toWallet,
+                            itemKind = itemKind,
+                            amount = amount,
+                            reason = reason,
+                            dateKey = dateKey
+                        ) {
+                            showTransferCabangDialog = false
+                        }
+                    },
+                    onSettleTransfer = { transfer ->
+                        viewModel.settleInterBranchTransfer(transfer)
+                    },
+                    onDismiss = { showTransferCabangDialog = false }
                 )
             }
 

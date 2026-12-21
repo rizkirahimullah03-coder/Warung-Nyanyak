@@ -6,9 +6,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.WarungRepository
 import com.example.messaging.NotificationHelper
+import com.example.model.ALL_CABANG_ID
 import com.example.model.AccessStatus
 import com.example.model.ActivityLogEntry
+import com.example.model.Cabang
 import com.example.model.CashClosingRecord
+import com.example.model.DEFAULT_CABANG_ID
+import com.example.model.DEFAULT_CABANG_NAME
 import com.example.model.DebtKind
 import com.example.model.DebtRecord
 import com.example.model.DrawerMovement
@@ -16,11 +20,13 @@ import com.example.model.DrawerMovementKind
 import com.example.model.EntryKind
 import com.example.model.FIRST_CEO_EMAIL
 import com.example.model.FeeInputMode
+import com.example.model.InterBranchTransfer
 import com.example.model.MakolPlatform
 import com.example.model.NotificationPreferences
 import com.example.model.PaymentMethod
 import com.example.model.SalesOrder
 import com.example.model.TransactionType
+import com.example.model.TransferItemKind
 import com.example.model.UiState
 import com.example.model.UserRole
 import com.example.model.WarungAttachment
@@ -178,6 +184,17 @@ class WarungViewModel(
     private val _selectedYear = MutableStateFlow(Formatters.currentYear())
     val selectedYear: StateFlow<Int> = _selectedYear.asStateFlow()
 
+    private val _selectedCabangId = MutableStateFlow(
+        prefs.getString("selected_cabang_$normalizedEmail", DEFAULT_CABANG_ID)
+            ?.takeIf { it.isNotBlank() } ?: DEFAULT_CABANG_ID
+    )
+    val selectedCabangId: StateFlow<String> = _selectedCabangId.asStateFlow()
+
+    private val _notificationBranchFilter = MutableStateFlow(ALL_CABANG_ID)
+    val notificationBranchFilter: StateFlow<String> = _notificationBranchFilter.asStateFlow()
+
+    private var cabangSeedStarted = false
+
     init {
         if (isFirstCeo) {
             viewModelScope.launch {
@@ -255,6 +272,16 @@ class WarungViewModel(
                 repository.ensureDefaultCategoriesAndPlatformsIfNeeded()
             }
         }
+        if (!cabangSeedStarted && role == UserRole.CEO) {
+            cabangSeedStarted = true
+            viewModelScope.launch {
+                repository.ensureDefaultCabangAndMigrateIfNeeded(role)
+            }
+        }
+        val auth = accessStatus.value as? AccessStatus.Authorized
+        if (auth != null) {
+            ensureValidSelectedCabang(auth.currentUser, role)
+        }
         if (fcmSyncedForRole != role) {
             fcmSyncedForRole = role
             syncFcmForRole(role)
@@ -265,8 +292,38 @@ class WarungViewModel(
                 repository.logActivity(
                     action = "LOGIN",
                     detail = "Masuk ke aplikasi sebagai ${role.label}",
-                    actorRole = role
+                    actorRole = role,
+                    cabangId = effectiveWriteCabangId(),
+                    cabangName = effectiveWriteCabangName()
                 )
+            }
+        }
+    }
+
+    private fun ensureValidSelectedCabang(user: WarungUser, role: UserRole) {
+        val current = _selectedCabangId.value
+        when (role) {
+            UserRole.CEO -> {
+                if (current.isBlank()) {
+                    _selectedCabangId.value = DEFAULT_CABANG_ID
+                }
+            }
+            UserRole.STAF -> {
+                val fixed = user.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
+                if (current != fixed) {
+                    _selectedCabangId.value = fixed
+                    prefs.edit().putString("selected_cabang_$normalizedEmail", fixed).apply()
+                    hideBalancesNow()
+                }
+            }
+            UserRole.OWNER -> {
+                val allowed = user.assignedCabangIds()
+                if (current !in allowed) {
+                    val fallback = allowed.firstOrNull() ?: DEFAULT_CABANG_ID
+                    _selectedCabangId.value = fallback
+                    prefs.edit().putString("selected_cabang_$normalizedEmail", fallback).apply()
+                    hideBalancesNow()
+                }
             }
         }
     }
@@ -300,10 +357,96 @@ class WarungViewModel(
         }
     }
 
-    val transactionsState: StateFlow<UiState<List<WarungTransaction>>> = accessStatus
+    val cabangListState: StateFlow<List<Cabang>> = accessStatus
         .flatMapLatest { status ->
             if (status is AccessStatus.Authorized) {
-                repository.observeTransactions(status.role, Formatters.todayDateKey())
+                repository.observeCabangList(status.role, status.currentUser.assignedCabangIds())
+                    .onEach { list ->
+                        if (status.role != UserRole.CEO && list.isNotEmpty()) {
+                            val allowed = list.map { it.id }
+                            if (_selectedCabangId.value !in allowed) {
+                                _selectedCabangId.value = allowed.first()
+                                hideBalancesNow()
+                            }
+                        }
+                    }
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat daftar cabang", error)
+                        emit(listOf(Cabang(id = DEFAULT_CABANG_ID, nama = DEFAULT_CABANG_NAME, aktif = true)))
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
+
+    val selectedCabang: StateFlow<Cabang?> = combine(cabangListState, _selectedCabangId) { list, id ->
+        if (id == ALL_CABANG_ID) null else list.firstOrNull { it.id == id } ?: list.firstOrNull()
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = null
+    )
+
+    val isAllCabangSelected: StateFlow<Boolean> = combine(accessStatus, _selectedCabangId) { status, id ->
+        status is AccessStatus.Authorized && status.role == UserRole.CEO && id == ALL_CABANG_ID
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = false
+    )
+
+    val selectedCabangLabel: StateFlow<String> = combine(
+        accessStatus,
+        cabangListState,
+        _selectedCabangId
+    ) { status, list, id ->
+        val auth = status as? AccessStatus.Authorized
+        when {
+            auth?.role == UserRole.CEO && id == ALL_CABANG_ID -> "Semua Cabang"
+            else -> list.firstOrNull { it.id == id }?.nama
+                ?: if (id == DEFAULT_CABANG_ID) DEFAULT_CABANG_NAME else id
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = DEFAULT_CABANG_NAME
+    )
+
+    fun effectiveWriteCabangId(): String {
+        val id = _selectedCabangId.value
+        val auth = accessStatus.value as? AccessStatus.Authorized
+        return when {
+            auth?.role == UserRole.STAF -> auth.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
+            id == ALL_CABANG_ID || id.isBlank() -> cabangListState.value.firstOrNull { it.aktif }?.id ?: DEFAULT_CABANG_ID
+            else -> id
+        }
+    }
+
+    fun effectiveWriteCabangName(): String {
+        val id = effectiveWriteCabangId()
+        return cabangListState.value.firstOrNull { it.id == id }?.nama
+            ?: if (id == DEFAULT_CABANG_ID) DEFAULT_CABANG_NAME else id
+    }
+
+    val transactionsState: StateFlow<UiState<List<WarungTransaction>>> = combine(
+        accessStatus,
+        _selectedCabangId
+    ) { status, cabangId -> status to cabangId }
+        .flatMapLatest { (status, cabangId) ->
+            if (status is AccessStatus.Authorized) {
+                val queryCabang = when (status.role) {
+                    UserRole.STAF -> status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
+                    UserRole.OWNER -> cabangId.takeIf { it in status.currentUser.assignedCabangIds() }
+                        ?: status.currentUser.assignedCabangIds().firstOrNull()
+                        ?: DEFAULT_CABANG_ID
+                    UserRole.CEO -> cabangId.ifBlank { DEFAULT_CABANG_ID }
+                }
+                repository.observeTransactions(status.role, Formatters.todayDateKey(), queryCabang)
                     .map<List<WarungTransaction>, UiState<List<WarungTransaction>>> { UiState.Success(it) }
                     .catch { error ->
                         emitFirestoreError("Gagal memuat catatan transaksi.", error)
@@ -354,10 +497,16 @@ class WarungViewModel(
             initialValue = emptyList()
         )
 
-    val cashClosingsState: StateFlow<List<CashClosingRecord>> = accessStatus
-        .flatMapLatest { status ->
+    val cashClosingsState: StateFlow<List<CashClosingRecord>> = combine(
+        accessStatus,
+        _selectedCabangId
+    ) { status, cabangId -> status to cabangId }
+        .flatMapLatest { (status, cabangId) ->
             if (status is AccessStatus.Authorized) {
-                repository.observeCashClosings(status.role, Formatters.todayDateKey())
+                val queryCabang = if (status.role == UserRole.STAF) {
+                    status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
+                } else cabangId.ifBlank { DEFAULT_CABANG_ID }
+                repository.observeCashClosings(status.role, Formatters.todayDateKey(), queryCabang)
                     .catch { error ->
                         Log.w(TAG, "Gagal memuat riwayat tutup kas", error)
                         emit(emptyList())
@@ -372,12 +521,36 @@ class WarungViewModel(
             initialValue = emptyList()
         )
 
-    val debtsState: StateFlow<List<DebtRecord>> = accessStatus
-        .flatMapLatest { status ->
+    val debtsState: StateFlow<List<DebtRecord>> = combine(
+        accessStatus,
+        _selectedCabangId
+    ) { status, cabangId -> status to cabangId }
+        .flatMapLatest { (status, cabangId) ->
             if (status is AccessStatus.Authorized && status.role.canManageDebtsAndTransfers) {
-                repository.observeDebts()
+                repository.observeDebts(cabangId.ifBlank { DEFAULT_CABANG_ID })
                     .catch { error ->
                         Log.w(TAG, "Gagal memuat kasbon", error)
+                        emit(emptyList())
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    val interBranchTransfersState: StateFlow<List<InterBranchTransfer>> = combine(
+        accessStatus,
+        _selectedCabangId
+    ) { status, cabangId -> status to cabangId }
+        .flatMapLatest { (status, cabangId) ->
+            if (status is AccessStatus.Authorized && (status.role == UserRole.CEO || status.role == UserRole.OWNER)) {
+                repository.observeInterBranchTransfers(status.role, cabangId.ifBlank { DEFAULT_CABANG_ID })
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat transfer antar cabang", error)
                         emit(emptyList())
                     }
             } else {
@@ -408,10 +581,13 @@ class WarungViewModel(
             initialValue = emptyList()
         )
 
-    val activityLogsState: StateFlow<List<ActivityLogEntry>> = accessStatus
-        .flatMapLatest { status ->
+    val activityLogsState: StateFlow<List<ActivityLogEntry>> = combine(
+        accessStatus,
+        _selectedCabangId
+    ) { status, cabangId -> status to cabangId }
+        .flatMapLatest { (status, cabangId) ->
             if (status is AccessStatus.Authorized && status.role.canViewActivityLogs) {
-                repository.observeActivityLogs()
+                repository.observeActivityLogs(cabangId.ifBlank { ALL_CABANG_ID })
                     .catch { error ->
                         Log.w(TAG, "Gagal memuat log aktivitas", error)
                         emit(emptyList())
@@ -455,10 +631,18 @@ class WarungViewModel(
             initialValue = NotificationPreferences(id = normalizedEmail, email = normalizedEmail)
         )
 
-    private val rawNotificationsFlow = accessStatus
-        .flatMapLatest { status ->
+    private val rawNotificationsFlow = combine(
+        accessStatus,
+        _selectedCabangId
+    ) { status, cabangId -> status to cabangId }
+        .flatMapLatest { (status, cabangId) ->
             if (status is AccessStatus.Authorized && (status.role == UserRole.CEO || status.role == UserRole.OWNER)) {
-                repository.observeNotifications(status.role)
+                val notifScope = if (status.role == UserRole.CEO) {
+                    ALL_CABANG_ID
+                } else {
+                    cabangId.takeIf { it != ALL_CABANG_ID } ?: status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
+                }
+                repository.observeNotifications(status.role, notifScope)
                     .catch { error ->
                         Log.w(TAG, "Gagal memuat notifikasi", error)
                         emit(emptyList())
@@ -472,14 +656,19 @@ class WarungViewModel(
         rawNotificationsFlow,
         notificationPrefsState,
         accessStatus,
-        _staffModeActive
-    ) { notifications, notifPrefs, status, staffMode ->
+        _staffModeActive,
+        _notificationBranchFilter
+    ) { notifications, notifPrefs, status, staffMode, branchFilter ->
         val authStatus = status as? AccessStatus.Authorized
         if (authStatus == null || (authStatus.role != UserRole.CEO && authStatus.role != UserRole.OWNER)) {
             emptyList()
         } else {
-            val filtered = notifications.filter { notifPrefs.isEnabledFor(it.kindEnum) }
-            // Tampilkan heads-up banner di layar HP (dan bunyi) untuk pemberitahuan baru dari pengguna/perangkat lain
+            val branchFiltered = if (authStatus.role == UserRole.CEO && branchFilter != ALL_CABANG_ID) {
+                notifications.filter { it.effectiveCabangId == branchFilter }
+            } else {
+                notifications
+            }
+            val filtered = branchFiltered.filter { notifPrefs.isEnabledFor(it.kindEnum) }
             NotificationHelper.dispatchIncomingAlerts(
                 context = applicationContext,
                 role = authStatus.role,
@@ -504,10 +693,14 @@ class WarungViewModel(
             initialValue = 0
         )
 
-    val qrisSetting: StateFlow<WarungRepository.QrisSettingData?> = accessStatus
-        .flatMapLatest { status ->
+    val qrisSetting: StateFlow<WarungRepository.QrisSettingData?> = combine(
+        accessStatus,
+        _selectedCabangId
+    ) { status, cabangId -> status to cabangId }
+        .flatMapLatest { (status, cabangId) ->
             if (status is AccessStatus.Authorized) {
-                repository.observeQrisSetting()
+                val targetCabang = if (cabangId == ALL_CABANG_ID) DEFAULT_CABANG_ID else cabangId.ifBlank { DEFAULT_CABANG_ID }
+                repository.observeQrisSetting(targetCabang)
                     .catch { error ->
                         val firestoreError = generateSequence(error) { it.cause }
                             .filterIsInstance<FirebaseFirestoreException>()
@@ -534,10 +727,14 @@ class WarungViewModel(
             initialValue = null
         )
 
-    val drawerInitialAmount: StateFlow<Long> = accessStatus
-        .flatMapLatest { status ->
+    val drawerInitialAmount: StateFlow<Long> = combine(
+        accessStatus,
+        _selectedCabangId
+    ) { status, cabangId -> status to cabangId }
+        .flatMapLatest { (status, cabangId) ->
             if (status is AccessStatus.Authorized) {
-                repository.observeDrawerFloat()
+                val targetCabang = if (cabangId == ALL_CABANG_ID) DEFAULT_CABANG_ID else cabangId.ifBlank { DEFAULT_CABANG_ID }
+                repository.observeDrawerFloat(targetCabang)
                     .catch { error ->
                         Log.w(TAG, "Gagal memuat modal laci awal", error)
                         emit(0L)
@@ -552,10 +749,16 @@ class WarungViewModel(
             initialValue = 0L
         )
 
-    val drawerMovements: StateFlow<List<DrawerMovement>> = accessStatus
-        .flatMapLatest { status ->
+    val drawerMovements: StateFlow<List<DrawerMovement>> = combine(
+        accessStatus,
+        _selectedCabangId
+    ) { status, cabangId -> status to cabangId }
+        .flatMapLatest { (status, cabangId) ->
             if (status is AccessStatus.Authorized) {
-                repository.observeDrawerMovements(status.role, Formatters.todayDateKey())
+                val targetCabang = if (status.role == UserRole.STAF) {
+                    status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
+                } else cabangId.ifBlank { DEFAULT_CABANG_ID }
+                repository.observeDrawerMovements(status.role, Formatters.todayDateKey(), targetCabang)
                     .catch { error ->
                         Log.w(TAG, "Gagal memuat mutasi uang laci", error)
                         emit(emptyList())
@@ -657,6 +860,147 @@ class WarungViewModel(
         OrderSuccessSoundPlayer.setEnabled(applicationContext, enabled)
     }
 
+    fun selectCabang(cabangId: String) {
+        val auth = accessStatus.value as? AccessStatus.Authorized ?: return
+        when (auth.role) {
+            UserRole.STAF -> return
+            UserRole.OWNER -> {
+                if (cabangId !in auth.currentUser.assignedCabangIds()) return
+            }
+            UserRole.CEO -> {
+                // CEO bebas memilih cabang mana saja atau SEMUA_CABANG
+            }
+        }
+        if (_selectedCabangId.value != cabangId) {
+            _selectedCabangId.value = cabangId
+            prefs.edit().putString("selected_cabang_$normalizedEmail", cabangId).apply()
+            // Saldo wajib kembali tersembunyi setiap berpindah cabang
+            hideBalancesNow()
+        }
+    }
+
+    fun setNotificationBranchFilter(cabangId: String) {
+        _notificationBranchFilter.value = cabangId.ifBlank { ALL_CABANG_ID }
+    }
+
+    fun saveCabang(
+        existingId: String?,
+        nama: String,
+        alamat: String,
+        telepon: String,
+        kepalaStruk: String,
+        aktif: Boolean,
+        onSaved: () -> Unit = {}
+    ) {
+        val role = currentRole()
+        if (role != UserRole.CEO) {
+            _actionMessage.value = "Hanya CEO yang dapat mengelola cabang."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = repository.saveCabang(
+                existingId = existingId,
+                nama = nama,
+                alamat = alamat,
+                telepon = telepon,
+                kepalaStruk = kepalaStruk,
+                aktif = aktif,
+                actorRole = role
+            )
+            _isSaving.value = false
+            res.onSuccess {
+                _actionMessage.value = if (existingId.isNullOrBlank()) {
+                    "Cabang \"${it.nama}\" ditambahkan"
+                } else {
+                    "Cabang \"${it.nama}\" diperbarui"
+                }
+                onSaved()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menyimpan cabang"
+            }
+        }
+    }
+
+    fun deleteCabang(cabang: Cabang, onDeleted: () -> Unit = {}) {
+        val role = currentRole()
+        if (role != UserRole.CEO) {
+            _actionMessage.value = "Hanya CEO yang dapat menghapus cabang."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = repository.deleteCabangIfEmpty(cabang, role)
+            _isSaving.value = false
+            res.onSuccess {
+                if (_selectedCabangId.value == cabang.id) {
+                    selectCabang(DEFAULT_CABANG_ID)
+                }
+                _actionMessage.value = "Cabang \"${cabang.nama}\" dihapus"
+                onDeleted()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menghapus cabang"
+            }
+        }
+    }
+
+    fun recordInterBranchTransfer(
+        fromCabang: Cabang,
+        toCabang: Cabang,
+        fromWallet: PaymentMethod,
+        toWallet: PaymentMethod,
+        itemKind: TransferItemKind,
+        amount: Long,
+        reason: String,
+        dateKey: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        val role = currentRole()
+        if (role != UserRole.CEO && role != UserRole.OWNER) {
+            _actionMessage.value = "Hanya CEO atau Owner yang dapat mencatat transfer antar cabang."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = repository.createInterBranchTransfer(
+                fromCabang = fromCabang,
+                toCabang = toCabang,
+                fromWallet = fromWallet,
+                toWallet = toWallet,
+                itemKind = itemKind,
+                amount = amount,
+                reason = reason,
+                dateKey = dateKey,
+                actorRole = role
+            )
+            _isSaving.value = false
+            res.onSuccess {
+                _actionMessage.value = "Transfer antar cabang dicatat (${fromCabang.nama} → ${toCabang.nama})"
+                onSuccess()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal mencatat transfer antar cabang"
+            }
+        }
+    }
+
+    fun settleInterBranchTransfer(transfer: InterBranchTransfer) {
+        val role = currentRole()
+        if (role != UserRole.CEO && role != UserRole.OWNER) {
+            _actionMessage.value = "Hanya CEO atau Owner yang dapat melunasi pinjaman antar cabang."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = repository.settleInterBranchTransfer(transfer, role)
+            _isSaving.value = false
+            res.onSuccess {
+                _actionMessage.value = "Pinjaman antar cabang lunas & saldo kedua cabang diperbarui"
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal melunasi transfer antar cabang"
+            }
+        }
+    }
+
     fun saveQrisSetting(image: CompressedImageResult?, qrisPayload: String) {
         val role = currentRole()
         if (role != UserRole.CEO && role != UserRole.OWNER) {
@@ -668,17 +1012,18 @@ class WarungViewModel(
             _actionMessage.value = "Kode QRIS tidak valid. Pastikan diawali 000201 dan lengkap."
             return
         }
+        val targetCabangId = effectiveWriteCabangId()
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.saveQrisSetting(image, cleanPayload, role)
+            val result = repository.saveQrisSetting(image, cleanPayload, role, targetCabangId)
             _isSaving.value = false
             result.onSuccess {
                 _actionMessage.value = if (cleanPayload.isNotBlank()) {
                     val meta = QrisDynamicHelper.extractMetadata(cleanPayload)
                     val label = if (meta.merchantName.isNotBlank()) meta.merchantName else meta.acquirerLabel
-                    "QRIS Dinamis tersimpan ($label) — nominal otomatis muncul saat discan."
+                    "QRIS Dinamis ${effectiveWriteCabangName()} tersimpan ($label)."
                 } else {
-                    "Gambar QRIS Warung Nyanyak berhasil disimpan."
+                    "Gambar QRIS ${effectiveWriteCabangName()} berhasil disimpan."
                 }
             }.onFailure { err ->
                 _actionMessage.value = "Gagal menyimpan QRIS: ${err.message ?: "periksa koneksi/izin"}"
@@ -701,14 +1046,15 @@ class WarungViewModel(
             _actionMessage.value = "Kode QRIS tidak valid. Pastikan diawali 000201 dan lengkap."
             return
         }
+        val targetCabangId = effectiveWriteCabangId()
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.saveQrisPayloadOnly(cleanPayload, role)
+            val result = repository.saveQrisPayloadOnly(cleanPayload, role, targetCabangId)
             _isSaving.value = false
             result.onSuccess {
                 val meta = QrisDynamicHelper.extractMetadata(cleanPayload)
                 val label = if (meta.merchantName.isNotBlank()) meta.merchantName else meta.acquirerLabel
-                _actionMessage.value = "QRIS Dinamis tersimpan ($label) — nominal otomatis muncul saat discan."
+                _actionMessage.value = "QRIS Dinamis ${effectiveWriteCabangName()} tersimpan ($label)."
             }.onFailure { err ->
                 _actionMessage.value = "Gagal menyimpan kode QRIS: ${err.message ?: "periksa koneksi/izin"}"
             }
@@ -718,12 +1064,13 @@ class WarungViewModel(
     fun deleteQrisImage() {
         val role = currentRole()
         if (role != UserRole.CEO && role != UserRole.OWNER) return
+        val targetCabangId = effectiveWriteCabangId()
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.deleteQrisImage(role)
+            val result = repository.deleteQrisImage(role, targetCabangId)
             _isSaving.value = false
             result.onSuccess {
-                _actionMessage.value = "Gambar QRIS dihapus."
+                _actionMessage.value = "Gambar QRIS ${effectiveWriteCabangName()} dihapus."
             }.onFailure { err ->
                 _actionMessage.value = "Gagal menghapus QRIS: ${err.message ?: "coba lagi"}"
             }
@@ -888,7 +1235,8 @@ class WarungViewModel(
             parentKind = parentKind,
             category = category,
             dateKey = effectiveDateKey,
-            actorRole = role
+            actorRole = role,
+            cabangId = effectiveWriteCabangId()
         )
     }
 
@@ -975,7 +1323,9 @@ class WarungViewModel(
                     dateKey = effectiveDateKey,
                     transactionAtMillis = transactionMillis,
                     actorRole = role,
-                    viaStaffMode = viaStaffMode
+                    viaStaffMode = viaStaffMode,
+                    cabangId = effectiveWriteCabangId(),
+                    cabangName = effectiveWriteCabangName()
                 )
                 _isSaving.value = false
                 result.onSuccess { savedTx ->
@@ -1001,7 +1351,9 @@ class WarungViewModel(
                     lampiranIds = lampiranIds,
                     dateKey = effectiveDateKey,
                     transactionAtMillis = transactionMillis,
-                    actorRole = role
+                    actorRole = role,
+                    cabangId = effectiveWriteCabangId(),
+                    cabangName = effectiveWriteCabangName()
                 )
                 _isSaving.value = false
                 result.onSuccess {
@@ -1023,7 +1375,9 @@ class WarungViewModel(
                 category = tx.category,
                 amount = tx.amount,
                 paymentMethod = tx.paymentMethod,
-                actorRole = currentRole()
+                actorRole = currentRole(),
+                cabangId = tx.effectiveCabangId,
+                cabangName = cabangListState.value.firstOrNull { it.id == tx.effectiveCabangId }?.nama.orEmpty()
             )
             _isSaving.value = false
             result.onSuccess {
@@ -1043,7 +1397,9 @@ class WarungViewModel(
                 category = tx.category,
                 amount = tx.amount,
                 paymentMethod = tx.paymentMethod,
-                actorRole = currentRole()
+                actorRole = currentRole(),
+                cabangId = tx.effectiveCabangId,
+                cabangName = cabangListState.value.firstOrNull { it.id == tx.effectiveCabangId }?.nama.orEmpty()
             )
             _isSaving.value = false
             result.onSuccess {
@@ -1125,10 +1481,10 @@ class WarungViewModel(
         }
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.saveDrawerInitialAmount(amount.coerceAtLeast(0L), role)
+            val result = repository.saveDrawerInitialAmount(amount.coerceAtLeast(0L), role, effectiveWriteCabangId())
             _isSaving.value = false
             result.onSuccess {
-                _actionMessage.value = "Modal Uang Laci awal diperbarui (${Formatters.formatRupiah(amount)})"
+                _actionMessage.value = "Modal Uang Laci ${effectiveWriteCabangName()} diperbarui (${Formatters.formatRupiah(amount)})"
                 onSuccess()
             }.onFailure { err ->
                 _actionMessage.value = err.message ?: "Gagal menyimpan modal Uang Laci"
@@ -1162,7 +1518,8 @@ class WarungViewModel(
                 amount = amount,
                 reason = reason,
                 dateKey = Formatters.todayDateKey(),
-                actorRole = role
+                actorRole = role,
+                cabangId = effectiveWriteCabangId()
             )
             _isSaving.value = false
             result.onSuccess {
@@ -1223,7 +1580,9 @@ class WarungViewModel(
                 actorRole = role,
                 viaStaffMode = viaStaffMode,
                 drawerInitial = openingCash,
-                drawerAdjustmentNet = drawerAdjustmentNet
+                drawerAdjustmentNet = drawerAdjustmentNet,
+                cabangId = effectiveWriteCabangId(),
+                cabangName = effectiveWriteCabangName()
             )
             _isSaving.value = false
             result.onSuccess { record ->
@@ -1257,7 +1616,9 @@ class WarungViewModel(
                 note = note,
                 moveCashNow = moveCashNow,
                 wallet = wallet,
-                actorRole = currentRole()
+                actorRole = currentRole(),
+                cabangId = effectiveWriteCabangId(),
+                cabangName = effectiveWriteCabangName()
             )
             _isSaving.value = false
             result.onSuccess {
@@ -1344,7 +1705,9 @@ class WarungViewModel(
                 note = combinedNote.take(200),
                 dateKey = dateKey,
                 transactionAtMillis = millis,
-                actorRole = currentRole()
+                actorRole = currentRole(),
+                cabangId = effectiveWriteCabangId(),
+                cabangName = effectiveWriteCabangName()
             )
             _isSaving.value = false
             result.onSuccess {
@@ -1378,7 +1741,9 @@ class WarungViewModel(
                 note = note.ifBlank { label }.take(200),
                 dateKey = dateKey,
                 transactionAtMillis = millis,
-                actorRole = currentRole()
+                actorRole = currentRole(),
+                cabangId = effectiveWriteCabangId(),
+                cabangName = effectiveWriteCabangName()
             )
             _isSaving.value = false
             result.onSuccess {
@@ -1390,7 +1755,13 @@ class WarungViewModel(
         }
     }
 
-    fun saveUserRole(email: String, displayName: String, role: UserRole, active: Boolean = true) {
+    fun saveUserRole(
+        email: String,
+        displayName: String,
+        role: UserRole,
+        active: Boolean = true,
+        cabangIds: List<String> = listOf(DEFAULT_CABANG_ID)
+    ) {
         viewModelScope.launch {
             _isSaving.value = true
             val result = repository.saveUserRole(
@@ -1398,7 +1769,8 @@ class WarungViewModel(
                 displayName = displayName,
                 role = role,
                 active = active,
-                actorRole = currentRole()
+                actorRole = currentRole(),
+                cabangIds = cabangIds
             )
             _isSaving.value = false
             result.onSuccess {

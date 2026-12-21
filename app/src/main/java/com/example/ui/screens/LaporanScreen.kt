@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.ActivityLogEntry
 import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
+import com.example.model.InterBranchTransfer
 import com.example.model.MakolPlatform
 import com.example.model.OrderStatus
 import com.example.model.SalesOrder
@@ -91,6 +92,7 @@ import com.example.model.UserRole
 import com.example.model.WarungCategory
 import com.example.model.WarungTransaction
 import com.example.model.WarungUser
+import com.example.ui.components.BranchComparisonCard
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
@@ -101,6 +103,7 @@ import com.example.util.ReportExporter
 import com.example.viewmodel.CategoryBreakdown
 import com.example.viewmodel.ChartBarPoint
 import com.example.viewmodel.MakolPlatformBreakdown
+import com.example.viewmodel.MultiBranchReportSummary
 import com.example.viewmodel.ReportPeriod
 import com.example.viewmodel.SalesReportSummary
 import kotlinx.coroutines.Dispatchers
@@ -149,6 +152,10 @@ fun LaporanScreen(
     onPrintPosOrder: (SalesOrder) -> Unit,
     onCancelOrReturnPosOrder: (SalesOrder, OrderStatus, String) -> Unit,
     onLogBackupDownload: () -> Unit,
+    branchLabel: String = "",
+    multiBranchSummary: MultiBranchReportSummary? = null,
+    interBranchTransfers: List<InterBranchTransfer> = emptyList(),
+    onSettleInterBranchTransfer: ((InterBranchTransfer) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -401,6 +408,15 @@ fun LaporanScreen(
             MakolSummaryCard(makolBreakdown = makolBreakdown)
         }
 
+        if (multiBranchSummary != null) {
+            item {
+                BranchComparisonCard(
+                    summary = multiBranchSummary,
+                    onSettleTransfer = onSettleInterBranchTransfer
+                )
+            }
+        }
+
         item {
             val chartTitle = when (period) {
                 ReportPeriod.HARIAN -> "Grafik 7 Hari Terakhir"
@@ -454,7 +470,10 @@ fun LaporanScreen(
                                                 context = context,
                                                 periodTitle = period.label,
                                                 periodSubtitle = periodSubtitle,
-                                                transactions = periodTransactions
+                                                transactions = periodTransactions,
+                                                branchLabel = branchLabel,
+                                                branchComparisons = multiBranchSummary?.comparisons.orEmpty(),
+                                                interBranchTransfers = interBranchTransfers
                                             )
                                         }
                                         readyReportFile = GeneratedReportFile(
@@ -502,7 +521,10 @@ fun LaporanScreen(
                                                 context = context,
                                                 periodTitle = period.label,
                                                 periodSubtitle = periodSubtitle,
-                                                transactions = periodTransactions
+                                                transactions = periodTransactions,
+                                                branchLabel = branchLabel,
+                                                branchComparisons = multiBranchSummary?.comparisons.orEmpty(),
+                                                interBranchTransfers = interBranchTransfers
                                             )
                                         }
                                         readyReportFile = GeneratedReportFile(

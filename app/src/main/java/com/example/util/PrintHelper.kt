@@ -18,6 +18,7 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import com.example.model.Cabang
 import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
 import com.example.model.EntryKind
@@ -121,16 +122,25 @@ object PrintHelper {
     fun generateTransactionPdf(
         context: Context,
         tx: WarungTransaction,
-        format: PrintPaperFormat
+        format: PrintPaperFormat,
+        cabang: Cabang? = null
     ): File {
         val outFile = File(exportsDir(context), "Struk_Transaksi_${format.name}_${stamp()}.pdf")
+        val branchHeader = cabang?.kepalaStruk?.trim()?.takeIf { it.isNotBlank() } ?: "WARUNG NYANYAK"
+        val branchSub = buildList {
+            if (!cabang?.nama.isNullOrBlank()) add(cabang!!.nama)
+            add("${tx.entryKindEnum.label} • ${tx.transactionType.label}")
+        }.joinToString(" • ")
+
         if (format == PrintPaperFormat.A4) {
             return renderSimpleA4(
                 context = context,
                 outFile = outFile,
-                docTitle = "BUKTI TRANSAKSI KAS WARUNG NYANYAK",
-                subtitle = "${tx.entryKindEnum.label} • ${tx.transactionType.label}",
+                docTitle = "BUKTI TRANSAKSI ${branchHeader.uppercase(Locale.ROOT)}",
+                subtitle = branchSub,
                 rows = buildList {
+                    if (!cabang?.nama.isNullOrBlank()) add("Cabang" to cabang!!.nama)
+                    if (!cabang?.alamat.isNullOrBlank()) add("Alamat Cabang" to cabang!!.alamat)
                     add("Tanggal" to Formatters.formatDateFullIndonesian(tx.dateKey))
                     val jam = Formatters.formatTimeFromMillis(tx.transactionAtMillis)
                     if (jam.isNotBlank()) add("Waktu" to jam)
@@ -160,7 +170,10 @@ object PrintHelper {
         }
 
         val lines = buildList {
-            add(ReceiptLine.CenterBold("WARUNG NYANYAK"))
+            add(ReceiptLine.CenterBold(branchHeader.uppercase(Locale.ROOT)))
+            if (!cabang?.nama.isNullOrBlank()) add(ReceiptLine.Center(cabang!!.nama))
+            if (!cabang?.alamat.isNullOrBlank()) add(ReceiptLine.Center(cabang!!.alamat))
+            if (!cabang?.telepon.isNullOrBlank()) add(ReceiptLine.Center("Telp: ${cabang!!.telepon}"))
             add(ReceiptLine.Center("Keuangan Warung Harian"))
             add(ReceiptLine.Divider)
             add(ReceiptLine.CenterBold("STRUK TRANSAKSI"))
@@ -200,7 +213,8 @@ object PrintHelper {
     fun generateCashClosingPdf(
         context: Context,
         record: CashClosingRecord,
-        format: PrintPaperFormat
+        format: PrintPaperFormat,
+        cabang: Cabang? = null
     ): File {
         val outFile = File(exportsDir(context), "Tutup_Kas_${format.name}_${stamp()}.pdf")
         val selisihLabel = when {
@@ -208,33 +222,38 @@ object PrintHelper {
             record.difference > 0L -> "Lebih ${Formatters.formatRupiah(record.difference)}"
             else -> "Kurang ${Formatters.formatRupiah(kotlin.math.abs(record.difference))}"
         }
+        val branchHeader = cabang?.kepalaStruk?.trim()?.takeIf { it.isNotBlank() } ?: "WARUNG NYANYAK"
+        val branchName = cabang?.nama?.trim().orEmpty()
 
         if (format == PrintPaperFormat.A4) {
             return renderSimpleA4(
                 context = context,
                 outFile = outFile,
                 docTitle = "BERITA ACARA TUTUP KAS HARIAN",
-                subtitle = "Warung Nyanyak • ${Formatters.formatDateFullIndonesian(record.dateKey)}",
-                rows = listOf(
-                    "Modal Awal Laci" to Formatters.formatRupiah(record.openingCash),
-                    "Tunai Masuk Hari Ini" to Formatters.formatRupiah(record.cashInToday),
-                    "Tunai Keluar Hari Ini" to Formatters.formatRupiah(record.cashOutToday),
-                    "Kas Tunai Seharusnya" to Formatters.formatRupiah(record.expectedCash),
-                    "Uang Fisik Dihitung" to Formatters.formatRupiah(record.actualCash),
-                    "Selisih Kas" to selisihLabel,
-                    "Catatan" to record.note.ifBlank { "-" },
-                    "Disimpan Oleh" to "${record.createdByName} (${Formatters.formatDateTimeFromMillis(record.recordedAtMillis)})"
-                ),
+                subtitle = "${if (branchName.isNotBlank()) "$branchName • " else ""}${Formatters.formatDateFullIndonesian(record.dateKey)}",
+                rows = buildList {
+                    if (branchName.isNotBlank()) add("Cabang" to branchName)
+                    add("Uang Laci Awal" to Formatters.formatRupiah(record.openingCash))
+                    add("Tunai Masuk Hari Ini" to Formatters.formatRupiah(record.cashInToday))
+                    add("Tunai Keluar Hari Ini" to Formatters.formatRupiah(record.cashOutToday))
+                    add("Kas Tunai Seharusnya" to Formatters.formatRupiah(record.expectedCash))
+                    add("Uang Fisik Dihitung" to Formatters.formatRupiah(record.actualCash))
+                    add("Selisih Kas" to selisihLabel)
+                    add("Catatan" to record.note.ifBlank { "-" })
+                    add("Disimpan Oleh" to "${record.createdByName} (${Formatters.formatDateTimeFromMillis(record.recordedAtMillis)})")
+                },
                 footer = "Arsip Tutup Kas Harian — Kas Warung Nyanyak"
             )
         }
 
         val lines = buildList {
-            add(ReceiptLine.CenterBold("WARUNG NYANYAK"))
+            add(ReceiptLine.CenterBold(branchHeader.uppercase(Locale.ROOT)))
+            if (branchName.isNotBlank()) add(ReceiptLine.Center(branchName))
+            if (!cabang?.alamat.isNullOrBlank()) add(ReceiptLine.Center(cabang!!.alamat))
             add(ReceiptLine.CenterBold("LAPORAN TUTUP KAS"))
             add(ReceiptLine.Center(Formatters.formatDateIndonesian(record.dateKey)))
             add(ReceiptLine.Divider)
-            add(ReceiptLine.Pair("Modal Awal", Formatters.formatRupiah(record.openingCash)))
+            add(ReceiptLine.Pair("Uang Laci Awal", Formatters.formatRupiah(record.openingCash)))
             add(ReceiptLine.Pair("Tunai Masuk", Formatters.formatRupiah(record.cashInToday)))
             add(ReceiptLine.Pair("Tunai Keluar", Formatters.formatRupiah(record.cashOutToday)))
             add(ReceiptLine.Divider)
@@ -255,14 +274,18 @@ object PrintHelper {
     fun generateDebtPdf(
         context: Context,
         debt: DebtRecord,
-        format: PrintPaperFormat
+        format: PrintPaperFormat,
+        cabang: Cabang? = null
     ): File {
         val outFile = File(exportsDir(context), "Nota_Kasbon_${format.name}_${stamp()}.pdf")
         val payments = debt.parsePayments()
         val statusText = if (debt.settled) "LUNAS" else "BELUM LUNAS"
+        val branchHeader = cabang?.kepalaStruk?.trim()?.takeIf { it.isNotBlank() } ?: "WARUNG NYANYAK"
+        val branchName = cabang?.nama?.trim().orEmpty()
 
         if (format == PrintPaperFormat.A4) {
             val rows = buildList {
+                if (branchName.isNotBlank()) add("Cabang" to branchName)
                 add("Jenis Catatan" to debt.debtKind.label)
                 add("Nama Pihak" to debt.personName)
                 if (debt.phone.isNotBlank()) add("No. HP / WA" to debt.phone)
@@ -287,14 +310,15 @@ object PrintHelper {
                 context = context,
                 outFile = outFile,
                 docTitle = "NOTA ${debt.debtKind.label.uppercase()}",
-                subtitle = "Kas Warung Nyanyak • Status: $statusText",
+                subtitle = "${if (branchName.isNotBlank()) "$branchName • " else ""}Status: $statusText",
                 rows = rows,
                 footer = "Simpan nota ini sebagai bukti catatan kasbon / utang piutang."
             )
         }
 
         val lines = buildList {
-            add(ReceiptLine.CenterBold("WARUNG NYANYAK"))
+            add(ReceiptLine.CenterBold(branchHeader.uppercase(Locale.ROOT)))
+            if (branchName.isNotBlank()) add(ReceiptLine.Center(branchName))
             add(ReceiptLine.CenterBold("NOTA ${debt.debtKind.label.uppercase()}"))
             add(ReceiptLine.Divider)
             add(ReceiptLine.Pair("Nama", debt.personName))
@@ -328,10 +352,19 @@ object PrintHelper {
         periodTitle: String,
         periodSubtitle: String,
         transactions: List<WarungTransaction>,
-        format: PrintPaperFormat
+        format: PrintPaperFormat,
+        cabang: Cabang? = null,
+        branchLabel: String = ""
     ): File {
+        val effectiveLabel = branchLabel.ifBlank { cabang?.nama.orEmpty() }
         if (format == PrintPaperFormat.A4) {
-            return ReportExporter.exportToPdf(context, periodTitle, periodSubtitle, transactions)
+            return ReportExporter.exportToPdf(
+                context = context,
+                periodTitle = periodTitle,
+                periodSubtitle = periodSubtitle,
+                transactions = transactions,
+                branchLabel = effectiveLabel
+            )
         }
         val outFile = File(exportsDir(context), "Ringkasan_Laporan_58mm_${stamp()}.pdf")
         val opTx = transactions.filter { it.entryKindEnum == EntryKind.OPERASIONAL && !it.softDeleted }
@@ -341,8 +374,10 @@ object PrintHelper {
         val makolTx = opTx.filter { it.isMakol }
 
         val byMethod = opTx.groupBy { it.paymentMethod }
+        val branchHeader = cabang?.kepalaStruk?.trim()?.takeIf { it.isNotBlank() } ?: "WARUNG NYANYAK"
         val lines = buildList {
-            add(ReceiptLine.CenterBold("WARUNG NYANYAK"))
+            add(ReceiptLine.CenterBold(branchHeader.uppercase(Locale.ROOT)))
+            if (effectiveLabel.isNotBlank()) add(ReceiptLine.Center(effectiveLabel))
             add(ReceiptLine.CenterBold("LAPORAN $periodTitle".uppercase()))
             add(ReceiptLine.Center(periodSubtitle))
             add(ReceiptLine.Divider)
@@ -373,7 +408,8 @@ object PrintHelper {
     fun generatePosOrderPdf(
         context: Context,
         order: SalesOrder,
-        format: PrintPaperFormat
+        format: PrintPaperFormat,
+        cabang: Cabang? = null
     ): File {
         val outFile = File(exportsDir(context), "Struk_${order.receiptNumber}_${format.name}.pdf")
         val items = order.parseItems()
@@ -384,10 +420,15 @@ object PrintHelper {
             OrderType.PRE_ORDER -> "Pre-Order (Ambil ${Formatters.formatDateIndonesian(order.pickupDateKey)})"
             OrderType.BAWA_PULANG -> "Bawa Pulang"
         }
+        val branchHeader = cabang?.kepalaStruk?.trim()?.takeIf { it.isNotBlank() }
+            ?: if (order.cabangName.isNotBlank()) "WARUNG NYANYAK - ${order.cabangName}" else "WARUNG NYANYAK"
+        val branchDisplay = cabang?.nama?.trim()?.takeIf { it.isNotBlank() } ?: order.cabangName.trim()
 
         if (format == PrintPaperFormat.A4) {
             val rows = buildList {
                 add("No. Struk" to order.receiptNumber)
+                if (branchDisplay.isNotBlank()) add("Cabang" to branchDisplay)
+                if (!cabang?.alamat.isNullOrBlank()) add("Alamat" to cabang!!.alamat)
                 add("Tanggal & Jam" to "${Formatters.formatDateIndonesian(order.dateKey)} • ${Formatters.formatTimeFromMillis(order.orderAtMillis)}")
                 add("Jenis Pesanan" to typeText)
                 add("Kasir" to order.cashierName)
@@ -427,7 +468,7 @@ object PrintHelper {
             return renderSimpleA4(
                 context = context,
                 outFile = outFile,
-                docTitle = "STRUK KASIR WARUNG NYANYAK",
+                docTitle = "STRUK ${branchHeader.uppercase(Locale.ROOT)}",
                 subtitle = "${order.receiptNumber} • $typeText",
                 rows = rows,
                 footer = "Terima kasih telah berbelanja di Warung Nyanyak."
@@ -435,8 +476,13 @@ object PrintHelper {
         }
 
         val lines = buildList {
-            add(ReceiptLine.CenterBold("WARUNG NYANYAK"))
-            add(ReceiptLine.CenterBold("Struk Kasir Warung Nyanyak"))
+            add(ReceiptLine.CenterBold(branchHeader.uppercase(Locale.ROOT)))
+            add(ReceiptLine.Center("Struk Kasir Warung Nyanyak"))
+            if (branchDisplay.isNotBlank() && !branchHeader.contains(branchDisplay, ignoreCase = true)) {
+                add(ReceiptLine.Center(branchDisplay))
+            }
+            if (!cabang?.alamat.isNullOrBlank()) add(ReceiptLine.Center(cabang!!.alamat))
+            if (!cabang?.telepon.isNullOrBlank()) add(ReceiptLine.Center("Telp: ${cabang!!.telepon}"))
             add(ReceiptLine.Divider)
             add(ReceiptLine.Pair("No", order.receiptNumber))
             add(ReceiptLine.Pair("Tgl", "${Formatters.formatDateIndonesian(order.dateKey)} ${Formatters.formatTimeFromMillis(order.orderAtMillis)}"))

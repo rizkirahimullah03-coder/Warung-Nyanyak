@@ -60,7 +60,9 @@ import com.example.model.DebtKind
 import com.example.model.DebtRecord
 import com.example.model.DrawerMovement
 import com.example.model.EntryKind
+import com.example.model.InterBranchTransfer
 import com.example.model.MakolPlatform
+import com.example.model.MenuCabangOverride
 import com.example.model.MenuCategory
 import com.example.model.MenuItem
 import com.example.model.PaymentMethod
@@ -191,6 +193,22 @@ fun KelolaScreen(
     realRoleLabel: String = "",
     onEnterStaffMode: (() -> Unit)? = null,
     onExitStaffMode: (() -> Unit)? = null,
+    branchName: String = "",
+    menuCabangOverrides: Map<String, MenuCabangOverride> = emptyMap(),
+    onSaveBranchOverride: ((
+        menuId: String,
+        enabled: Boolean,
+        sellPriceOverride: Long,
+        costPriceOverride: Long,
+        available: Boolean,
+        trackStock: Boolean,
+        stockQty: Int,
+        lowStockThreshold: Int
+    ) -> Unit)? = null,
+    canTransferBetweenBranches: Boolean = false,
+    interBranchTransfers: List<InterBranchTransfer> = emptyList(),
+    onOpenInterBranchTransfer: (() -> Unit)? = null,
+    onSettleInterBranchTransfer: ((InterBranchTransfer) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val allowedTabs = remember(userRole) {
@@ -344,7 +362,8 @@ fun KelolaScreen(
                 drawerAdjustmentNetToday = drawerAdjustmentNetToday,
                 drawerMovements = drawerMovements,
                 canDeleteDrawerMovement = userRole == UserRole.CEO,
-                onDeleteDrawerMovement = onDeleteDrawerMovement
+                onDeleteDrawerMovement = onDeleteDrawerMovement,
+                branchName = branchName
             )
 
             KelolaSubTab.MENU_PRODUK -> MenuProdukScreen(
@@ -363,7 +382,10 @@ fun KelolaScreen(
                 onToggleAvailability = onToggleMenuAvailability,
                 onToggleFavorite = onToggleMenuFavorite,
                 onToggleBestSeller = onToggleMenuBestSeller,
-                onDeleteMenu = onDeleteMenu
+                onDeleteMenu = onDeleteMenu,
+                branchName = branchName,
+                menuCabangOverrides = menuCabangOverrides,
+                onSaveBranchOverride = onSaveBranchOverride
             )
 
             KelolaSubTab.KASBON -> KasbonSection(
@@ -381,7 +403,11 @@ fun KelolaScreen(
                 onTransfer = onTransfer,
                 onPersonalCash = onPersonalCash,
                 onPrintTransaction = onPrintTransaction,
-                onDeleteTransaction = onDeleteTransaction
+                onDeleteTransaction = onDeleteTransaction,
+                canTransferBetweenBranches = canTransferBetweenBranches,
+                interBranchTransfers = interBranchTransfers,
+                onOpenInterBranchTransfer = onOpenInterBranchTransfer,
+                onSettleInterBranchTransfer = onSettleInterBranchTransfer
             )
 
             KelolaSubTab.KATEGORI -> InlineKategoriDanPlatformSection(
@@ -769,7 +795,15 @@ private fun ActivityLogsSection(logs: List<ActivityLogEntry>) {
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "${entry.actorName.ifBlank { entry.actorEmail }} (${entry.actorEmail}) • ${Formatters.formatDateTimeFromMillis(entry.timestampMillis)}",
+                            text = buildString {
+                                if (entry.cabangName.isNotBlank()) {
+                                    append(entry.cabangName)
+                                    append(" • ")
+                                }
+                                append(entry.actorName.ifBlank { entry.actorEmail })
+                                append(" (${entry.actorEmail}) • ")
+                                append(Formatters.formatDateTimeFromMillis(entry.timestampMillis))
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

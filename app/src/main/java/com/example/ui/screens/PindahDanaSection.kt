@@ -19,7 +19,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -50,8 +52,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.model.InterBranchTransfer
 import com.example.model.PaymentMethod
 import com.example.model.WarungTransaction
+import androidx.compose.material3.OutlinedButton
 import com.example.ui.components.TransactionRowCard
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
@@ -80,6 +84,10 @@ fun PindahDanaSection(
     ) -> Unit,
     onPrintTransaction: (WarungTransaction) -> Unit,
     onDeleteTransaction: (WarungTransaction) -> Unit,
+    canTransferBetweenBranches: Boolean = false,
+    interBranchTransfers: List<InterBranchTransfer> = emptyList(),
+    onOpenInterBranchTransfer: (() -> Unit)? = null,
+    onSettleInterBranchTransfer: ((InterBranchTransfer) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -125,6 +133,83 @@ fun PindahDanaSection(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                }
+            }
+        }
+
+        if (canTransferBetweenBranches && onOpenInterBranchTransfer != null) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Transfer Antar Cabang",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = "Pinjaman uang/barang antar cabang (tidak masuk laba rugi)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Button(
+                                onClick = onOpenInterBranchTransfer,
+                                modifier = Modifier.testTag("open_transfer_cabang_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Outlined.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Transfer")
+                            }
+                        }
+                        val unsettled = interBranchTransfers.filter { !it.settled }
+                        if (unsettled.isNotEmpty()) {
+                            unsettled.take(5).forEach { tr ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${tr.fromCabangName} → ${tr.toCabangName}",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
+                                            )
+                                            Text(
+                                                text = "${Formatters.formatRupiah(tr.amount)} • ${tr.reason}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (onSettleInterBranchTransfer != null) {
+                                            OutlinedButton(onClick = { onSettleInterBranchTransfer(tr) }) {
+                                                Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Lunasi")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

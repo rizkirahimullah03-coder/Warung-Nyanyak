@@ -86,6 +86,7 @@ enum class FeeInputMode(val value: String, val label: String) {
 enum class EntryKind(val value: String, val label: String) {
     OPERASIONAL("OPERASIONAL", "Operasional"),
     PINDAH_DANA("PINDAH_DANA", "Pindah Dana"),
+    TRANSFER_CABANG("TRANSFER_CABANG", "Transfer Antar Cabang"),
     PRIBADI("PRIBADI", "Uang Pribadi"),
     KASBON_MUTASI("KASBON_MUTASI", "Mutasi Kasbon/Utang");
 
@@ -125,6 +126,7 @@ data class WarungUser(
     val role: String = UserRole.STAF.value,
     val displayName: String = "",
     val active: Boolean = true,
+    val cabangIds: List<String> = listOf(DEFAULT_CABANG_ID),
     val addedByEmail: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -135,6 +137,21 @@ data class WarungUser(
         } else {
             UserRole.fromRaw(role)
         }
+
+    fun assignedCabangIds(): List<String> {
+        val clean = cabangIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        return when (userRole) {
+            UserRole.CEO -> clean
+            UserRole.OWNER -> clean.ifEmpty { listOf(DEFAULT_CABANG_ID) }
+            UserRole.STAF -> listOf(clean.firstOrNull() ?: DEFAULT_CABANG_ID)
+        }
+    }
+
+    fun canAccessCabang(cabangId: String): Boolean {
+        if (userRole == UserRole.CEO) return true
+        val normalized = cabangId.ifBlank { DEFAULT_CABANG_ID }
+        return normalized in assignedCabangIds()
+    }
 }
 
 @Keep
@@ -173,6 +190,7 @@ data class WarungCategory(
 data class WarungTransaction(
     @DocumentId val id: String = "",
     val warungId: String = WARUNG_ID,
+    val cabangId: String = DEFAULT_CABANG_ID,
     val createdByUid: String = "",
     val createdByEmail: String = "",
     val createdByName: String = "",
@@ -238,6 +256,9 @@ data class WarungTransaction(
 
     val attachmentCount: Int
         get() = lampiranIds.size + if (receiptPhotoBase64.isNotBlank()) 1 else 0
+
+    val effectiveCabangId: String
+        get() = cabangId.ifBlank { DEFAULT_CABANG_ID }
 }
 
 @Keep
@@ -245,6 +266,7 @@ data class WarungTransaction(
 data class WarungAttachment(
     @DocumentId val id: String = "",
     val warungId: String = WARUNG_ID,
+    val cabangId: String = DEFAULT_CABANG_ID,
     val parentKind: String = "TRANSACTION",
     val category: String = "",
     val mimeType: String = "image/jpeg",
@@ -265,6 +287,7 @@ data class WarungAttachment(
 data class CashClosingRecord(
     @DocumentId val id: String = "",
     val warungId: String = WARUNG_ID,
+    val cabangId: String = DEFAULT_CABANG_ID,
     val dateKey: String = "",
     val openingCash: Long = 0L,
     val cashInToday: Long = 0L,
@@ -299,6 +322,7 @@ enum class DrawerMovementKind(val value: String, val label: String) {
 data class DrawerMovement(
     @DocumentId val id: String = "",
     val warungId: String = WARUNG_ID,
+    val cabangId: String = DEFAULT_CABANG_ID,
     val kind: String = DrawerMovementKind.TAMBAH.value,
     val amount: Long = 0L,
     val reason: String = "",
@@ -322,6 +346,7 @@ data class DrawerMovement(
 data class DrawerFloatSetting(
     @DocumentId val id: String = "drawer_float",
     val warungId: String = WARUNG_ID,
+    val cabangId: String = DEFAULT_CABANG_ID,
     val initialAmount: Long = 0L,
     val updatedByEmail: String = "",
     val updatedByName: String = "",
@@ -344,6 +369,7 @@ data class DebtPaymentEntry(
 data class DebtRecord(
     @DocumentId val id: String = "",
     val warungId: String = WARUNG_ID,
+    val cabangId: String = DEFAULT_CABANG_ID,
     val kind: String = DebtKind.PIUTANG_PELANGGAN.value,
     val personName: String = "",
     val phone: String = "",
@@ -363,6 +389,9 @@ data class DebtRecord(
 ) {
     val debtKind: DebtKind
         get() = DebtKind.fromRaw(kind)
+
+    val effectiveCabangId: String
+        get() = cabangId.ifBlank { DEFAULT_CABANG_ID }
 
     val remainingAmount: Long
         get() = (totalAmount - paidAmount).coerceAtLeast(0L)
@@ -417,6 +446,8 @@ data class DebtRecord(
 data class ActivityLogEntry(
     @DocumentId val id: String = "",
     val warungId: String = WARUNG_ID,
+    val cabangId: String = DEFAULT_CABANG_ID,
+    val cabangName: String = "",
     val action: String = "",
     val detail: String = "",
     val actorEmail: String = "",
@@ -459,6 +490,8 @@ enum class NotificationTargetKind(val value: String) {
 data class WarungNotification(
     @DocumentId val id: String = "",
     val warungId: String = WARUNG_ID,
+    val cabangId: String = DEFAULT_CABANG_ID,
+    val cabangName: String = "",
     val kind: String = NotificationKind.NEW_TX.value,
     val title: String = "",
     val prefixText: String = "",
@@ -489,10 +522,18 @@ data class WarungNotification(
         } else {
             "Rp •••••"
         }
-        return listOf(prefixText.trim(), nominalText, suffixText.trim())
+        val body = listOf(prefixText.trim(), nominalText, suffixText.trim())
             .filter { it.isNotBlank() }
             .joinToString(" ")
+        return if (cabangName.isNotBlank() && !body.startsWith(cabangName, ignoreCase = true)) {
+            "$cabangName • $body"
+        } else {
+            body
+        }
     }
+
+    val effectiveCabangId: String
+        get() = cabangId.ifBlank { DEFAULT_CABANG_ID }
 }
 
 @Keep

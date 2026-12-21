@@ -12,11 +12,14 @@ import androidx.core.content.FileProvider
 import com.example.model.ActivityLogEntry
 import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
+import com.example.model.EntryKind
+import com.example.model.InterBranchTransfer
 import com.example.model.MakolPlatform
 import com.example.model.TransactionType
 import com.example.model.WarungCategory
 import com.example.model.WarungTransaction
 import com.example.model.WarungUser
+import com.example.viewmodel.BranchReportComparison
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -47,19 +50,28 @@ object ReportExporter {
         context: Context,
         periodTitle: String,
         periodSubtitle: String,
-        transactions: List<WarungTransaction>
+        transactions: List<WarungTransaction>,
+        branchLabel: String = "",
+        branchComparisons: List<BranchReportComparison> = emptyList(),
+        interBranchTransfers: List<InterBranchTransfer> = emptyList()
     ): File {
-        val fileName = "Laporan_Kas_Warung_Nyanyak_${safeFileStamp()}.pdf"
+        val safeBranchTag = branchLabel.replace(Regex("[^A-Za-z0-9]+"), "_").trim('_')
+        val fileName = if (safeBranchTag.isNotBlank()) {
+            "Laporan_Warung_Nyanyak_${safeBranchTag}_${safeFileStamp()}.pdf"
+        } else {
+            "Laporan_Kas_Warung_Nyanyak_${safeFileStamp()}.pdf"
+        }
         val outFile = File(exportsDir(context), fileName)
 
-        val totalPemasukan = transactions
+        val opTx = transactions.filter { it.entryKindEnum == EntryKind.OPERASIONAL && !it.softDeleted }
+        val totalPemasukan = opTx
             .filter { it.transactionType == TransactionType.PEMASUKAN }
             .sumOf { it.amount }
-        val totalPengeluaran = transactions
+        val totalPengeluaran = opTx
             .filter { it.transactionType == TransactionType.PENGELUARAN }
             .sumOf { it.amount }
         val labaBersih = totalPemasukan - totalPengeluaran
-        val makolTx = transactions.filter { it.isMakol }
+        val makolTx = opTx.filter { it.isMakol }
 
         val pdf = PdfDocument()
         val pageWidth = 595
@@ -134,7 +146,12 @@ object ReportExporter {
         canvas.drawRect(0f, 0f, pageWidth.toFloat(), 86f, maroonPaint)
         canvas.drawLine(0f, 86f, pageWidth.toFloat(), 86f, goldLinePaint)
         canvas.drawText("KAS WARUNG NYANYAK", margin, 36f, whiteTitlePaint)
-        canvas.drawText("Laporan Keuangan - $periodTitle ($periodSubtitle)", margin, 56f, whiteSubPaint)
+        val subtitleLine = if (branchLabel.isNotBlank()) {
+            "Laporan $branchLabel - $periodTitle ($periodSubtitle)"
+        } else {
+            "Laporan Keuangan - $periodTitle ($periodSubtitle)"
+        }
+        canvas.drawText(subtitleLine, margin, 56f, whiteSubPaint)
         val printedAt = SimpleDateFormat("dd MMM yyyy HH:mm", Locale.forLanguageTag("id-ID")).format(Date())
         canvas.drawText("Dicetak: $printedAt", margin, 72f, whiteSubPaint)
 
@@ -181,7 +198,49 @@ object ReportExporter {
             y += 8f
         }
 
-        canvas.drawText("Daftar Transaksi (${transactions.size} catatan)", margin, y, headingPaint)
+        if (branchComparisons.isNotEmpty()) {
+            canvas.drawText("Perbandingan Antar Cabang", margin, y, headingPaint)
+            y += 12f
+            canvas.drawRect(margin, y, margin + contentWidth, y + 19f, maroonPaint)
+            canvas.drawText("Cabang", margin + 6f, y + 13f, tableHeaderPaint)
+            canvas.drawText("Pemasukan", margin + 128f, y + 13f, tableHeaderPaint)
+            canvas.drawText("Pengeluaran", margin + 216f, y + 13f, tableHeaderPaint)
+            canvas.drawText("Laba", margin + 306f, y + 13f, tableHeaderPaint)
+            canvas.drawText("Makol", margin + 392f, y + 13f, tableHeaderPaint)
+            canvas.drawText("Terlaris", margin + 458f, y + 13f, tableHeaderPaint)
+            y += 19f
+            branchComparisons.forEachIndexed { idx, bc ->
+                val rowH = 18f
+                if (idx % 2 == 1) canvas.drawRect(margin, y, margin + contentWidth, y + rowH, lightPaint)
+                canvas.drawLine(margin, y + rowH, margin + contentWidth, y + rowH, borderPaint)
+                canvas.drawText(bc.cabangName.take(18), margin + 6f, y + 12.5f, cellPaint)
+                canvas.drawText(Formatters.formatRupiah(bc.pemasukan), margin + 128f, y + 12.5f, cellPaint)
+                canvas.drawText(Formatters.formatRupiah(bc.pengeluaran), margin + 216f, y + 12.5f, cellPaint)
+                canvas.drawText(Formatters.formatRupiah(bc.laba), margin + 306f, y + 12.5f, cellPaint)
+                canvas.drawText(Formatters.formatRupiah(bc.makolNet), margin + 392f, y + 12.5f, cellPaint)
+                canvas.drawText(bc.topMenuName.ifBlank { "-" }.take(14), margin + 458f, y + 12.5f, cellPaint)
+                y += rowH
+            }
+            y += 14f
+        }
+
+        val unsettledTransfers = interBranchTransfers.filter { !it.settled }
+        if (unsettledTransfers.isNotEmpty()) {
+            canvas.drawText("Pinjaman / Utang Antar Cabang Belum Lunas (${unsettledTransfers.size})", margin, y, headingPaint)
+            y += 10f
+            unsettledTransfers.take(8).forEach { tr ->
+                canvas.drawText(
+                    "• ${tr.fromCabangName} → ${tr.toCabangName}: ${Formatters.formatRupiah(tr.amount)} (${tr.itemKindEnum.label}) - ${tr.reason.ifBlank { "-" }}",
+                    margin + 6f,
+                    y + 12f,
+                    cellPaint
+                )
+                y += 15f
+            }
+            y += 8f
+        }
+
+        canvas.drawText("Daftar Transaksi (${opTx.size} catatan)", margin, y, headingPaint)
         y += 12f
 
         fun drawTableHeader(c: Canvas, topY: Float): Float {
@@ -198,12 +257,12 @@ object ReportExporter {
 
         y = drawTableHeader(canvas, y)
 
-        if (transactions.isEmpty()) {
+        if (opTx.isEmpty()) {
             y += 24f
             canvas.drawText("Belum ada transaksi pada periode ini.", margin + 6f, y, cellPaint)
         } else {
             val rowHeight = 20f
-            transactions.forEachIndexed { index, tx ->
+            opTx.forEachIndexed { index, tx ->
                 if (y + rowHeight > pageHeight - 48f) {
                     pdf.finishPage(page)
                     pageNumber += 1
@@ -256,24 +315,34 @@ object ReportExporter {
         context: Context,
         periodTitle: String,
         periodSubtitle: String,
-        transactions: List<WarungTransaction>
+        transactions: List<WarungTransaction>,
+        branchLabel: String = "",
+        branchComparisons: List<BranchReportComparison> = emptyList(),
+        interBranchTransfers: List<InterBranchTransfer> = emptyList()
     ): File {
-        val fileName = "Laporan_Kas_Warung_Nyanyak_${safeFileStamp()}.xlsx"
+        val safeBranchTag = branchLabel.replace(Regex("[^A-Za-z0-9]+"), "_").trim('_')
+        val fileName = if (safeBranchTag.isNotBlank()) {
+            "Laporan_Warung_Nyanyak_${safeBranchTag}_${safeFileStamp()}.xlsx"
+        } else {
+            "Laporan_Kas_Warung_Nyanyak_${safeFileStamp()}.xlsx"
+        }
         val outFile = File(exportsDir(context), fileName)
 
-        val totalPemasukan = transactions
+        val opTx = transactions.filter { it.entryKindEnum == EntryKind.OPERASIONAL && !it.softDeleted }
+        val totalPemasukan = opTx
             .filter { it.transactionType == TransactionType.PEMASUKAN }
             .sumOf { it.amount }
-        val totalPengeluaran = transactions
+        val totalPengeluaran = opTx
             .filter { it.transactionType == TransactionType.PENGELUARAN }
             .sumOf { it.amount }
         val labaBersih = totalPemasukan - totalPengeluaran
-        val makolTx = transactions.filter { it.isMakol }
+        val makolTx = opTx.filter { it.isMakol }
 
         val summaryRows = mutableListOf(
             listOf(CellValue.Text("LAPORAN KEUANGAN KAS WARUNG NYANYAK", bold = true)),
+            listOf(CellValue.Text("Cabang", bold = true), CellValue.Text(branchLabel.ifBlank { "Semua" })),
             listOf(CellValue.Text("Periode", bold = true), CellValue.Text("$periodTitle ($periodSubtitle)")),
-            listOf(CellValue.Text("Jumlah Transaksi", bold = true), CellValue.Number(transactions.size.toLong())),
+            listOf(CellValue.Text("Jumlah Transaksi", bold = true), CellValue.Number(opTx.size.toLong())),
             listOf(CellValue.Text("Total Pemasukan Bersih (Rp)", bold = true), CellValue.Number(totalPemasukan)),
             listOf(CellValue.Text("Total Pengeluaran (Rp)", bold = true), CellValue.Number(totalPengeluaran)),
             listOf(CellValue.Text("Laba Bersih (Rp)", bold = true), CellValue.Number(labaBersih))
@@ -301,8 +370,32 @@ object ReportExporter {
             }
         }
 
+        val unsettledTransfers = interBranchTransfers.filter { !it.settled }
+        if (unsettledTransfers.isNotEmpty()) {
+            summaryRows.add(listOf(CellValue.Text("")))
+            summaryRows.add(
+                listOf(
+                    CellValue.Text("PINJAMAN / UTANG ANTAR CABANG", bold = true),
+                    CellValue.Text("Nominal (Rp)", bold = true),
+                    CellValue.Text("Jenis", bold = true),
+                    CellValue.Text("Alasan", bold = true)
+                )
+            )
+            unsettledTransfers.forEach { tr ->
+                summaryRows.add(
+                    listOf(
+                        CellValue.Text("${tr.fromCabangName} -> ${tr.toCabangName}"),
+                        CellValue.Number(tr.amount),
+                        CellValue.Text(tr.itemKindEnum.label),
+                        CellValue.Text(tr.reason.ifBlank { "-" })
+                    )
+                )
+            }
+        }
+
         val detailHeader = listOf(
             CellValue.Text("No", bold = true),
+            CellValue.Text("Cabang", bold = true),
             CellValue.Text("Tanggal", bold = true),
             CellValue.Text("Jenis", bold = true),
             CellValue.Text("Kategori", bold = true),
@@ -316,10 +409,11 @@ object ReportExporter {
             CellValue.Text("Pengubah Terakhir", bold = true)
         )
         val detailRows = mutableListOf<List<CellValue>>(detailHeader)
-        transactions.forEachIndexed { idx, tx ->
+        opTx.forEachIndexed { idx, tx ->
             detailRows.add(
                 listOf(
                     CellValue.Number((idx + 1).toLong()),
+                    CellValue.Text(tx.cabangId.ifBlank { "cabang_1" }),
                     CellValue.Text(tx.dateKey),
                     CellValue.Text(tx.transactionType.label),
                     CellValue.Text(tx.category),
@@ -335,18 +429,53 @@ object ReportExporter {
             )
         }
 
+        val hasBranchSheet = branchComparisons.isNotEmpty()
         ZipOutputStream(FileOutputStream(outFile)).use { zip ->
-            writeZipEntry(zip, "[Content_Types].xml", CONTENT_TYPES_XML)
+            writeZipEntry(zip, "[Content_Types].xml", if (hasBranchSheet) CONTENT_TYPES_3_XML else CONTENT_TYPES_XML)
             writeZipEntry(zip, "_rels/.rels", ROOT_RELS_XML)
-            writeZipEntry(zip, "xl/workbook.xml", WORKBOOK_XML)
-            writeZipEntry(zip, "xl/_rels/workbook.xml.rels", WORKBOOK_RELS_XML)
+            writeZipEntry(zip, "xl/workbook.xml", if (hasBranchSheet) WORKBOOK_3_XML else WORKBOOK_XML)
+            writeZipEntry(zip, "xl/_rels/workbook.xml.rels", if (hasBranchSheet) WORKBOOK_RELS_3_XML else WORKBOOK_RELS_XML)
             writeZipEntry(zip, "xl/styles.xml", STYLES_XML)
-            writeZipEntry(zip, "xl/worksheets/sheet1.xml", buildSheetXml(summaryRows, listOf(30, 22, 18, 18)))
+            writeZipEntry(zip, "xl/worksheets/sheet1.xml", buildSheetXml(summaryRows, listOf(34, 22, 18, 24)))
             writeZipEntry(
                 zip,
                 "xl/worksheets/sheet2.xml",
-                buildSheetXml(detailRows, listOf(6, 14, 15, 16, 14, 16, 16, 16, 16, 28, 20, 20))
+                buildSheetXml(detailRows, listOf(6, 12, 14, 15, 16, 14, 16, 16, 16, 16, 28, 20, 20))
             )
+            if (hasBranchSheet) {
+                val branchHeader = listOf(
+                    CellValue.Text("Cabang", bold = true),
+                    CellValue.Text("Pemasukan (Rp)", bold = true),
+                    CellValue.Text("Pengeluaran (Rp)", bold = true),
+                    CellValue.Text("Laba Bersih (Rp)", bold = true),
+                    CellValue.Text("Makol Bersih (Rp)", bold = true),
+                    CellValue.Text("Jumlah Order", bold = true),
+                    CellValue.Text("Menu Terlaris", bold = true),
+                    CellValue.Text("Uang Laci (Rp)", bold = true),
+                    CellValue.Text("Saldo Operasional (Rp)", bold = true)
+                )
+                val branchRows = mutableListOf<List<CellValue>>(branchHeader)
+                branchComparisons.forEach { bc ->
+                    branchRows.add(
+                        listOf(
+                            CellValue.Text(bc.cabangName),
+                            CellValue.Number(bc.pemasukan),
+                            CellValue.Number(bc.pengeluaran),
+                            CellValue.Number(bc.laba),
+                            CellValue.Number(bc.makolNet),
+                            CellValue.Number(bc.paidOrdersCount.toLong()),
+                            CellValue.Text(bc.topMenuName.ifBlank { "-" }),
+                            CellValue.Number(bc.uangLaci),
+                            CellValue.Number(bc.wallets.total)
+                        )
+                    )
+                }
+                writeZipEntry(
+                    zip,
+                    "xl/worksheets/sheet3.xml",
+                    buildSheetXml(branchRows, listOf(22, 18, 18, 18, 18, 14, 24, 16, 20))
+                )
+            }
         }
 
         return outFile
@@ -580,6 +709,17 @@ object ReportExporter {
   <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
 </Types>"""
 
+    private const val CONTENT_TYPES_3_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+</Types>"""
+
     private const val ROOT_RELS_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
@@ -593,11 +733,28 @@ object ReportExporter {
   </sheets>
 </workbook>"""
 
+    private const val WORKBOOK_3_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="Ringkasan" sheetId="1" r:id="rId1"/>
+    <sheet name="Rincian Transaksi" sheetId="2" r:id="rId2"/>
+    <sheet name="Perbandingan Cabang" sheetId="3" r:id="rId3"/>
+  </sheets>
+</workbook>"""
+
     private const val WORKBOOK_RELS_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
   <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>"""
+
+    private const val WORKBOOK_RELS_3_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
+  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>
+  <Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>"""
 
     private const val STYLES_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

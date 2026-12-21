@@ -532,7 +532,7 @@ private class FakePosGateway : PosGateway {
             if (role == UserRole.CEO || role == UserRole.OWNER) costs else emptyMap()
         }
 
-    override fun observeSalesOrders(role: UserRole, todayKey: String): Flow<List<SalesOrder>> = ordersFlow
+    override fun observeSalesOrders(role: UserRole, todayKey: String, cabangId: String): Flow<List<SalesOrder>> = ordersFlow
 
     override suspend fun addMenuCategory(name: String, actorRole: UserRole): Result<String> {
         val cleaned = name.trim()
@@ -654,7 +654,9 @@ private class FakePosGateway : PosGateway {
         note: String,
         lampiranIds: List<String>,
         actorRole: UserRole,
-        viaStaffMode: Boolean
+        viaStaffMode: Boolean,
+        cabangId: String,
+        cabangName: String
     ): Result<SalesOrder> {
         val draft = SalesOrder(
             id = existingDraftId ?: "ord_${nextId++}",
@@ -698,7 +700,9 @@ private class FakePosGateway : PosGateway {
         lampiranIds: List<String>,
         menusSnapshot: List<MenuItem>,
         actorRole: UserRole,
-        viaStaffMode: Boolean
+        viaStaffMode: Boolean,
+        cabangId: String,
+        cabangName: String
     ): Result<SalesOrder> {
         val todayKey = Formatters.todayDateKey()
         val now = System.currentTimeMillis()

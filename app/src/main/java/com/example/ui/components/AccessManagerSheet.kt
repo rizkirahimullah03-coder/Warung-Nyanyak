@@ -70,6 +70,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.auth.StaffModeState
+import com.example.model.Cabang
+import com.example.model.DEFAULT_CABANG_ID
 import com.example.model.FIRST_CEO_EMAIL
 import com.example.model.UserRole
 import com.example.model.WarungUser
@@ -84,6 +86,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -102,7 +107,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AccessManagerSheet(
     currentUserName: String,
@@ -128,6 +133,9 @@ fun AccessManagerSheet(
     orderSuccessMusicEnabled: Boolean = true,
     onToggleOrderSuccessMusic: ((Boolean) -> Unit)? = null,
     onOpenPrinterSettings: (() -> Unit)? = null,
+    cabangList: List<Cabang> = emptyList(),
+    onOpenCabangManager: (() -> Unit)? = null,
+    onSaveUserRoleWithBranches: ((email: String, displayName: String, role: UserRole, active: Boolean, cabangIds: List<String>) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
@@ -242,6 +250,9 @@ fun AccessManagerSheet(
     var newEmail by remember { mutableStateOf("") }
     var newName by remember { mutableStateOf("") }
     var newRole by remember { mutableStateOf(UserRole.STAF) }
+    var newCabangIds by remember(cabangList) {
+        mutableStateOf(listOf(cabangList.firstOrNull { it.aktif }?.effectiveId ?: DEFAULT_CABANG_ID))
+    }
     var editingUser by remember { mutableStateOf<WarungUser?>(null) }
     var deletingUser by remember { mutableStateOf<WarungUser?>(null) }
 
@@ -536,6 +547,54 @@ fun AccessManagerSheet(
                             Icon(Icons.Outlined.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Pengaturan Printer")
+                        }
+                    }
+                }
+            }
+
+            if (currentRole == UserRole.CEO && onOpenCabangManager != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Storefront,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Pengaturan Cabang (${cabangList.size})", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Tambah, ubah, atau nonaktifkan cabang warung",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onOpenCabangManager,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = secondaryOutlinedColors(),
+                            border = secondaryOutlinedBorder(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_open_cabang_button")
+                        ) {
+                            Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Kelola Cabang")
                         }
                     }
                 }
@@ -883,6 +942,24 @@ fun AccessManagerSheet(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     RoleBadgePill(role = u.userRole)
+                                    val branchTag = when {
+                                        u.userRole == UserRole.CEO -> "Semua Cabang"
+                                        u.assignedCabangIds().isEmpty() -> "Cabang 1"
+                                        else -> u.assignedCabangIds().joinToString(", ") { id ->
+                                            cabangList.firstOrNull { it.effectiveId == id }?.displayName ?: id
+                                        }
+                                    }
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = branchTag,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
                                     if (!u.active) {
                                         Surface(
                                             color = palette.expenseContainer,
@@ -963,10 +1040,58 @@ fun AccessManagerSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (cabangList.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = when (newRole) {
+                            UserRole.CEO -> "Akses Cabang: Semua Cabang"
+                            UserRole.OWNER -> "Pilih Cabang (boleh lebih dari satu):"
+                            UserRole.STAF -> "Pilih Cabang Staf (hanya satu):"
+                        },
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    if (newRole != UserRole.CEO) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            cabangList.forEach { cabang ->
+                                val cid = cabang.effectiveId
+                                val isSelected = newCabangIds.contains(cid)
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        newCabangIds = if (newRole == UserRole.STAF) {
+                                            listOf(cid)
+                                        } else {
+                                            if (isSelected && newCabangIds.size > 1) newCabangIds - cid
+                                            else if (!isSelected) newCabangIds + cid
+                                            else newCabangIds
+                                        }
+                                    },
+                                    label = { Text(cabang.displayName) },
+                                    modifier = Modifier.testTag("add_user_branch_${cid}")
+                                )
+                            }
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Button(
                     onClick = {
-                        onSaveUserRole(newEmail, newName, newRole, true)
+                        val assigned = if (newRole == UserRole.CEO) {
+                            emptyList()
+                        } else if (newRole == UserRole.STAF) {
+                            listOf(newCabangIds.firstOrNull() ?: cabangList.firstOrNull()?.effectiveId ?: DEFAULT_CABANG_ID)
+                        } else {
+                            newCabangIds.ifEmpty { listOf(cabangList.firstOrNull()?.effectiveId ?: DEFAULT_CABANG_ID) }
+                        }
+                        if (onSaveUserRoleWithBranches != null) {
+                            onSaveUserRoleWithBranches(newEmail, newName, newRole, true, assigned)
+                        } else {
+                            onSaveUserRole(newEmail, newName, newRole, true)
+                        }
                         newEmail = ""
                         newName = ""
                     },
@@ -1008,10 +1133,17 @@ fun AccessManagerSheet(
         var editName by remember(target) { mutableStateOf(target.displayName) }
         var editRole by remember(target) { mutableStateOf(target.userRole) }
         var editActive by remember(target) { mutableStateOf(target.active) }
+        var editCabangIds by remember(target) {
+            mutableStateOf(
+                target.assignedCabangIds().ifEmpty {
+                    listOf(cabangList.firstOrNull()?.effectiveId ?: DEFAULT_CABANG_ID)
+                }
+            )
+        }
         AlertDialog(
             onDismissRequest = { editingUser = null },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Ubah Peran Akun") },
+            title = { Text("Ubah Peran & Cabang") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(target.email, style = MaterialTheme.typography.labelLarge)
@@ -1026,9 +1158,48 @@ fun AccessManagerSheet(
                         UserRole.entries.forEach { role ->
                             FilterChip(
                                 selected = editRole == role,
-                                onClick = { editRole = role },
+                                onClick = {
+                                    editRole = role
+                                    if (role == UserRole.STAF && editCabangIds.size > 1) {
+                                        editCabangIds = listOf(editCabangIds.first())
+                                    }
+                                },
                                 label = { Text(role.label) }
                             )
+                        }
+                    }
+                    if (cabangList.isNotEmpty()) {
+                        Text(
+                            text = when (editRole) {
+                                UserRole.CEO -> "Akses: Semua Cabang"
+                                UserRole.OWNER -> "Cabang Ditugaskan (multi):"
+                                UserRole.STAF -> "Cabang Staf (satu):"
+                            },
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        if (editRole != UserRole.CEO) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                cabangList.forEach { cabang ->
+                                    val cid = cabang.effectiveId
+                                    val isSelected = editCabangIds.contains(cid)
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = {
+                                            editCabangIds = if (editRole == UserRole.STAF) {
+                                                listOf(cid)
+                                            } else {
+                                                if (isSelected && editCabangIds.size > 1) editCabangIds - cid
+                                                else if (!isSelected) editCabangIds + cid
+                                                else editCabangIds
+                                            }
+                                        },
+                                        label = { Text(cabang.displayName) }
+                                    )
+                                }
+                            }
                         }
                     }
                     Row(
@@ -1044,7 +1215,14 @@ fun AccessManagerSheet(
             confirmButton = {
                 Button(
                     onClick = {
-                        onSaveUserRole(target.email, editName, editRole, editActive)
+                        val assigned = if (editRole == UserRole.CEO) emptyList()
+                        else if (editRole == UserRole.STAF) listOf(editCabangIds.firstOrNull() ?: DEFAULT_CABANG_ID)
+                        else editCabangIds.ifEmpty { listOf(DEFAULT_CABANG_ID) }
+                        if (onSaveUserRoleWithBranches != null) {
+                            onSaveUserRoleWithBranches(target.email, editName, editRole, editActive, assigned)
+                        } else {
+                            onSaveUserRole(target.email, editName, editRole, editActive)
+                        }
                         editingUser = null
                     },
                     enabled = !isSaving

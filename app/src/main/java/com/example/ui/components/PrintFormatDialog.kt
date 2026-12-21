@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.model.Cabang
 import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
 import com.example.model.SalesOrder
@@ -87,6 +88,8 @@ sealed interface PrintTarget {
 @Composable
 fun PrintFormatDialog(
     target: PrintTarget,
+    cabang: Cabang? = null,
+    branchLabel: String = "",
     onOpenPrinterSettings: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -178,18 +181,20 @@ fun PrintFormatDialog(
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 val payload = if (isTest) {
-                    BluetoothPrinterHelper.buildTestReceiptEscPos(context, printer.name)
+                    BluetoothPrinterHelper.buildTestReceiptEscPos(context, printer.name, cabang = cabang)
                 } else {
                     when (target) {
-                        is PrintTarget.Transaction -> BluetoothPrinterHelper.buildTransactionEscPos(context, target.tx)
-                        is PrintTarget.PosReceipt -> BluetoothPrinterHelper.buildPosOrderEscPos(context, target.order)
-                        is PrintTarget.CashClosing -> BluetoothPrinterHelper.buildCashClosingEscPos(context, target.record)
-                        is PrintTarget.Debt -> BluetoothPrinterHelper.buildDebtEscPos(context, target.debt)
+                        is PrintTarget.Transaction -> BluetoothPrinterHelper.buildTransactionEscPos(context, target.tx, cabang = cabang)
+                        is PrintTarget.PosReceipt -> BluetoothPrinterHelper.buildPosOrderEscPos(context, target.order, cabang = cabang)
+                        is PrintTarget.CashClosing -> BluetoothPrinterHelper.buildCashClosingEscPos(context, target.record, cabang = cabang)
+                        is PrintTarget.Debt -> BluetoothPrinterHelper.buildDebtEscPos(context, target.debt, cabang = cabang)
                         is PrintTarget.Report -> BluetoothPrinterHelper.buildReportEscPos(
                             context,
                             target.periodTitle,
                             target.periodSubtitle,
-                            target.transactions
+                            target.transactions,
+                            cabang = cabang,
+                            branchLabel = branchLabel
                         )
                     }
                 }
@@ -217,20 +222,22 @@ fun PrintFormatDialog(
                 val file = withContext(Dispatchers.IO) {
                     when (target) {
                         is PrintTarget.Transaction ->
-                            PrintHelper.generateTransactionPdf(context, target.tx, selectedFormat)
+                            PrintHelper.generateTransactionPdf(context, target.tx, selectedFormat, cabang = cabang)
                         is PrintTarget.PosReceipt ->
-                            PrintHelper.generatePosOrderPdf(context, target.order, selectedFormat)
+                            PrintHelper.generatePosOrderPdf(context, target.order, selectedFormat, cabang = cabang)
                         is PrintTarget.CashClosing ->
-                            PrintHelper.generateCashClosingPdf(context, target.record, selectedFormat)
+                            PrintHelper.generateCashClosingPdf(context, target.record, selectedFormat, cabang = cabang)
                         is PrintTarget.Debt ->
-                            PrintHelper.generateDebtPdf(context, target.debt, selectedFormat)
+                            PrintHelper.generateDebtPdf(context, target.debt, selectedFormat, cabang = cabang)
                         is PrintTarget.Report ->
                             PrintHelper.generateReportPrintPdf(
                                 context,
                                 target.periodTitle,
                                 target.periodSubtitle,
                                 target.transactions,
-                                selectedFormat
+                                selectedFormat,
+                                cabang = cabang,
+                                branchLabel = branchLabel
                             )
                     }
                 }
@@ -391,15 +398,17 @@ fun PrintFormatDialog(
                                     scope.launch {
                                         val bytes = withContext(Dispatchers.IO) {
                                             when (target) {
-                                                is PrintTarget.Transaction -> BluetoothPrinterHelper.buildTransactionEscPos(context, target.tx)
-                                                is PrintTarget.PosReceipt -> BluetoothPrinterHelper.buildPosOrderEscPos(context, target.order)
-                                                is PrintTarget.CashClosing -> BluetoothPrinterHelper.buildCashClosingEscPos(context, target.record)
-                                                is PrintTarget.Debt -> BluetoothPrinterHelper.buildDebtEscPos(context, target.debt)
+                                                is PrintTarget.Transaction -> BluetoothPrinterHelper.buildTransactionEscPos(context, target.tx, cabang = cabang)
+                                                is PrintTarget.PosReceipt -> BluetoothPrinterHelper.buildPosOrderEscPos(context, target.order, cabang = cabang)
+                                                is PrintTarget.CashClosing -> BluetoothPrinterHelper.buildCashClosingEscPos(context, target.record, cabang = cabang)
+                                                is PrintTarget.Debt -> BluetoothPrinterHelper.buildDebtEscPos(context, target.debt, cabang = cabang)
                                                 is PrintTarget.Report -> BluetoothPrinterHelper.buildReportEscPos(
                                                     context,
                                                     target.periodTitle,
                                                     target.periodSubtitle,
-                                                    target.transactions
+                                                    target.transactions,
+                                                    cabang = cabang,
+                                                    branchLabel = branchLabel
                                                 )
                                             }
                                         }
