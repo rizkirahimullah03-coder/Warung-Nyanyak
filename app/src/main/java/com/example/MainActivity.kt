@@ -1130,10 +1130,10 @@ private fun WarungAuthenticatedShell(
                                                 isAllCabangSelected = isAllCabangSelected,
                                                 drawerInitialByCabang = drawerInitialByCabang,
                                                 onHideBalances = viewModel::hideBalancesNow,
-                                                onOpenDayTransactions = if (!isStaffModeActive && role.canViewReportsAndHistory) {
-                                                    { dateKey ->
+                                                onOpenWalletDayTransactions = if (!isStaffModeActive && role.canViewReportsAndHistory) {
+                                                    { dateKey, paymentMethod ->
                                                         viewModel.setTypeFilter(HistoryTypeFilter.SEMUA)
-                                                        viewModel.setPaymentFilter(null)
+                                                        viewModel.setPaymentFilter(paymentMethod)
                                                         viewModel.setCategoryFilter(null)
                                                         viewModel.setSearchQuery("")
                                                         viewModel.setHistoryDateFilter(dateKey)

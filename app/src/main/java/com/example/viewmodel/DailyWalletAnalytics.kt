@@ -1,83 +1,113 @@
 package com.example.viewmodel
 
 import com.example.model.DrawerMovement
+import com.example.model.DrawerMovementKind
 import com.example.model.EntryKind
 import com.example.model.PaymentMethod
 import com.example.model.TransactionType
 import com.example.model.WarungTransaction
 import com.example.util.Formatters
 
+data class DailyWalletFlow(
+    val method: PaymentMethod,
+    val label: String,
+    val masuk: Long,
+    val keluar: Long,
+    val transactionCount: Int,
+    val isSeparateFromDailyIncome: Boolean = false
+)
+
 data class DailyWalletSnapshot(
     val dateKey: String,
-    val openingBalance: Long,
-    val cashIn: Long,
-    val cashOut: Long,
-    val closingBalance: Long,
-    val wallets: WalletBalances,
-    val uangLaci: Long,
+    val tunai: DailyWalletFlow,
+    val qris: DailyWalletFlow,
+    val transfer: DailyWalletFlow,
+    val saldoPlatform: DailyWalletFlow,
+    val uangLaci: DailyWalletFlow,
+    val pindahDanaItems: List<WarungTransaction>,
     val transactionCount: Int
-)
+) {
+    val walletRows: List<DailyWalletFlow>
+        get() = listOf(tunai, qris, transfer, saldoPlatform, uangLaci)
+
+    fun flowFor(method: PaymentMethod): DailyWalletFlow = when (method) {
+        PaymentMethod.TUNAI -> tunai
+        PaymentMethod.QRIS -> qris
+        PaymentMethod.TRANSFER -> transfer
+        PaymentMethod.SALDO_PLATFORM -> saldoPlatform
+        PaymentMethod.UANG_LACI -> uangLaci
+    }
+}
 
 object DailyWalletAnalytics {
 
     /**
-     * Menghitung snapshot Saldo Dompet sampai akhir [dateKey]:
-     * - openingBalance: total saldo operasional semua transaksi aktif dengan dateKey < [dateKey]
-     * - cashIn / cashOut: semua uang masuk/keluar operasional dompet (termasuk penjualan Kasir,
-     *   pengeluaran, pindah dana lintas Uang Laci, kasbon, pribadi, dan transfer antar cabang)
-     * - closingBalance: openingBalance + cashIn - cashOut (selalu identik dengan wallets.total)
-     * - uangLaci: modal awal + mutasi laci + transaksi/pindah dana menyentuh Uang Laci s.d. akhir [dateKey],
-     *   terpisah dan TIDAK dihitung sebagai pemasukan/pengeluaran harian maupun closingBalance.
+     * Menghitung arus Masuk dan Keluar HANYA pada [dateKey], dipisah per metode bayar:
+     * - Tidak menjumlahkan total gabungan lintas dompet.
+     * - Tidak membawa saldo kumulatif dari hari-hari sebelumnya.
+     * - Transaksi PINDAH_DANA dipisahkan ke [DailyWalletSnapshot.pindahDanaItems]
+     *   dan TIDAK dihitung sebagai pemasukan atau pengeluaran.
+     * - Uang Laci tetap terpisah dari pemasukan harian.
      */
     fun calculateSnapshotForDate(
         dateKey: String,
         allTransactions: List<WarungTransaction>,
-        drawerInitialAmount: Long = 0L,
         drawerMovements: List<DrawerMovement> = emptyList()
     ): DailyWalletSnapshot {
-        val activeTx = allTransactions.filter { !it.softDeleted && it.dateKey.isNotBlank() }
-        val priorTx = activeTx.filter { it.dateKey < dateKey }
-        val dayTx = activeTx.filter { it.dateKey == dateKey }
-        val upToDayTx = activeTx.filter { it.dateKey <= dateKey }
+        val dayTx = allTransactions.filter { !it.softDeleted && it.dateKey == dateKey }
+        val dayDrawerMoves = drawerMovements.filter { it.dateKey == dateKey }
 
-        val openingWallets = WarungViewModel.calculateWalletBalances(priorTx)
-        val closingWallets = WarungViewModel.calculateWalletBalances(upToDayTx)
+        val pindahDanaItems = dayTx
+            .filter { it.entryKindEnum == EntryKind.PINDAH_DANA }
+            .sortedByDescending { it.transactionAtMillis }
 
-        var cashIn = 0L
-        var cashOut = 0L
-        dayTx.forEach { tx ->
-            if (tx.entryKindEnum == EntryKind.PINDAH_DANA) {
-                val srcOp = tx.paymentMethodEnum != PaymentMethod.UANG_LACI
-                val dstOp = tx.targetPaymentMethodEnum != null && tx.targetPaymentMethodEnum != PaymentMethod.UANG_LACI
-                when {
-                    srcOp && !dstOp -> cashOut += tx.amount
-                    !srcOp && dstOp -> cashIn += tx.amount
-                }
-            } else if (tx.paymentMethodEnum != PaymentMethod.UANG_LACI) {
-                if (tx.transactionType == TransactionType.PEMASUKAN) {
-                    cashIn += tx.amount
-                } else {
-                    cashOut += tx.amount
-                }
+        val flowTx = dayTx.filter { it.entryKindEnum != EntryKind.PINDAH_DANA }
+
+        val masukMap = mutableMapOf<PaymentMethod, Long>()
+        val keluarMap = mutableMapOf<PaymentMethod, Long>()
+        val countMap = mutableMapOf<PaymentMethod, Int>()
+
+        flowTx.forEach { tx ->
+            val method = tx.paymentMethodEnum
+            if (tx.transactionType == TransactionType.PEMASUKAN) {
+                masukMap[method] = (masukMap[method] ?: 0L) + tx.amount
+            } else {
+                keluarMap[method] = (keluarMap[method] ?: 0L) + tx.amount
             }
+            countMap[method] = (countMap[method] ?: 0) + 1
         }
 
-        val movementsUpToDay = drawerMovements.filter { it.dateKey.isNotBlank() && it.dateKey <= dateKey }
-        val uangLaci = WarungViewModel.calculateUangLaciBalance(
-            initialAmount = drawerInitialAmount,
-            movements = movementsUpToDay,
-            transactions = upToDayTx
+        dayDrawerMoves.forEach { move ->
+            if (move.kindEnum == DrawerMovementKind.TAMBAH) {
+                masukMap[PaymentMethod.UANG_LACI] = (masukMap[PaymentMethod.UANG_LACI] ?: 0L) + move.amount
+            } else {
+                keluarMap[PaymentMethod.UANG_LACI] = (keluarMap[PaymentMethod.UANG_LACI] ?: 0L) + move.amount
+            }
+            countMap[PaymentMethod.UANG_LACI] = (countMap[PaymentMethod.UANG_LACI] ?: 0) + 1
+        }
+
+        fun buildFlow(
+            method: PaymentMethod,
+            label: String,
+            isSeparate: Boolean = false
+        ) = DailyWalletFlow(
+            method = method,
+            label = label,
+            masuk = masukMap[method] ?: 0L,
+            keluar = keluarMap[method] ?: 0L,
+            transactionCount = countMap[method] ?: 0,
+            isSeparateFromDailyIncome = isSeparate
         )
 
         return DailyWalletSnapshot(
             dateKey = dateKey,
-            openingBalance = openingWallets.total,
-            cashIn = cashIn,
-            cashOut = cashOut,
-            closingBalance = closingWallets.total,
-            wallets = closingWallets.copy(uangLaci = uangLaci),
-            uangLaci = uangLaci,
-            transactionCount = dayTx.size
+            tunai = buildFlow(PaymentMethod.TUNAI, "Tunai"),
+            qris = buildFlow(PaymentMethod.QRIS, "QRIS"),
+            transfer = buildFlow(PaymentMethod.TRANSFER, "Transfer (Rekening)"),
+            saldoPlatform = buildFlow(PaymentMethod.SALDO_PLATFORM, "Saldo Platform (Makol)"),
+            uangLaci = buildFlow(PaymentMethod.UANG_LACI, "Uang Laci", isSeparate = true),
+            pindahDanaItems = pindahDanaItems,
+            transactionCount = flowTx.size
         )
     }
 

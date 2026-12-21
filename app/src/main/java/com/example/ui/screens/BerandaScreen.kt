@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.Cabang
 import com.example.model.DrawerMovement
+import com.example.model.PaymentMethod
 import com.example.model.UserRole
 import com.example.model.WarungTransaction
 import com.example.ui.components.HiddenBalanceText
@@ -102,6 +103,7 @@ fun BerandaScreen(
     drawerInitialByCabang: Map<String, Long> = emptyMap(),
     onHideBalances: () -> Unit = {},
     onOpenDayTransactions: ((String) -> Unit)? = null,
+    onOpenWalletDayTransactions: ((String, PaymentMethod?) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -115,7 +117,12 @@ fun BerandaScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Kartu Saldo Dompet Bergaya Perbankan (bisa digeser kiri-kanan untuk CEO/Owner; terpisah per cabang saat Semua Cabang)
+        val effectiveOpenWalletDay: ((String, PaymentMethod?) -> Unit)? =
+            onOpenWalletDayTransactions ?: onOpenDayTransactions?.let { cb ->
+                { dateKey, _ -> cb(dateKey) }
+            }
+
+        // Kartu Saldo Dompet Bergaya Perbankan (Masuk/Keluar hari itu per metode bayar, tanpa total gabungan)
         if (userRole == UserRole.CEO && isAllCabangSelected && cabangList.isNotEmpty()) {
             items(cabangList, key = { "wallet_branch_${it.effectiveId}" }) { cabang ->
                 val branchId = cabang.effectiveId
@@ -123,17 +130,15 @@ fun BerandaScreen(
                 val branchDrawerMovements = drawerMovements.filter {
                     it.cabangId.ifBlank { com.example.model.DEFAULT_CABANG_ID } == branchId
                 }
-                val branchDrawerInitial = drawerInitialByCabang[branchId] ?: 0L
                 SwipeableWalletCard(
                     allTransactions = branchTx,
-                    drawerInitialAmount = branchDrawerInitial,
                     drawerMovements = branchDrawerMovements,
                     balancesVisible = balancesVisible,
                     balanceCountdownSeconds = balanceCountdownSeconds,
                     canSwipeHistory = true,
                     onToggleBalances = onToggleBalances,
                     onHideBalances = onHideBalances,
-                    onOpenDayTransactions = onOpenDayTransactions,
+                    onOpenWalletDayTransactions = effectiveOpenWalletDay,
                     branchLabel = cabang.displayName,
                     tagPrefix = "wallet_card_${branchId}"
                 )
@@ -142,14 +147,13 @@ fun BerandaScreen(
             item {
                 SwipeableWalletCard(
                     allTransactions = effectiveTransactions,
-                    drawerInitialAmount = drawerInitialAmount,
                     drawerMovements = drawerMovements,
                     balancesVisible = balancesVisible,
                     balanceCountdownSeconds = balanceCountdownSeconds,
                     canSwipeHistory = canSwipeHistory,
                     onToggleBalances = onToggleBalances,
                     onHideBalances = onHideBalances,
-                    onOpenDayTransactions = onOpenDayTransactions
+                    onOpenWalletDayTransactions = effectiveOpenWalletDay
                 )
             }
         }
