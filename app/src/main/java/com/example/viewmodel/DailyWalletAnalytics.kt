@@ -27,8 +27,15 @@ data class DailyWalletSnapshot(
     val pindahDanaItems: List<WarungTransaction>,
     val transactionCount: Int
 ) {
+    val operationalRows: List<DailyWalletFlow>
+        get() = listOf(tunai, qris, transfer, saldoPlatform)
+
     val walletRows: List<DailyWalletFlow>
         get() = listOf(tunai, qris, transfer, saldoPlatform, uangLaci)
+
+    /** Total seluruh uang masuk operasional hari itu (Tunai + QRIS + Transfer + Saldo Platform), tanpa Uang Laci & Pindah Dana. */
+    val totalUangMasuk: Long
+        get() = tunai.masuk + qris.masuk + transfer.masuk + saldoPlatform.masuk
 
     fun flowFor(method: PaymentMethod): DailyWalletFlow = when (method) {
         PaymentMethod.TUNAI -> tunai

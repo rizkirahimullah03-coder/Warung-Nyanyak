@@ -136,6 +136,7 @@ fun BerandaScreen(
                     balancesVisible = balancesVisible,
                     balanceCountdownSeconds = balanceCountdownSeconds,
                     canSwipeHistory = true,
+                    showUangMasukCard = true,
                     onToggleBalances = onToggleBalances,
                     onHideBalances = onHideBalances,
                     onOpenWalletDayTransactions = effectiveOpenWalletDay,
@@ -151,6 +152,7 @@ fun BerandaScreen(
                     balancesVisible = balancesVisible,
                     balanceCountdownSeconds = balanceCountdownSeconds,
                     canSwipeHistory = canSwipeHistory,
+                    showUangMasukCard = canSwipeHistory,
                     onToggleBalances = onToggleBalances,
                     onHideBalances = onHideBalances,
                     onOpenWalletDayTransactions = effectiveOpenWalletDay
@@ -201,206 +203,6 @@ fun BerandaScreen(
                     }
                 }
             }
-        }
-
-        // Kartu Aksi Cepat Uang Laci (modal kembalian — BUKAN pemasukan / laba)
-        if (!(userRole == UserRole.CEO && isAllCabangSelected && cabangList.size > 1)) {
-        item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = palette.goldContainer.copy(alpha = if (palette.isDark) 0.35f else 0.55f)
-                ),
-                border = BorderStroke(1.2.dp, palette.goldAccent),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("uang_laci_card")
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Surface(
-                                color = palette.goldAccent.copy(alpha = 0.28f),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AccountBalanceWallet,
-                                        contentDescription = null,
-                                        tint = palette.gold,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            Column {
-                                Text(
-                                    text = "Uang Laci (Modal Kembalian)",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        text = "Tidak masuk pemasukan / laba",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.gold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isStaf) "Uang Laci Hari Ini" else "Saldo Uang Laci",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        HiddenBalanceText(
-                            amount = uangLaciBalance,
-                            isVisible = balancesVisible,
-                            onToggleVisibility = onToggleBalances,
-                            style = rupiahTextStyle(
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                textAlign = TextAlign.End
-                            ),
-                            color = if (!isVisibleColorCheck(balancesVisible, uangLaciBalance)) palette.expenseText else palette.gold,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.testTag("uang_laci_balance_text")
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Modal awal laci",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        HiddenBalanceText(
-                            amount = drawerInitialAmount,
-                            isVisible = balancesVisible,
-                            onToggleVisibility = onToggleBalances,
-                            style = rupiahTextStyle(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.End
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.End
-                        )
-                    }
-
-                    if (!isStaf && onEditDrawerInitial != null && onAddToDrawer != null && onTakeFromDrawer != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onAddToDrawer,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = secondaryOutlinedColors(),
-                                border = BorderStroke(1.dp, palette.income.copy(alpha = 0.7f)),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("uang_laci_add_button")
-                            ) {
-                                Icon(Icons.Outlined.Add, contentDescription = null, tint = palette.incomeText, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Tambah", color = palette.incomeText, maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = onTakeFromDrawer,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = secondaryOutlinedColors(),
-                                border = BorderStroke(1.dp, palette.expense.copy(alpha = 0.7f)),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("uang_laci_take_button")
-                            ) {
-                                Icon(Icons.Outlined.Remove, contentDescription = null, tint = palette.expenseText, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Ambil", color = palette.expenseText, maxLines = 1)
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onEditDrawerInitial,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = secondaryOutlinedColors(),
-                                border = secondaryOutlinedBorder(),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("uang_laci_set_modal_button")
-                            ) {
-                                Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Atur Modal", maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = { onOpenKelolaTab(KelolaSubTab.PINDAH_PRIBADI) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = secondaryOutlinedColors(),
-                                border = secondaryOutlinedBorder(),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("uang_laci_transfer_button")
-                            ) {
-                                Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Pindah Dana", maxLines = 1)
-                            }
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = { onOpenKelolaTab(KelolaSubTab.TUTUP_KAS) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = secondaryOutlinedColors(),
-                            border = secondaryOutlinedBorder(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("uang_laci_staff_tutup_kas_button")
-                        ) {
-                            Icon(Icons.Outlined.LockClock, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Buka Tutup Kas Hari Ini")
-                        }
-                    }
-                }
-            }
-        }
         }
 
         // Pemasukan & Pengeluaran Hari Ini (khusus CEO dan Owner)

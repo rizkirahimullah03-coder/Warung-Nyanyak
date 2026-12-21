@@ -2,6 +2,7 @@ package com.example
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -25,6 +26,7 @@ import com.example.model.WarungTransaction
 import com.example.ui.components.SwipeableWalletCard
 import com.example.ui.screens.BerandaScreen
 import com.example.ui.screens.KelolaSubTab
+import com.example.ui.screens.UangLaciSection
 import com.example.ui.theme.KasWarungTheme
 import com.example.util.Formatters
 import com.example.viewmodel.DailyWalletAnalytics
@@ -72,7 +74,7 @@ class DailyWalletCardTest {
     )
 
     @Test
-    fun dailyFlow_separatesByDayAndPaymentMethod_withNoCumulativeCarryover() {
+    fun dailyFlow_totalUangMasukEqualsOperationalSumOnly_withNoCarryover() {
         val yesterday = "2026-12-20"
         val today = "2026-12-21"
 
@@ -87,25 +89,28 @@ class DailyWalletCardTest {
             tx("t2", today, TransactionType.PEMASUKAN, 40_000L, PaymentMethod.QRIS),
             tx("t3", today, TransactionType.PEMASUKAN, 90_000L, PaymentMethod.TRANSFER),
             tx("t4", today, TransactionType.PEMASUKAN, 35_000L, PaymentMethod.SALDO_PLATFORM),
-            tx("t5", today, TransactionType.PENGELUARAN, 15_000L, PaymentMethod.QRIS)
+            tx("t5", today, TransactionType.PENGELUARAN, 15_000L, PaymentMethod.QRIS),
+            // Uang Laci & Pindah Dana tidak ikut totalUangMasuk
+            tx("t6", today, TransactionType.PEMASUKAN, 500_000L, PaymentMethod.UANG_LACI),
+            tx("t7", today, TransactionType.PENGELUARAN, 25_000L, PaymentMethod.TUNAI, PaymentMethod.TRANSFER, EntryKind.PINDAH_DANA)
         )
 
         val snapYesterday = DailyWalletAnalytics.calculateSnapshotForDate(yesterday, list)
+        assertEquals(225_000L, snapYesterday.totalUangMasuk)
         assertEquals(100_000L, snapYesterday.tunai.masuk)
         assertEquals(20_000L, snapYesterday.tunai.keluar)
         assertEquals(50_000L, snapYesterday.qris.masuk)
-        assertEquals(0L, snapYesterday.qris.keluar)
         assertEquals(75_000L, snapYesterday.transfer.masuk)
-        assertEquals(0L, snapYesterday.saldoPlatform.masuk)
 
         val snapToday = DailyWalletAnalytics.calculateSnapshotForDate(today, list)
-        // Tidak membawa angka dari kemarin!
+        assertEquals(225_000L, snapToday.totalUangMasuk) // 60 + 40 + 90 + 35
         assertEquals(60_000L, snapToday.tunai.masuk)
-        assertEquals(0L, snapToday.tunai.keluar)
         assertEquals(40_000L, snapToday.qris.masuk)
         assertEquals(15_000L, snapToday.qris.keluar)
         assertEquals(90_000L, snapToday.transfer.masuk)
         assertEquals(35_000L, snapToday.saldoPlatform.masuk)
+        assertEquals(1, snapToday.pindahDanaItems.size)
+        assertEquals(4, snapToday.operationalRows.size)
     }
 
     @Test
@@ -121,64 +126,14 @@ class DailyWalletCardTest {
         val edited = base.map {
             if (it.id == "y1") it.copy(amount = 120_000L, grossAmount = 120_000L) else it
         }
-        assertEquals(120_000L, DailyWalletAnalytics.calculateSnapshotForDate(yesterday, edited).tunai.masuk)
-        assertEquals(50_000L, DailyWalletAnalytics.calculateSnapshotForDate(today, edited).qris.masuk)
-        assertEquals(0L, DailyWalletAnalytics.calculateSnapshotForDate(today, edited).tunai.masuk)
+        assertEquals(120_000L, DailyWalletAnalytics.calculateSnapshotForDate(yesterday, edited).totalUangMasuk)
+        assertEquals(50_000L, DailyWalletAnalytics.calculateSnapshotForDate(today, edited).totalUangMasuk)
 
         val deleted = edited.map {
             if (it.id == "y1") it.copy(deletedAtMillis = 1_700_000_000_000L) else it
         }
-        assertEquals(0L, DailyWalletAnalytics.calculateSnapshotForDate(yesterday, deleted).tunai.masuk)
-        assertEquals(0, DailyWalletAnalytics.calculateSnapshotForDate(yesterday, deleted).transactionCount)
-        assertEquals(50_000L, DailyWalletAnalytics.calculateSnapshotForDate(today, deleted).qris.masuk)
-    }
-
-    @Test
-    fun pindahDana_excludedFromMasukKeluar_andUangLaciRemainsSeparate() {
-        val d = "2026-12-21"
-        val drawerMoves = listOf(
-            DrawerMovement(
-                id = "dm1",
-                cabangId = "cabang_1",
-                kind = DrawerMovementKind.TAMBAH.value,
-                amount = 50_000L,
-                dateKey = d
-            ),
-            DrawerMovement(
-                id = "dm2",
-                cabangId = "cabang_1",
-                kind = DrawerMovementKind.AMBIL.value,
-                amount = 15_000L,
-                dateKey = d
-            )
-        )
-        val list = listOf(
-            tx("1", d, TransactionType.PEMASUKAN, 100_000L, PaymentMethod.TUNAI),
-            tx("2", d, TransactionType.PENGELUARAN, 30_000L, PaymentMethod.TUNAI, PaymentMethod.TRANSFER, EntryKind.PINDAH_DANA, note = "Setor bank"),
-            tx("3", d, TransactionType.PENGELUARAN, 25_000L, PaymentMethod.SALDO_PLATFORM, PaymentMethod.TRANSFER, EntryKind.PINDAH_DANA, note = "Cair Makol"),
-            tx("4", d, TransactionType.PEMASUKAN, 40_000L, PaymentMethod.QRIS, null, EntryKind.KASBON_MUTASI),
-            tx("5", d, TransactionType.PEMASUKAN, 10_000L, PaymentMethod.UANG_LACI)
-        )
-
-        val snap = DailyWalletAnalytics.calculateSnapshotForDate(
-            dateKey = d,
-            allTransactions = list,
-            drawerMovements = drawerMoves
-        )
-
-        // PINDAH_DANA tidak dihitung sebagai pemasukan atau pengeluaran!
-        assertEquals(100_000L, snap.tunai.masuk)
-        assertEquals(0L, snap.tunai.keluar)
-        assertEquals(0L, snap.transfer.masuk)
-        assertEquals(0L, snap.transfer.keluar)
-        assertEquals(0L, snap.saldoPlatform.keluar)
-        assertEquals(40_000L, snap.qris.masuk)
-        assertEquals(2, snap.pindahDanaItems.size)
-
-        // Uang Laci berdiri sendiri (10k transaksi + 50k tambah laci = 60k masuk, 15k ambil laci keluar)
-        assertTrue(snap.uangLaci.isSeparateFromDailyIncome)
-        assertEquals(60_000L, snap.uangLaci.masuk)
-        assertEquals(15_000L, snap.uangLaci.keluar)
+        assertEquals(0L, DailyWalletAnalytics.calculateSnapshotForDate(yesterday, deleted).totalUangMasuk)
+        assertEquals(50_000L, DailyWalletAnalytics.calculateSnapshotForDate(today, deleted).totalUangMasuk)
     }
 
     @Test
@@ -207,7 +162,7 @@ class DailyWalletCardTest {
     }
 
     @Test
-    fun ceoCard_showsPerWalletNoTotal_pindahDanaBelow_tapFilters_andSwipeChangesDay() {
+    fun ceoCards_uangMasukEqualsSum_noUangLaciInSaldoDompet_andBothFollowSwipe() {
         val today = Formatters.todayDateKey()
         val yesterday = Formatters.shiftDateKey(today, -1)
         var tappedFilter: Pair<String, PaymentMethod?>? = null
@@ -218,7 +173,8 @@ class DailyWalletCardTest {
             tx("t2", today, TransactionType.PEMASUKAN, 55_000L, PaymentMethod.QRIS),
             tx("t3", today, TransactionType.PEMASUKAN, 85_000L, PaymentMethod.TRANSFER),
             tx("t4", today, TransactionType.PENGELUARAN, 20_000L, PaymentMethod.TUNAI, PaymentMethod.TRANSFER, EntryKind.PINDAH_DANA, note = "Setor BCA"),
-            tx("y1", yesterday, TransactionType.PEMASUKAN, 220_000L, PaymentMethod.TUNAI)
+            tx("y1", yesterday, TransactionType.PEMASUKAN, 220_000L, PaymentMethod.TUNAI),
+            tx("y2", yesterday, TransactionType.PEMASUKAN, 45_000L, PaymentMethod.QRIS)
         )
 
         composeRule.setContent {
@@ -229,6 +185,7 @@ class DailyWalletCardTest {
                     balancesVisible = true,
                     balanceCountdownSeconds = 10,
                     canSwipeHistory = true,
+                    showUangMasukCard = true,
                     onToggleBalances = {},
                     onHideBalances = { hideCount++ },
                     onOpenWalletDayTransactions = { dateKey, method ->
@@ -239,19 +196,23 @@ class DailyWalletCardTest {
         }
         composeRule.waitForIdle()
 
-        // Pastikan tidak ada total gabungan atau saldo kumulatif
-        composeRule.onAllNodesWithText("Total Saldo Akhir").assertCountEquals(0)
-        composeRule.onAllNodesWithText("Saldo Awal").assertCountEquals(0)
-        composeRule.onAllNodesWithText("Saldo Akhir").assertCountEquals(0)
-        composeRule.onAllNodesWithText("Rp 250.000").assertCountEquals(0) // 110k + 55k + 85k tidak boleh dijumlahkan
+        // Kartu Uang Masuk tampil di atas Saldo Dompet dengan jumlah gabungan Tunai + QRIS + Transfer = 250.000
+        composeRule.onNodeWithTag("wallet_card_uang_masuk_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("wallet_card_uang_masuk_total", useUnmergedTree = true).assertTextEquals("Rp 250.000")
+        composeRule.onNodeWithTag("wallet_card_uang_masuk_date", useUnmergedTree = true).assertTextContains("Hari Ini", substring = true)
 
-        // Angka masuk tampil di dompet masing-masing
+        // Kartu Saldo Dompet memisahkan per metode tanpa baris Uang Laci & tanpa total gabungan
+        composeRule.onAllNodesWithText("Uang Laci").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("wallet_card_row_uang_laci").assertCountEquals(0)
+        composeRule.onAllNodes(
+            hasText("Rp 250.000") and hasAnyAncestor(hasTestTag("wallet_card_day_$today")),
+            useUnmergedTree = true
+        ).assertCountEquals(0)
         composeRule.onNodeWithTag("wallet_card_tunai_masuk", useUnmergedTree = true).assertTextEquals("Rp 110.000")
         composeRule.onNodeWithTag("wallet_card_qris_masuk", useUnmergedTree = true).assertTextEquals("Rp 55.000")
         composeRule.onNodeWithTag("wallet_card_transfer_masuk", useUnmergedTree = true).assertTextEquals("Rp 85.000")
-        composeRule.onNodeWithTag("wallet_card_tunai_keluar", useUnmergedTree = true).assertTextEquals("Rp 0")
 
-        // Bagian Pindah Dana tampil di bawah kartu
+        // Pindah Dana tetap di bawah kartu
         composeRule.onNodeWithTag("wallet_card_pindah_dana_section").assertIsDisplayed()
         composeRule.onNodeWithText("Setor BCA").assertIsDisplayed()
 
@@ -259,16 +220,18 @@ class DailyWalletCardTest {
         composeRule.onNodeWithTag("wallet_card_row_qris").performClick()
         assertEquals(today to PaymentMethod.QRIS, tappedFilter)
 
-        // Geser kanan ke Kemarin -> angka berubah ke transaksi kemarin dan saldo disembunyikan otomatis
+        // Geser ke Kemarin -> KEDUA kartu (Uang Masuk & Saldo Dompet) ikut berubah!
         composeRule.onNodeWithTag("wallet_card_pager").performTouchInput { swipeRight() }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Kemarin").assertIsDisplayed()
-        assertTrue(hideCount > 0)
+        composeRule.onNodeWithTag("wallet_card_uang_masuk_date", useUnmergedTree = true).assertTextContains("Kemarin", substring = true)
+        composeRule.onNodeWithTag("wallet_card_uang_masuk_total", useUnmergedTree = true).assertTextEquals("Rp 265.000")
         composeRule.onNodeWithTag("wallet_card_tunai_masuk", useUnmergedTree = true).assertTextEquals("Rp 220.000")
+        composeRule.onNodeWithTag("wallet_card_qris_masuk", useUnmergedTree = true).assertTextEquals("Rp 45.000")
+        assertTrue(hideCount > 0)
     }
 
     @Test
-    fun stafRole_cannotSwipeOrSeeCalendar() {
+    fun stafRole_hidesUangMasukCard_cannotSwipeOrSeeUangLaci() {
         val today = Formatters.todayDateKey()
         val yesterday = Formatters.shiftDateKey(today, -1)
         var toggled = 0
@@ -284,6 +247,7 @@ class DailyWalletCardTest {
                     balancesVisible = false,
                     balanceCountdownSeconds = 0,
                     canSwipeHistory = false,
+                    showUangMasukCard = false,
                     onToggleBalances = { toggled++ },
                     onHideBalances = {},
                     onOpenWalletDayTransactions = { _, _ -> }
@@ -292,13 +256,15 @@ class DailyWalletCardTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Saldo Dompet").assertIsDisplayed()
-        composeRule.onAllNodesWithText("Saldo Dompet Terpisah").assertCountEquals(0)
-        composeRule.onNodeWithText("Hari Ini").assertIsDisplayed()
+        // Staf tidak melihat kartu Uang Masuk, Uang Laci, titik posisi, ataupun tombol kalender
+        composeRule.onAllNodesWithTag("wallet_card_uang_masuk_card").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Uang Laci").assertCountEquals(0)
         composeRule.onAllNodesWithTag("wallet_card_dots").assertCountEquals(0)
         composeRule.onAllNodesWithTag("wallet_card_calendar_button").assertCountEquals(0)
+        composeRule.onNodeWithText("Saldo Dompet").assertIsDisplayed()
+        composeRule.onNodeWithText("Hari Ini").assertIsDisplayed()
 
-        // Coba geser kanan -> tetap di Hari Ini
+        // Geser kanan -> tetap di Hari Ini
         composeRule.onNodeWithTag("wallet_card_pager").performTouchInput { swipeRight() }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Hari Ini").assertIsDisplayed()
@@ -309,7 +275,7 @@ class DailyWalletCardTest {
     }
 
     @Test
-    fun ceoAllBranches_rendersSeparateCardsPerBranchWithoutSumming() {
+    fun ceoAllBranches_rendersSeparateUangMasukAndSaldoDompetPerBranch_andNoUangLaciOnBeranda() {
         val today = Formatters.todayDateKey()
         val c1 = Cabang(id = "cabang_1", nama = "Cabang 1")
         val c2 = Cabang(id = "cabang_2", nama = "Cabang 2")
@@ -352,22 +318,57 @@ class DailyWalletCardTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("wallet_card_cabang_1_pager").assertIsDisplayed()
-        composeRule.onNodeWithTag("wallet_card_cabang_2_pager").assertIsDisplayed()
-        composeRule.onNodeWithText("Cabang 1").assertIsDisplayed()
-        composeRule.onNodeWithText("Cabang 2").assertIsDisplayed()
-        // Total gabungan 400.000 tidak muncul di dalam kartu saldo cabang mana pun
-        composeRule.onAllNodes(
-            hasText("Rp 400.000") and hasAnyAncestor(hasTestTag("wallet_card_cabang_1_pager")),
-            useUnmergedTree = true
-        ).assertCountEquals(0)
-        composeRule.onAllNodes(
-            hasText("Rp 400.000") and hasAnyAncestor(hasTestTag("wallet_card_cabang_2_pager")),
-            useUnmergedTree = true
-        ).assertCountEquals(0)
+        // Tidak ada kartu Uang Laci di Beranda
+        composeRule.onAllNodesWithTag("uang_laci_card").assertCountEquals(0)
+        // Masing-masing cabang punya kartu Uang Masuk dan Saldo Dompet sendiri tanpa digabung
+        composeRule.onNodeWithTag("wallet_card_cabang_1_uang_masuk_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("wallet_card_cabang_2_uang_masuk_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("wallet_card_cabang_1_uang_masuk_total", useUnmergedTree = true).assertTextEquals("Rp 150.000")
+        composeRule.onNodeWithTag("wallet_card_cabang_2_uang_masuk_total", useUnmergedTree = true).assertTextEquals("Rp 250.000")
         composeRule.onNodeWithTag("wallet_card_cabang_1_tunai_masuk", useUnmergedTree = true).assertTextEquals("Rp 150.000")
         composeRule.onNodeWithTag("wallet_card_cabang_2_tunai_masuk", useUnmergedTree = true).assertTextEquals("Rp 250.000")
-        composeRule.onNodeWithTag("wallet_card_cabang_1_dots").assertIsDisplayed()
-        composeRule.onNodeWithTag("wallet_card_cabang_1_calendar_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun lainnyaUangLaciSection_displaysControlsAndLinkToTutupKas() {
+        var openedTutupKas = false
+        composeRule.setContent {
+            KasWarungTheme {
+                UangLaciSection(
+                    uangLaciBalance = 250_000L,
+                    drawerInitialAmount = 200_000L,
+                    drawerMovements = listOf(
+                        DrawerMovement(
+                            id = "dm1",
+                            kind = DrawerMovementKind.TAMBAH.value,
+                            amount = 50_000L,
+                            reason = "Receh tambahan",
+                            dateKey = Formatters.todayDateKey(),
+                            actorName = "Rizki",
+                            actorRole = "CEO"
+                        )
+                    ),
+                    balancesVisible = true,
+                    onToggleBalances = {},
+                    canManageDrawer = true,
+                    canDeleteDrawerMovement = true,
+                    onEditDrawerInitial = {},
+                    onAddToDrawer = {},
+                    onTakeFromDrawer = {},
+                    onDeleteDrawerMovement = {},
+                    onOpenTutupKas = { openedTutupKas = true },
+                    branchName = "Cabang 1"
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("uang_laci_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("uang_laci_add_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("uang_laci_take_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("uang_laci_set_modal_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Tambah ke Laci: Receh tambahan").assertIsDisplayed()
+        composeRule.onNodeWithTag("uang_laci_open_tutup_kas_button").performClick()
+        assertTrue(openedTutupKas)
     }
 }

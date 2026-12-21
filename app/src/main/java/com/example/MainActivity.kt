@@ -1380,6 +1380,18 @@ private fun WarungAuthenticatedShell(
                                                 drawerInitialAmount = drawerInitialAmount,
                                                 drawerAdjustmentNetToday = todayDrawerAdjustmentNet,
                                                 drawerMovements = drawerMovements,
+                                                uangLaciBalance = uangLaciBalance,
+                                                balancesVisible = balancesVisible,
+                                                onToggleBalances = viewModel::toggleBalancesVisible,
+                                                onEditDrawerInitial = if (isExecutive && !isStaffModeActive) {
+                                                    { showDrawerInitialDialog = true }
+                                                } else null,
+                                                onAddToDrawer = if (isExecutive && !isStaffModeActive) {
+                                                    { activeDrawerMovementKind = DrawerMovementKind.TAMBAH }
+                                                } else null,
+                                                onTakeFromDrawer = if (isExecutive && !isStaffModeActive) {
+                                                    { activeDrawerMovementKind = DrawerMovementKind.AMBIL }
+                                                } else null,
                                                 onDeleteDrawerMovement = if (role == UserRole.CEO && !isStaffModeActive) {
                                                     viewModel::deleteDrawerMovement
                                                 } else null,

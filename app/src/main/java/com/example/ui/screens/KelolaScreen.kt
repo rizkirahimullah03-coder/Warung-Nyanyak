@@ -80,6 +80,7 @@ import com.example.util.Formatters
 
 enum class KelolaSubTab(val label: String) {
     TUTUP_KAS("Tutup Kas"),
+    UANG_LACI("Uang Laci"),
     MENU_PRODUK("Menu Produk"),
     KASBON("Kasbon & Utang"),
     PINDAH_PRIBADI("Pindah & Cairkan"),
@@ -116,6 +117,12 @@ fun KelolaScreen(
     drawerInitialAmount: Long = 0L,
     drawerAdjustmentNetToday: Long = 0L,
     drawerMovements: List<DrawerMovement> = emptyList(),
+    uangLaciBalance: Long = 0L,
+    balancesVisible: Boolean = false,
+    onToggleBalances: () -> Unit = {},
+    onEditDrawerInitial: (() -> Unit)? = null,
+    onAddToDrawer: (() -> Unit)? = null,
+    onTakeFromDrawer: (() -> Unit)? = null,
     onDeleteDrawerMovement: ((DrawerMovement) -> Unit)? = null,
     onAddDebt: (
         kind: DebtKind,
@@ -215,7 +222,7 @@ fun KelolaScreen(
         KelolaSubTab.entries.filter { tab ->
             when (tab) {
                 KelolaSubTab.TUTUP_KAS -> true
-                KelolaSubTab.KASBON, KelolaSubTab.PINDAH_PRIBADI -> userRole.canManageDebtsAndTransfers
+                KelolaSubTab.UANG_LACI, KelolaSubTab.KASBON, KelolaSubTab.PINDAH_PRIBADI -> userRole.canManageDebtsAndTransfers
                 KelolaSubTab.MENU_PRODUK, KelolaSubTab.KATEGORI -> userRole.canManageCategoriesAndPlatforms
                 KelolaSubTab.LOG_AKTIVITAS -> userRole.canViewActivityLogs
             }
@@ -363,6 +370,28 @@ fun KelolaScreen(
                 drawerMovements = drawerMovements,
                 canDeleteDrawerMovement = userRole == UserRole.CEO,
                 onDeleteDrawerMovement = onDeleteDrawerMovement,
+                onEditDrawerInitial = if (userRole.canManageDebtsAndTransfers) onEditDrawerInitial else null,
+                onAddToDrawer = if (userRole.canManageDebtsAndTransfers) onAddToDrawer else null,
+                onTakeFromDrawer = if (userRole.canManageDebtsAndTransfers) onTakeFromDrawer else null,
+                branchName = branchName
+            )
+
+            KelolaSubTab.UANG_LACI -> UangLaciSection(
+                uangLaciBalance = uangLaciBalance,
+                drawerInitialAmount = drawerInitialAmount,
+                drawerMovements = drawerMovements,
+                balancesVisible = balancesVisible,
+                onToggleBalances = onToggleBalances,
+                canManageDrawer = userRole.canManageDebtsAndTransfers,
+                canDeleteDrawerMovement = userRole == UserRole.CEO,
+                onEditDrawerInitial = onEditDrawerInitial,
+                onAddToDrawer = onAddToDrawer,
+                onTakeFromDrawer = onTakeFromDrawer,
+                onDeleteDrawerMovement = onDeleteDrawerMovement,
+                onOpenTutupKas = { onSelectTab(KelolaSubTab.TUTUP_KAS) },
+                onOpenPindahDana = if (userRole.canManageDebtsAndTransfers) {
+                    { onSelectTab(KelolaSubTab.PINDAH_PRIBADI) }
+                } else null,
                 branchName = branchName
             )
 
