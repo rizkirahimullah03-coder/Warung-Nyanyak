@@ -909,6 +909,23 @@ private fun BankingDailyWalletFlowCard(
                                 )
                             }
                         }
+
+                        // Pemisah tegas untuk Uang Laci (tetap tampil terpisah dari pemasukan harian)
+                        HorizontalDivider(
+                            color = WalletGoldSoft.copy(alpha = 0.45f),
+                            thickness = 1.dp,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        )
+                        DailyWalletFlowRow(
+                            flow = snapshot.uangLaci,
+                            icon = Icons.Outlined.AccountBalanceWallet,
+                            isVisible = balancesVisible,
+                            canOpenDetail = canOpenDetail,
+                            subtitle = "Terpisah dari pemasukan harian",
+                            accentTint = WalletGoldSoft,
+                            onClick = { onTapWalletRow(PaymentMethod.UANG_LACI) },
+                            tagPrefix = tagPrefix
+                        )
                     }
                 }
 

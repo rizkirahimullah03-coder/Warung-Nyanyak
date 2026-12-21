@@ -235,7 +235,9 @@ class DailyWalletCardTest {
         composeRule.onNodeWithTag("wallet_card_tunai_masuk", useUnmergedTree = true).assertTextEquals("Rp 110.000")
         composeRule.onNodeWithTag("wallet_card_qris_masuk", useUnmergedTree = true).assertTextEquals("Rp 55.000")
         composeRule.onNodeWithTag("wallet_card_transfer_masuk", useUnmergedTree = true).assertTextEquals("Rp 85.000")
-        composeRule.onAllNodesWithText("Uang Laci").assertCountEquals(0)
+        // Uang Laci tetap tampil di kartu Saldo Dompet secara terpisah
+        composeRule.onNodeWithTag("wallet_card_row_uang_laci").assertIsDisplayed()
+        composeRule.onNodeWithTag("wallet_card_uang_laci_masuk", useUnmergedTree = true).assertTextEquals("Rp 900.000")
 
         // Geser kanan ke Kemarin -> otomatis tersembunyi & ketiga kartu berubah ke posisi akhir kemarin!
         composeRule.onNodeWithTag("wallet_card_pager").performTouchInput { swipeRight() }
