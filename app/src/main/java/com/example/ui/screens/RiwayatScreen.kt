@@ -86,6 +86,8 @@ fun RiwayatScreen(
     onDeletePermanentTransaction: (WarungTransaction) -> Unit,
     onPrintTransaction: (WarungTransaction) -> Unit,
     onViewPhoto: (WarungTransaction) -> Unit,
+    dateFilter: String? = null,
+    onClearDateFilter: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -258,6 +260,35 @@ fun RiwayatScreen(
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
+
+                if (!dateFilter.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = true,
+                            onClick = { onClearDateFilter?.invoke() },
+                            label = {
+                                Text(
+                                    text = "Tanggal: ${Formatters.formatCardDateLabel(dateFilter)} (${Formatters.formatDateIndonesian(dateFilter)})",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Clear,
+                                    contentDescription = "Hapus filter tanggal",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            modifier = Modifier.testTag("history_date_filter_chip")
+                        )
+                    }
+                }
 
                 OutlinedTextField(
                     value = searchQuery,

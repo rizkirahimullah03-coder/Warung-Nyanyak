@@ -58,10 +58,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.Cabang
+import com.example.model.DrawerMovement
 import com.example.model.UserRole
 import com.example.model.WarungTransaction
-import com.example.ui.components.BalanceEyePill
 import com.example.ui.components.HiddenBalanceText
+import com.example.ui.components.SwipeableWalletCard
 import com.example.ui.components.TransactionRowCard
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
@@ -93,11 +95,19 @@ fun BerandaScreen(
     onAddToDrawer: (() -> Unit)? = null,
     onTakeFromDrawer: (() -> Unit)? = null,
     hideRecentHistory: Boolean = false,
+    allTransactions: List<WarungTransaction> = emptyList(),
+    drawerMovements: List<DrawerMovement> = emptyList(),
+    cabangList: List<Cabang> = emptyList(),
+    isAllCabangSelected: Boolean = false,
+    drawerInitialByCabang: Map<String, Long> = emptyMap(),
+    onHideBalances: () -> Unit = {},
+    onOpenDayTransactions: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
     val isStaf = userRole == UserRole.STAF
-    val displayedWallets = if (isStaf) summary.todayWallets else summary.wallets
+    val canSwipeHistory = !isStaf && userRole.canViewReportsAndHistory
+    val effectiveTransactions = allTransactions.ifEmpty { summary.transaksiTerbaru }
     val todayFormatted = Formatters.formatDateIndonesian(Formatters.todayDateKey())
 
     LazyColumn(
@@ -105,173 +115,92 @@ fun BerandaScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Kartu Total Saldo Putih Bersih dengan aksen emas lembut & angka utama merah bata gelap
-        item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.65f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    // Garis aksen merah bata tipis di atas kartu
-                    Box(
-                        modifier = Modifier
-                            .width(44.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+        // Kartu Saldo Dompet Bergaya Perbankan (bisa digeser kiri-kanan untuk CEO/Owner; terpisah per cabang saat Semua Cabang)
+        if (userRole == UserRole.CEO && isAllCabangSelected && cabangList.isNotEmpty()) {
+            items(cabangList, key = { "wallet_branch_${it.effectiveId}" }) { cabang ->
+                val branchId = cabang.effectiveId
+                val branchTx = effectiveTransactions.filter { it.effectiveCabangId == branchId }
+                val branchDrawerMovements = drawerMovements.filter {
+                    it.cabangId.ifBlank { com.example.model.DEFAULT_CABANG_ID } == branchId
+                }
+                val branchDrawerInitial = drawerInitialByCabang[branchId] ?: 0L
+                SwipeableWalletCard(
+                    allTransactions = branchTx,
+                    drawerInitialAmount = branchDrawerInitial,
+                    drawerMovements = branchDrawerMovements,
+                    balancesVisible = balancesVisible,
+                    balanceCountdownSeconds = balanceCountdownSeconds,
+                    canSwipeHistory = true,
+                    onToggleBalances = onToggleBalances,
+                    onHideBalances = onHideBalances,
+                    onOpenDayTransactions = onOpenDayTransactions,
+                    branchLabel = cabang.displayName,
+                    tagPrefix = "wallet_card_${branchId}"
+                )
+            }
+        } else {
+            item {
+                SwipeableWalletCard(
+                    allTransactions = effectiveTransactions,
+                    drawerInitialAmount = drawerInitialAmount,
+                    drawerMovements = drawerMovements,
+                    balancesVisible = balancesVisible,
+                    balanceCountdownSeconds = balanceCountdownSeconds,
+                    canSwipeHistory = canSwipeHistory,
+                    onToggleBalances = onToggleBalances,
+                    onHideBalances = onHideBalances,
+                    onOpenDayTransactions = onOpenDayTransactions
+                )
+            }
+        }
 
+        // Ringkasan Laba Hari Ini (khusus CEO dan Owner)
+        if (userRole.canViewReportsAndHistory) {
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.55f)),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isStaf) "Saldo Hari Ini" else "Total Saldo Warung",
-                                style = MaterialTheme.typography.titleLarge,
+                                text = "Laba Hari Ini ($todayFormatted)",
+                                style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (isStaf) todayFormatted else "Ringkasan semua dompet kas",
+                                text = "${summary.transaksiHariIniCount} transaksi operasional",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        BalanceEyePill(
-                            isVisible = balancesVisible,
-                            countdownSeconds = balanceCountdownSeconds,
-                            onToggle = onToggleBalances,
-                            onLightBackground = true,
-                            modifier = Modifier.testTag("toggle_balance_visibility_button")
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    HiddenBalanceText(
-                        amount = displayedWallets.total,
-                        isVisible = balancesVisible,
-                        onToggleVisibility = onToggleBalances,
-                        style = rupiahTextStyle(
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                        Text(
+                            text = Formatters.formatRupiah(summary.labaHariIni),
+                            style = rupiahTextStyle(
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.End
+                            ),
+                            color = if (summary.labaHariIni >= 0) palette.incomeText else palette.expenseText,
                             textAlign = TextAlign.End
-                        ),
-                        color = if (palette.isDark) MaterialTheme.colorScheme.onSurface else palette.primaryDark,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("hero_total_balance_text")
-                    )
-
-                    if (userRole.canViewReportsAndHistory) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Laba Hari Ini ($todayFormatted)",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "${summary.transaksiHariIniCount} transaksi operasional",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = Formatters.formatRupiah(summary.labaHariIni),
-                                    style = rupiahTextStyle(
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.End
-                                    ),
-                                    color = if (summary.labaHariIni >= 0) palette.incomeText else palette.expenseText,
-                                    textAlign = TextAlign.End
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Saldo Dompet Terpisah: Tunai, QRIS, Rekening, Saldo Platform
-        item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = if (isStaf) "Saldo Dompet Hari Ini" else "Saldo Dompet Terpisah",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Ketuk angka atau ikon mata untuk buka 10 detik",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        WalletBalanceRow(
-                            title = "Tunai (Laci Kas)",
-                            amount = displayedWallets.tunai,
-                            icon = Icons.Outlined.Payments,
-                            isVisible = balancesVisible,
-                            onToggleVisibility = onToggleBalances
-                        )
-                        WalletBalanceRow(
-                            title = "QRIS",
-                            amount = displayedWallets.qris,
-                            icon = Icons.Outlined.QrCode2,
-                            isVisible = balancesVisible,
-                            onToggleVisibility = onToggleBalances
-                        )
-                        WalletBalanceRow(
-                            title = "Rekening (Transfer)",
-                            amount = displayedWallets.rekening,
-                            icon = Icons.Outlined.AccountBalance,
-                            isVisible = balancesVisible,
-                            onToggleVisibility = onToggleBalances
-                        )
-                        WalletBalanceRow(
-                            title = "Saldo Platform (Makol)",
-                            amount = displayedWallets.saldoPlatform,
-                            icon = Icons.Outlined.DeliveryDining,
-                            isVisible = balancesVisible,
-                            onToggleVisibility = onToggleBalances,
-                            highlightGold = true
                         )
                     }
                 }
             }
         }
 
-        // Kartu Uang Laci (Dompet Terpisah — BUKAN pemasukan / laba)
+        // Kartu Aksi Cepat Uang Laci (modal kembalian — BUKAN pemasukan / laba)
+        if (!(userRole == UserRole.CEO && isAllCabangSelected && cabangList.size > 1)) {
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -320,7 +249,7 @@ fun BerandaScreen(
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
-                                        text = "Dompet terpisah • Tidak masuk pemasukan / laba",
+                                        text = "Tidak masuk pemasukan / laba",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = palette.gold,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -467,6 +396,7 @@ fun BerandaScreen(
                     }
                 }
             }
+        }
         }
 
         // Pemasukan & Pengeluaran Hari Ini (khusus CEO dan Owner)

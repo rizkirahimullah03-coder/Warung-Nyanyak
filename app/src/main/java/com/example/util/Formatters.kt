@@ -150,4 +150,90 @@ object Formatters {
             timeZone = jakartaTimeZone
         }.format(cal.time)
     }
+
+    fun shiftDateKey(dateKey: String, deltaDays: Int): String {
+        return try {
+            val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = jakartaTimeZone
+            }
+            val parsed = parser.parse(dateKey) ?: return dateKey
+            val cal = Calendar.getInstance(jakartaTimeZone).apply {
+                time = parsed
+                set(Calendar.HOUR_OF_DAY, 12)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                add(Calendar.DAY_OF_YEAR, deltaDays)
+            }
+            parser.format(cal.time)
+        } catch (_: Exception) {
+            dateKey
+        }
+    }
+
+    fun daysBetween(olderDateKey: String, newerDateKey: String): Int {
+        return try {
+            val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = jakartaTimeZone
+            }
+            val older = parser.parse(olderDateKey) ?: return 0
+            val newer = parser.parse(newerDateKey) ?: return 0
+            val calOlder = Calendar.getInstance(jakartaTimeZone).apply {
+                time = older
+                set(Calendar.HOUR_OF_DAY, 12)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val calNewer = Calendar.getInstance(jakartaTimeZone).apply {
+                time = newer
+                set(Calendar.HOUR_OF_DAY, 12)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val diffMillis = calNewer.timeInMillis - calOlder.timeInMillis
+            kotlin.math.round(diffMillis / 86_400_000.0).toInt()
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    fun dateKeyToUtcMidnightMillis(dateKey: String): Long {
+        return try {
+            val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            parser.parse(dateKey)?.time ?: System.currentTimeMillis()
+        } catch (_: Exception) {
+            System.currentTimeMillis()
+        }
+    }
+
+    fun utcMidnightMillisToDateKey(utcMillis: Long): String {
+        val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        return formatter.format(Date(utcMillis))
+    }
+
+    fun formatCardDateLabel(dateKey: String, todayKey: String = todayDateKey()): String {
+        val yesterdayKey = shiftDateKey(todayKey, -1)
+        return when (dateKey) {
+            todayKey -> "Hari Ini"
+            yesterdayKey -> "Kemarin"
+            else -> try {
+                val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                    timeZone = jakartaTimeZone
+                }
+                val date = parser.parse(dateKey) ?: return dateKey
+                val formatter = SimpleDateFormat("EEE, dd MMM yyyy", indonesiaLocale).apply {
+                    timeZone = jakartaTimeZone
+                }
+                formatter.format(date).replace(".", "")
+            } catch (_: Exception) {
+                dateKey
+            }
+        }
+    }
 }

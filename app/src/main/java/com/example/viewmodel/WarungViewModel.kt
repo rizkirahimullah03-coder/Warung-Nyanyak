@@ -171,6 +171,9 @@ class WarungViewModel(
     private val _categoryFilter = MutableStateFlow<String?>(null)
     val categoryFilter: StateFlow<String?> = _categoryFilter.asStateFlow()
 
+    private val _historyDateFilter = MutableStateFlow<String?>(null)
+    val historyDateFilter: StateFlow<String?> = _historyDateFilter.asStateFlow()
+
     // Filter laporan
     private val _reportPeriod = MutableStateFlow(ReportPeriod.HARIAN)
     val reportPeriod: StateFlow<ReportPeriod> = _reportPeriod.asStateFlow()
@@ -749,6 +752,29 @@ class WarungViewModel(
             initialValue = 0L
         )
 
+    val drawerInitialByCabang: StateFlow<Map<String, Long>> = combine(
+        accessStatus,
+        cabangListState
+    ) { status, branches -> status to branches }
+        .flatMapLatest { (status, branches) ->
+            if (status is AccessStatus.Authorized && status.role == UserRole.CEO && branches.isNotEmpty()) {
+                val branchFlows = branches.map { cabang ->
+                    val branchId = cabang.effectiveId
+                    repository.observeDrawerFloat(branchId)
+                        .catch { emit(0L) }
+                        .map { amount -> branchId to amount }
+                }
+                combine(branchFlows) { pairs -> pairs.toMap() }
+            } else {
+                flowOf(emptyMap())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyMap()
+        )
+
     val drawerMovements: StateFlow<List<DrawerMovement>> = combine(
         accessStatus,
         _selectedCabangId
@@ -1092,6 +1118,10 @@ class WarungViewModel(
 
     fun setCategoryFilter(category: String?) {
         _categoryFilter.value = category
+    }
+
+    fun setHistoryDateFilter(dateKey: String?) {
+        _historyDateFilter.value = dateKey?.takeIf { it.isNotBlank() }
     }
 
     fun setReportPeriod(period: ReportPeriod) {
@@ -1833,6 +1863,7 @@ class WarungViewModel(
         val typeF = _typeFilter.value
         val payF = _paymentFilter.value
         val catF = _categoryFilter.value
+        val dateF = _historyDateFilter.value
 
         val baseList = if (typeF == HistoryTypeFilter.SAMPAH) {
             transactions.filter { it.softDeleted }.sortedByDescending { it.deletedAtMillis }
@@ -1854,6 +1885,7 @@ class WarungViewModel(
             }
             val matchesPayment = payF == null || tx.paymentMethodEnum == payF || tx.targetPaymentMethodEnum == payF
             val matchesCategory = catF == null || tx.category == catF
+            val matchesDate = dateF.isNullOrBlank() || tx.dateKey == dateF
             val matchesQuery = q.isEmpty() ||
                 tx.category.lowercase().contains(q) ||
                 tx.platformName.lowercase().contains(q) ||
@@ -1862,7 +1894,7 @@ class WarungViewModel(
                 tx.recorderDisplayName.lowercase().contains(q) ||
                 tx.amount.toString().contains(q) ||
                 tx.dateKey.contains(q)
-            matchesType && matchesPayment && matchesCategory && matchesQuery
+            matchesType && matchesPayment && matchesCategory && matchesDate && matchesQuery
         }
     }
 

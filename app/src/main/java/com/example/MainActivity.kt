@@ -377,6 +377,7 @@ private fun WarungAuthenticatedShell(
     val typeFilter by viewModel.typeFilter.collectAsStateWithLifecycle()
     val paymentFilter by viewModel.paymentFilter.collectAsStateWithLifecycle()
     val categoryFilter by viewModel.categoryFilter.collectAsStateWithLifecycle()
+    val historyDateFilter by viewModel.historyDateFilter.collectAsStateWithLifecycle()
 
     val reportPeriod by viewModel.reportPeriod.collectAsStateWithLifecycle()
     val selectedDateKey by viewModel.selectedDateKey.collectAsStateWithLifecycle()
@@ -386,6 +387,7 @@ private fun WarungAuthenticatedShell(
     val qrisImageBase64 by viewModel.qrisImageBase64.collectAsStateWithLifecycle()
     val orderSuccessMusicEnabled by viewModel.orderSuccessMusicEnabled.collectAsStateWithLifecycle()
     val drawerInitialAmount by viewModel.drawerInitialAmount.collectAsStateWithLifecycle()
+    val drawerInitialByCabang by viewModel.drawerInitialByCabang.collectAsStateWithLifecycle()
     val drawerMovements by viewModel.drawerMovements.collectAsStateWithLifecycle()
 
     val palette = LocalWarungColors.current
@@ -994,7 +996,8 @@ private fun WarungAuthenticatedShell(
                                         searchQuery,
                                         typeFilter,
                                         paymentFilter,
-                                        categoryFilter
+                                        categoryFilter,
+                                        historyDateFilter
                                     ) {
                                         viewModel.filterHistory(allTransactions)
                                     }
@@ -1120,7 +1123,23 @@ private fun WarungAuthenticatedShell(
                                                 onTakeFromDrawer = if (isExecutive && !isStaffModeActive) {
                                                     { activeDrawerMovementKind = DrawerMovementKind.AMBIL }
                                                 } else null,
-                                                hideRecentHistory = isStaffModeActive
+                                                hideRecentHistory = isStaffModeActive,
+                                                allTransactions = allTransactions,
+                                                drawerMovements = drawerMovements,
+                                                cabangList = cabangList,
+                                                isAllCabangSelected = isAllCabangSelected,
+                                                drawerInitialByCabang = drawerInitialByCabang,
+                                                onHideBalances = viewModel::hideBalancesNow,
+                                                onOpenDayTransactions = if (!isStaffModeActive && role.canViewReportsAndHistory) {
+                                                    { dateKey ->
+                                                        viewModel.setTypeFilter(HistoryTypeFilter.SEMUA)
+                                                        viewModel.setPaymentFilter(null)
+                                                        viewModel.setCategoryFilter(null)
+                                                        viewModel.setSearchQuery("")
+                                                        viewModel.setHistoryDateFilter(dateKey)
+                                                        navigateTo(ROUTE_TRANSAKSI)
+                                                    }
+                                                } else null
                                             )
                                         }
 
@@ -1247,7 +1266,9 @@ private fun WarungAuthenticatedShell(
                                                     },
                                                     onViewPhoto = { tx ->
                                                         viewingPhotoTx = tx
-                                                    }
+                                                    },
+                                                    dateFilter = historyDateFilter,
+                                                    onClearDateFilter = { viewModel.setHistoryDateFilter(null) }
                                                 )
                                             }
                                         }
