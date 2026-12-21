@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DeliveryDining
@@ -101,6 +102,7 @@ fun SwipeableWalletCard(
     onToggleBalances: () -> Unit,
     onHideBalances: () -> Unit,
     onOpenWalletDayTransactions: ((dateKey: String, paymentMethod: PaymentMethod?) -> Unit)? = null,
+    showTotalUangCard: Boolean = canSwipeHistory,
     showUangMasukCard: Boolean = canSwipeHistory,
     branchLabel: String = "",
     tagPrefix: String = "wallet_card",
@@ -174,7 +176,20 @@ fun SwipeableWalletCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Kartu ringkas "Uang Masuk" (khusus CEO / Owner, ikut hari yang sedang digeser)
+                // Kartu paling atas: "Total Uang" (khusus CEO / Owner, ikut hari yang sedang digeser)
+                if (showTotalUangCard) {
+                    TotalUangHeroCard(
+                        snapshot = snapshot,
+                        todayKey = todayKey,
+                        branchLabel = branchLabel,
+                        balancesVisible = balancesVisible,
+                        balanceCountdownSeconds = balanceCountdownSeconds,
+                        onToggleBalances = onToggleBalances,
+                        tagPrefix = tagPrefix
+                    )
+                }
+
+                // Kartu kedua: ringkas "Uang Masuk" (khusus CEO / Owner, ikut hari yang sedang digeser)
                 if (showUangMasukCard) {
                     UangMasukDayCard(
                         snapshot = snapshot,
@@ -361,6 +376,185 @@ fun SwipeableWalletCard(
 }
 
 @Composable
+private fun TotalUangHeroCard(
+    snapshot: DailyWalletSnapshot,
+    todayKey: String,
+    branchLabel: String,
+    balancesVisible: Boolean,
+    balanceCountdownSeconds: Int,
+    onToggleBalances: () -> Unit,
+    tagPrefix: String
+) {
+    val palette = LocalWarungColors.current
+    val dateTitle = remember(snapshot.dateKey, todayKey) {
+        Formatters.formatCardDateLabel(snapshot.dateKey, todayKey)
+    }
+    val heroGradient = remember(palette.heroStart, palette.heroEnd) {
+        Brush.linearGradient(
+            colors = listOf(
+                palette.heroStart,
+                palette.heroEnd,
+                Color(0xFF5A1513)
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(900f, 500f)
+        )
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.6.dp, palette.goldAccent),
+        shadowElevation = 8.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onToggleBalances)
+            .testTag("${tagPrefix}_total_uang_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(heroGradient)
+        ) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val goldArc = Color(0xFFE3B04B).copy(alpha = 0.22f)
+                val softGlow = Color(0xFFFFFFFF).copy(alpha = 0.07f)
+                drawCircle(
+                    color = goldArc,
+                    radius = size.minDimension * 0.78f,
+                    center = Offset(size.width * 0.94f, size.height * 0.14f),
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawCircle(
+                    color = softGlow,
+                    radius = size.minDimension * 0.62f,
+                    center = Offset(size.width * 0.96f, size.height * 0.20f)
+                )
+                drawCircle(
+                    color = goldArc,
+                    radius = size.minDimension * 0.44f,
+                    center = Offset(size.width * 0.04f, size.height * 0.98f),
+                    style = Stroke(width = 1.6.dp.toPx())
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(WalletGoldSoft.copy(alpha = 0.20f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountBalanceWallet,
+                                contentDescription = null,
+                                tint = WalletGoldSoft,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Text(
+                            text = "Total Uang",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = PutihBersih,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (branchLabel.isNotBlank()) {
+                            Surface(
+                                color = WalletGoldSoft.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(0.8.dp, WalletGoldSoft.copy(alpha = 0.55f))
+                            ) {
+                                Text(
+                                    text = branchLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp
+                                    ),
+                                    color = WalletGoldSoft,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    BalanceEyePill(
+                        isVisible = balancesVisible,
+                        countdownSeconds = balanceCountdownSeconds,
+                        onToggle = onToggleBalances,
+                        onLightBackground = false,
+                        modifier = Modifier.testTag("${tagPrefix}_total_uang_eye_toggle")
+                    )
+                }
+
+                AnimatedContent(
+                    targetState = balancesVisible,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
+                    label = "total_uang_value_anim"
+                ) { revealed ->
+                    Text(
+                        text = if (revealed) Formatters.formatRupiah(snapshot.totalUang) else MASKED_RUPIAH,
+                        style = rupiahTextStyle(
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Start
+                        ).copy(
+                            fontFamily = InterFamily,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (revealed && snapshot.totalUang < 0L) Color(0xFFFCA5A5) else PutihBersih,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("${tagPrefix}_total_uang_value")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Gabungan semua dompet",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = PutihBersih.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = dateTitle,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = WalletGoldSoft,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("${tagPrefix}_total_uang_date")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun UangMasukDayCard(
     snapshot: DailyWalletSnapshot,
     todayKey: String,
@@ -510,12 +704,12 @@ private fun BankingDailyWalletFlowCard(
     val dateTitle = remember(snapshot.dateKey, todayKey) {
         Formatters.formatCardDateLabel(snapshot.dateKey, todayKey)
     }
-    val cardGradient = remember(palette.heroStart, palette.heroEnd) {
+    val cardGradient = remember(palette.heroEnd) {
         Brush.linearGradient(
             colors = listOf(
-                palette.heroStart,
-                palette.heroEnd,
-                Color(0xFF631715)
+                Color(0xFF6B1E1B),
+                Color(0xFF4F1614),
+                Color(0xFF3E1110)
             ),
             start = Offset(0f, 0f),
             end = Offset(900f, 900f)
@@ -525,8 +719,8 @@ private fun BankingDailyWalletFlowCard(
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.2.dp, palette.goldAccent.copy(alpha = 0.85f)),
-        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.55f)),
+        shadowElevation = 4.dp,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))

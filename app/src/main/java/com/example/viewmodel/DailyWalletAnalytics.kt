@@ -25,7 +25,8 @@ data class DailyWalletSnapshot(
     val saldoPlatform: DailyWalletFlow,
     val uangLaci: DailyWalletFlow,
     val pindahDanaItems: List<WarungTransaction>,
-    val transactionCount: Int
+    val transactionCount: Int,
+    val cumulativeWallets: WalletBalances = WalletBalances()
 ) {
     val operationalRows: List<DailyWalletFlow>
         get() = listOf(tunai, qris, transfer, saldoPlatform)
@@ -36,6 +37,10 @@ data class DailyWalletSnapshot(
     /** Total seluruh uang masuk operasional hari itu (Tunai + QRIS + Transfer + Saldo Platform), tanpa Uang Laci & Pindah Dana. */
     val totalUangMasuk: Long
         get() = tunai.masuk + qris.masuk + transfer.masuk + saldoPlatform.masuk
+
+    /** Gabungan saldo kumulatif semua dompet operasional (Tunai + QRIS + Transfer + Saldo Platform) s.d. akhir hari itu, tanpa Uang Laci. */
+    val totalUang: Long
+        get() = cumulativeWallets.total
 
     fun flowFor(method: PaymentMethod): DailyWalletFlow = when (method) {
         PaymentMethod.TUNAI -> tunai
@@ -61,7 +66,11 @@ object DailyWalletAnalytics {
         allTransactions: List<WarungTransaction>,
         drawerMovements: List<DrawerMovement> = emptyList()
     ): DailyWalletSnapshot {
-        val dayTx = allTransactions.filter { !it.softDeleted && it.dateKey == dateKey }
+        val activeTx = allTransactions.filter { !it.softDeleted && it.dateKey.isNotBlank() }
+        val upToDayTx = activeTx.filter { it.dateKey <= dateKey }
+        val cumulativeWallets = WarungViewModel.calculateWalletBalances(upToDayTx)
+
+        val dayTx = activeTx.filter { it.dateKey == dateKey }
         val dayDrawerMoves = drawerMovements.filter { it.dateKey == dateKey }
 
         val pindahDanaItems = dayTx
@@ -114,7 +123,8 @@ object DailyWalletAnalytics {
             saldoPlatform = buildFlow(PaymentMethod.SALDO_PLATFORM, "Saldo Platform (Makol)"),
             uangLaci = buildFlow(PaymentMethod.UANG_LACI, "Uang Laci", isSeparate = true),
             pindahDanaItems = pindahDanaItems,
-            transactionCount = flowTx.size
+            transactionCount = flowTx.size,
+            cumulativeWallets = cumulativeWallets
         )
     }
 

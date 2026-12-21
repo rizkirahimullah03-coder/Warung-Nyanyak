@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -64,6 +69,7 @@ import com.example.model.PaymentMethod
 import com.example.model.UserRole
 import com.example.model.WarungTransaction
 import com.example.ui.components.HiddenBalanceText
+import com.example.ui.components.MASKED_RUPIAH
 import com.example.ui.components.SwipeableWalletCard
 import com.example.ui.components.TransactionRowCard
 import com.example.ui.theme.LocalWarungColors
@@ -72,6 +78,7 @@ import com.example.ui.theme.rupiahTextStyle
 import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
+import com.example.viewmodel.DailyWalletAnalytics
 import com.example.viewmodel.DashboardSummary
 
 @Composable
@@ -113,7 +120,9 @@ fun BerandaScreen(
     val todayFormatted = Formatters.formatDateIndonesian(Formatters.todayDateKey())
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("beranda_list"),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -136,6 +145,7 @@ fun BerandaScreen(
                     balancesVisible = balancesVisible,
                     balanceCountdownSeconds = balanceCountdownSeconds,
                     canSwipeHistory = true,
+                    showTotalUangCard = true,
                     showUangMasukCard = true,
                     onToggleBalances = onToggleBalances,
                     onHideBalances = onHideBalances,
@@ -143,6 +153,69 @@ fun BerandaScreen(
                     branchLabel = cabang.displayName,
                     tagPrefix = "wallet_card_${branchId}"
                 )
+            }
+            item(key = "wallet_all_branches_combined_row") {
+                val todayKey = Formatters.todayDateKey()
+                val combinedAllBranches = cabangList.sumOf { cabang ->
+                    val branchId = cabang.effectiveId
+                    val branchTx = effectiveTransactions.filter { it.effectiveCabangId == branchId }
+                    DailyWalletAnalytics.calculateSnapshotForDate(todayKey, branchTx).totalUang
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.goldContainer.copy(alpha = if (palette.isDark) 0.28f else 0.48f),
+                    border = BorderStroke(1.dp, palette.goldAccent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onToggleBalances)
+                        .testTag("gabungan_semua_cabang_row")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Gabungan semua cabang",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${cabangList.size} cabang • Tanpa Uang Laci",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        AnimatedContent(
+                            targetState = balancesVisible,
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
+                            label = "gabungan_semua_cabang_anim"
+                        ) { revealed ->
+                            Text(
+                                text = if (revealed) Formatters.formatRupiah(combinedAllBranches) else MASKED_RUPIAH,
+                                style = rupiahTextStyle(
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    textAlign = TextAlign.End
+                                ),
+                                color = if (revealed && combinedAllBranches < 0L) palette.expenseText else palette.gold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.testTag("gabungan_semua_cabang_value")
+                            )
+                        }
+                    }
+                }
             }
         } else {
             item {
@@ -152,6 +225,7 @@ fun BerandaScreen(
                     balancesVisible = balancesVisible,
                     balanceCountdownSeconds = balanceCountdownSeconds,
                     canSwipeHistory = canSwipeHistory,
+                    showTotalUangCard = canSwipeHistory,
                     showUangMasukCard = canSwipeHistory,
                     onToggleBalances = onToggleBalances,
                     onHideBalances = onHideBalances,
