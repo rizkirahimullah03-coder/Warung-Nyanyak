@@ -37,6 +37,7 @@ import com.example.util.Formatters
 import com.example.viewmodel.DailyWalletAnalytics
 import com.example.viewmodel.DashboardSummary
 import com.example.viewmodel.WalletBalances
+import com.example.viewmodel.WarungViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -444,4 +445,63 @@ class DailyWalletCardTest {
         composeRule.onNodeWithTag("uang_laci_open_tutup_kas_button").performClick()
         assertTrue(openedTutupKas)
     }
+
+    @Test
+    fun saldoDompet_showsNetBalanceAfterExpenses_forTunaiAndTransfer_andUpdatesTotalUang() {
+        val today = Formatters.todayDateKey()
+        val list = listOf(
+            tx("inc_tunai", today, TransactionType.PEMASUKAN, 1_396_000L, PaymentMethod.TUNAI),
+            tx("exp_tunai", today, TransactionType.PENGELUARAN, 600_000L, PaymentMethod.TUNAI),
+            // Pindah Dana tidak boleh memengaruhi Masuk, Keluar, ataupun Laba Hari Ini
+            tx("pindah", today, TransactionType.PENGELUARAN, 100_000L, PaymentMethod.TUNAI, PaymentMethod.QRIS, EntryKind.PINDAH_DANA)
+        )
+
+        // 1. Cek Tunai: Masuk 1.396.000, Keluar 600.000, Saldo utama 796.000
+        val snapTunai = DailyWalletAnalytics.calculateSnapshotForDate(today, list)
+        assertEquals(1_396_000L, snapTunai.tunai.masuk)
+        assertEquals(600_000L, snapTunai.tunai.keluar)
+        assertEquals(796_000L, snapTunai.tunai.saldo)
+        assertEquals(796_000L, snapTunai.totalUang)
+        assertEquals(1_396_000L, snapTunai.totalUangMasuk)
+        assertEquals(796_000L, WarungViewModel.calculateDashboardSummary(list, today).labaHariIni)
+
+        // 2. Ulangi dengan pengeluaran Transfer Rp250.000 (negatif -> -Rp 250.000)
+        val withTransferExp = list + tx("exp_tf", today, TransactionType.PENGELUARAN, 250_000L, PaymentMethod.TRANSFER)
+        val snapTf = DailyWalletAnalytics.calculateSnapshotForDate(today, withTransferExp)
+        assertEquals(796_000L, snapTf.tunai.saldo)
+        assertEquals(0L, snapTf.transfer.masuk)
+        assertEquals(250_000L, snapTf.transfer.keluar)
+        assertEquals(-250_000L, snapTf.transfer.saldo)
+        assertEquals(546_000L, snapTf.totalUang)
+        assertEquals(1_396_000L, snapTf.totalUangMasuk)
+        assertEquals(546_000L, WarungViewModel.calculateDashboardSummary(withTransferExp, today).labaHariIni)
+
+        // 3. Cek tampilan kartu di Compose UI
+        composeRule.setContent {
+            KasWarungTheme {
+                SwipeableWalletCard(
+                    allTransactions = withTransferExp,
+                    drawerMovements = emptyList(),
+                    balancesVisible = true,
+                    balanceCountdownSeconds = 10,
+                    canSwipeHistory = true,
+                    showTotalUangCard = true,
+                    showUangMasukCard = true,
+                    onToggleBalances = {},
+                    onHideBalances = {},
+                    onOpenWalletDayTransactions = { _, _ -> }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("wallet_card_total_uang_value", useUnmergedTree = true).assertTextEquals("Rp 546.000")
+        composeRule.onNodeWithTag("wallet_card_uang_masuk_total", useUnmergedTree = true).assertTextEquals("Rp 1.396.000")
+        composeRule.onNodeWithTag("wallet_card_tunai_saldo", useUnmergedTree = true).assertTextEquals("Rp 796.000")
+        composeRule.onNodeWithTag("wallet_card_tunai_masuk", useUnmergedTree = true).assertTextEquals("Rp 1.396.000")
+        composeRule.onNodeWithTag("wallet_card_tunai_keluar", useUnmergedTree = true).assertTextEquals("Rp 600.000")
+        composeRule.onNodeWithTag("wallet_card_transfer_saldo", useUnmergedTree = true).assertTextEquals("-Rp 250.000")
+        composeRule.onNodeWithTag("wallet_card_transfer_keluar", useUnmergedTree = true).assertTextEquals("Rp 250.000")
+    }
 }
+

@@ -844,39 +844,28 @@ private fun BankingDailyWalletFlowCard(
                     }
                 }
 
-                // Judul kolom tabel per dompet (Masuk hijau & Keluar terakota)
+                // Judul kolom kartu per dompet (Saldo bersih = Masuk - Keluar)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = "Dompet (hari ini saja)",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = PutihBersih.copy(alpha = 0.72f),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1.15f)
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Masuk",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = WalletMasukGreen,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.weight(1f)
+                        text = "Saldo (Masuk - Keluar)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = WalletGoldSoft.copy(alpha = 0.90f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Keluar",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = WalletKeluarTerracotta,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (canOpenDetail) {
-                        Spacer(modifier = Modifier.width(18.dp))
-                    }
                 }
 
                 // Daftar per dompet — masing-masing berdiri sendiri, TANPA baris total gabungan
@@ -944,6 +933,8 @@ private fun BankingDailyWalletFlowCard(
     }
 }
 
+private val WalletNegativeRed = Color(0xFFFCA5A5)
+
 @Composable
 private fun DailyWalletFlowRow(
     flow: DailyWalletFlow,
@@ -956,75 +947,140 @@ private fun DailyWalletFlowRow(
     accentTint: Color = PutihBersih
 ) {
     val methodKey = flow.method.name.lowercase()
+    val saldoColor = if (flow.saldo < 0L) WalletNegativeRed else accentTint
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 64.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("${tagPrefix}_row_${methodKey}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1.15f)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(PutihBersih.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
+            // Baris atas: ikon + nama dompet (kiri) dan angka utama Saldo (kanan, besar)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accentTint,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = flow.label,
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = PutihBersih,
-                    maxLines = 2,
-                    lineHeight = 15.sp,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!subtitle.isNullOrBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(PutihBersih.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accentTint,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = flow.label,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                            color = PutihBersih,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = accentTint.copy(alpha = 0.90f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                AnimatedContent(
+                    targetState = isVisible,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
+                    label = "saldo_amount_anim_$methodKey"
+                ) { revealed ->
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = accentTint.copy(alpha = 0.90f),
-                        maxLines = 2,
-                        lineHeight = 12.sp,
-                        overflow = TextOverflow.Ellipsis
+                        text = if (revealed) Formatters.formatRupiah(flow.saldo) else MASKED_RUPIAH,
+                        style = rupiahTextStyle(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.End
+                        ).copy(
+                            fontFamily = InterFamily,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (revealed) saldoColor else PutihBersih.copy(alpha = 0.90f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.testTag("${tagPrefix}_${methodKey}_saldo")
+                    )
+                }
+            }
+
+            // Baris bawah: rincian kecil Masuk (hijau) dan Keluar (terakota)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 39.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Masuk",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = WalletMasukGreen.copy(alpha = 0.85f)
+                    )
+                    FlowAmountText(
+                        amount = flow.masuk,
+                        isVisible = isVisible,
+                        color = WalletMasukGreen,
+                        textTag = "${tagPrefix}_${methodKey}_masuk"
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Keluar",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = WalletKeluarTerracotta.copy(alpha = 0.85f)
+                    )
+                    FlowAmountText(
+                        amount = flow.keluar,
+                        isVisible = isVisible,
+                        color = WalletKeluarTerracotta,
+                        textTag = "${tagPrefix}_${methodKey}_keluar"
                     )
                 }
             }
         }
-
-        // Angka Masuk (Hijau)
-        FlowAmountText(
-            amount = flow.masuk,
-            isVisible = isVisible,
-            color = WalletMasukGreen,
-            textTag = "${tagPrefix}_${methodKey}_masuk",
-            modifier = Modifier.weight(1f)
-        )
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        // Angka Keluar (Terakota)
-        FlowAmountText(
-            amount = flow.keluar,
-            isVisible = isVisible,
-            color = WalletKeluarTerracotta,
-            textTag = "${tagPrefix}_${methodKey}_keluar",
-            modifier = Modifier.weight(1f)
-        )
 
         if (canOpenDetail) {
             Icon(
@@ -1032,7 +1088,7 @@ private fun DailyWalletFlowRow(
                 contentDescription = "Lihat transaksi ${flow.label}",
                 tint = PutihBersih.copy(alpha = 0.65f),
                 modifier = Modifier
-                    .padding(start = 2.dp)
+                    .padding(start = 6.dp)
                     .size(16.dp)
             )
         }
@@ -1056,20 +1112,18 @@ private fun FlowAmountText(
         Text(
             text = if (revealed) Formatters.formatRupiah(amount) else MASKED_RUPIAH,
             style = rupiahTextStyle(
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.End
             ).copy(
                 fontFamily = InterFamily,
                 fontFeatureSettings = "tnum"
             ),
-            color = if (revealed) color else PutihBersih.copy(alpha = 0.88f),
+            color = if (revealed) color else PutihBersih.copy(alpha = 0.78f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(textTag)
+            modifier = Modifier.testTag(textTag)
         )
     }
 }

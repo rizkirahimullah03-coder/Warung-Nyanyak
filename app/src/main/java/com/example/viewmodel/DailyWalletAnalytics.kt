@@ -15,7 +15,11 @@ data class DailyWalletFlow(
     val keluar: Long,
     val transactionCount: Int,
     val isSeparateFromDailyIncome: Boolean = false
-)
+) {
+    /** Saldo bersih dompet pada hari tersebut (Masuk - Keluar). */
+    val saldo: Long
+        get() = masuk - keluar
+}
 
 data class DailyWalletSnapshot(
     val dateKey: String,
