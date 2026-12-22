@@ -249,7 +249,8 @@ class DailyWalletCardTest {
         // Buka mata lagi di Kemarin -> cek semua angka sesuai akhir hari kemarin
         composeRule.onNodeWithTag("wallet_card_total_uang_eye_toggle", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("wallet_card_total_uang_date", useUnmergedTree = true).assertTextEquals("Kemarin")
+        composeRule.onNodeWithTag("wallet_card_total_uang_date", useUnmergedTree = true).assertTextContains("Kemarin", substring = true)
+        composeRule.onNodeWithTag("wallet_card_copy_summary_button", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("wallet_card_total_uang_value", useUnmergedTree = true).assertTextEquals("Rp 265.000")
         composeRule.onNodeWithTag("wallet_card_uang_masuk_date", useUnmergedTree = true).assertTextContains("Kemarin", substring = true)
         composeRule.onNodeWithTag("wallet_card_uang_masuk_total", useUnmergedTree = true).assertTextEquals("Rp 265.000")
@@ -288,12 +289,12 @@ class DailyWalletCardTest {
         composeRule.onAllNodesWithTag("wallet_card_dots").assertCountEquals(0)
         composeRule.onAllNodesWithTag("wallet_card_calendar_button").assertCountEquals(0)
         composeRule.onNodeWithText("Saldo Dompet").assertIsDisplayed()
-        composeRule.onNodeWithText("Hari Ini").assertIsDisplayed()
+        composeRule.onNodeWithTag("wallet_card_date_label", useUnmergedTree = true).assertTextContains("Hari Ini", substring = true)
 
         composeRule.onNodeWithTag("wallet_card_pager").performTouchInput { swipeRight() }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Hari Ini").assertIsDisplayed()
-        composeRule.onAllNodesWithText("Kemarin").assertCountEquals(0)
+        composeRule.onNodeWithTag("wallet_card_date_label", useUnmergedTree = true).assertTextContains("Hari Ini", substring = true)
+        composeRule.onAllNodesWithText("Kemarin", substring = true).assertCountEquals(0)
     }
 
     @Test
@@ -394,6 +395,7 @@ class DailyWalletCardTest {
 
         // Masing-masing cabang punya kartu Total Uang sendiri (tanpa Uang Laci)
         composeRule.onNodeWithTag("wallet_card_cabang_1_total_uang_value", useUnmergedTree = true).assertTextEquals("Rp 150.000")
+        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("wallet_card_cabang_2_pager"))
         composeRule.onNodeWithTag("wallet_card_cabang_2_total_uang_value", useUnmergedTree = true).assertTextEquals("Rp 250.000")
 
         // Baris kecil "Gabungan semua cabang" tepat di bawah kartu cabang

@@ -16,8 +16,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Check
@@ -91,6 +95,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -98,6 +103,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -147,7 +153,9 @@ import com.example.ui.components.NotificationCenterSheet
 import com.example.ui.components.PrintFormatDialog
 import com.example.ui.components.PrintTarget
 import com.example.ui.components.PrinterSettingsDialog
+import com.example.ui.components.NyanyakPalette
 import com.example.ui.components.StaffModeBadgePill
+import com.example.ui.components.rememberWaveCardColors
 import com.example.ui.components.StaffModeChangePinDialog
 import com.example.ui.components.StaffModePinSetupDialog
 import com.example.ui.components.StaffModeUnlockDialog
@@ -606,13 +614,251 @@ private fun WarungAuthenticatedShell(
                 }
 
                 val hideShellBars = isKasirFullscreen && currentRoute == ROUTE_KASIR
+                val isBerandaRoute = currentRoute == ROUTE_BERANDA
+                val berandaWaveColors = rememberWaveCardColors(darkMode)
 
                 Scaffold(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = if (isBerandaRoute) berandaWaveColors.screenBg else MaterialTheme.colorScheme.background,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     topBar = {
                         if (!hideShellBars) {
+                        val assignedBranchIds = status.currentUser.assignedCabangIds()
+                        val switchableBranches = remember(cabangList, realRole, assignedBranchIds) {
+                            when (realRole) {
+                                UserRole.CEO -> cabangList
+                                UserRole.OWNER -> cabangList.filter { it.effectiveId in assignedBranchIds }
+                                UserRole.STAF -> emptyList()
+                            }
+                        }
+                        val canSwitchBranch = !isStaffModeActive && (
+                            realRole == UserRole.CEO || (realRole == UserRole.OWNER && switchableBranches.size >= 2)
+                        )
+                        if (isBerandaRoute) {
+                            // Header Beranda: gradasi emas lembut (#F6E3B4) memudar ke krem (#FAF6F0)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                berandaWaveColors.headerTop,
+                                                berandaWaveColors.headerBottom
+                                            )
+                                        )
+                                    )
+                                    .statusBarsPadding()
+                                    .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    // Kiri: Logo "WN" + "Warung Nyanyak" + nama cabang kecil di bawahnya
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = NyanyakPalette.BrickRed,
+                                            border = BorderStroke(1.5.dp, NyanyakPalette.SoftGold),
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .testTag("topbar_warung_logo")
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = "WN",
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontSize = 15.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        letterSpacing = 0.5.sp
+                                                    ),
+                                                    color = PutihBersih
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Warung Nyanyak",
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontSize = 17.sp,
+                                                        fontWeight = FontWeight.ExtraBold
+                                                    ),
+                                                    color = berandaWaveColors.ink,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (isStaffModeActive) {
+                                                    StaffModeBadgePill(label = "Mode Staf")
+                                                }
+                                            }
+                                            Box {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .clickable(enabled = canSwitchBranch) { showBranchMenu = true }
+                                                        .padding(vertical = 2.dp, horizontal = 2.dp)
+                                                        .testTag("header_branch_switcher")
+                                                ) {
+                                                    Text(
+                                                        text = selectedCabangLabel,
+                                                        style = MaterialTheme.typography.labelMedium.copy(
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        ),
+                                                        color = berandaWaveColors.muted,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    if (canSwitchBranch) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                                                            contentDescription = "Pilih cabang",
+                                                            tint = berandaWaveColors.muted,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
+                                                DropdownMenu(
+                                                    expanded = showBranchMenu && canSwitchBranch,
+                                                    onDismissRequest = { showBranchMenu = false }
+                                                ) {
+                                                    if (realRole == UserRole.CEO) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("Semua Cabang") },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    imageVector = Icons.Outlined.Storefront,
+                                                                    contentDescription = null
+                                                                )
+                                                            },
+                                                            trailingIcon = if (selectedCabangId == ALL_CABANG_ID) {
+                                                                { Icon(Icons.Outlined.Check, contentDescription = null) }
+                                                            } else null,
+                                                            onClick = {
+                                                                viewModel.selectCabang(ALL_CABANG_ID)
+                                                                showBranchMenu = false
+                                                            },
+                                                            modifier = Modifier.testTag("branch_option_all")
+                                                        )
+                                                        HorizontalDivider()
+                                                    }
+                                                    switchableBranches.forEach { cabang ->
+                                                        DropdownMenuItem(
+                                                            text = {
+                                                                Column {
+                                                                    Text(
+                                                                        text = cabang.displayName,
+                                                                        fontWeight = if (cabang.effectiveId == selectedCabangId) FontWeight.Bold else FontWeight.Normal
+                                                                    )
+                                                                    if (!cabang.aktif) {
+                                                                        Text(
+                                                                            text = "Nonaktif",
+                                                                            style = MaterialTheme.typography.labelSmall,
+                                                                            color = MaterialTheme.colorScheme.error
+                                                                        )
+                                                                    }
+                                                                }
+                                                            },
+                                                            trailingIcon = if (cabang.effectiveId == selectedCabangId) {
+                                                                { Icon(Icons.Outlined.Check, contentDescription = null) }
+                                                            } else null,
+                                                            onClick = {
+                                                                viewModel.selectCabang(cabang.effectiveId)
+                                                                showBranchMenu = false
+                                                            },
+                                                            modifier = Modifier.testTag("branch_option_${cabang.effectiveId}")
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Kanan: Lonceng dengan titik merah (CEO & Owner), Mode Gelap, dan Profil / Keluar
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(0.dp)
+                                    ) {
+                                        if (isExecutive) {
+                                            IconButton(
+                                                onClick = { showNotificationsSheet = true },
+                                                modifier = Modifier.testTag("open_notifications_button")
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Notifications,
+                                                        contentDescription = if (unreadNotificationCount > 0) {
+                                                            "Notifikasi ($unreadNotificationCount belum dibaca)"
+                                                        } else {
+                                                            "Notifikasi"
+                                                        },
+                                                        tint = berandaWaveColors.ink,
+                                                        modifier = Modifier.size(24.dp)
+                                                    )
+                                                    if (unreadNotificationCount > 0) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .size(9.dp)
+                                                                .clip(CircleShape)
+                                                                .background(NyanyakPalette.BellDotRed)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.toggleDarkMode(!darkMode) },
+                                            modifier = Modifier.testTag("toggle_dark_mode_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (darkMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                                                contentDescription = if (darkMode) "Aktifkan Mode Terang" else "Aktifkan Mode Gelap",
+                                                tint = berandaWaveColors.ink,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                        if (isStaffModeActive) {
+                                            IconButton(
+                                                onClick = { showStaffUnlockDialog = true },
+                                                modifier = Modifier.testTag("header_exit_staff_mode_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.LockOpen,
+                                                    contentDescription = "Kembali ke Mode ${realRole.label}",
+                                                    tint = berandaWaveColors.ink,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        } else {
+                                            IconButton(
+                                                onClick = { showAccessSheet = true },
+                                                modifier = Modifier.testTag("open_access_sheet_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.AccountCircle,
+                                                    contentDescription = if (role.canManageUsers) "Profil dan Kelola Akun" else "Profil Akun",
+                                                    tint = berandaWaveColors.ink,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
                         Column {
                             TopAppBar(
                                 colors = TopAppBarDefaults.topAppBarColors(
@@ -742,17 +988,6 @@ private fun WarungAuthenticatedShell(
                                     }
                                 }
                             )
-                            val assignedBranchIds = status.currentUser.assignedCabangIds()
-                            val switchableBranches = remember(cabangList, realRole, assignedBranchIds) {
-                                when (realRole) {
-                                    UserRole.CEO -> cabangList
-                                    UserRole.OWNER -> cabangList.filter { it.effectiveId in assignedBranchIds }
-                                    UserRole.STAF -> emptyList()
-                                }
-                            }
-                            val canSwitchBranch = !isStaffModeActive && (
-                                realRole == UserRole.CEO || (realRole == UserRole.OWNER && switchableBranches.size >= 2)
-                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -864,6 +1099,7 @@ private fun WarungAuthenticatedShell(
                                 }
                             }
                             HorizontalDivider(thickness = 2.dp, color = palette.goldAccent)
+                        }
                         }
                         }
                     },

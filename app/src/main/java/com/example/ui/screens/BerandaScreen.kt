@@ -74,7 +74,13 @@ import com.example.model.WarungTransaction
 import com.example.ui.components.HiddenBalanceText
 import com.example.ui.components.MASKED_RUPIAH
 import com.example.ui.components.SwipeableWalletCard
+import com.example.ui.components.ThinEyeToggleButton
 import com.example.ui.components.TransactionRowCard
+import com.example.ui.components.WaveAccentVariant
+import com.example.ui.components.WaveSurfaceCard
+import com.example.ui.components.formatBalanceCardDate
+import com.example.ui.components.rememberWaveCardColors
+import com.example.ui.theme.InterFamily
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
@@ -117,17 +123,20 @@ fun BerandaScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
+    val waveColors = rememberWaveCardColors(palette.isDark)
     val isStaf = userRole == UserRole.STAF
     val canSwipeHistory = !isStaf && userRole.canViewReportsAndHistory
     val effectiveTransactions = allTransactions.ifEmpty { summary.transaksiTerbaru }
-    val todayFormatted = Formatters.formatDateIndonesian(Formatters.todayDateKey())
+    val todayKey = Formatters.todayDateKey()
+    val todayCardDate = formatBalanceCardDate(todayKey, todayKey)
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
+            .background(waveColors.screenBg)
             .testTag("beranda_list"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         val effectiveOpenWalletDay: ((String, PaymentMethod?) -> Unit)? =
             onOpenWalletDayTransactions ?: onOpenDayTransactions?.let { cb ->
@@ -237,71 +246,85 @@ fun BerandaScreen(
             }
         }
 
-        // Ringkasan Laba Hari Ini (tampil untuk CEO, Owner, dan Staf — tersembunyi sampai ikon mata diketuk)
+        // Ringkasan Laba Hari Ini (tampil untuk CEO, Owner, dan Staf — gaya kartu gelombang putih seragam)
         item {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.55f)),
-                shadowElevation = 1.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("laba_hari_ini_card")
+            val labaWave = if (summary.labaHariIni >= 0L) {
+                WaveAccentVariant.LABA_POSITIVE
+            } else {
+                WaveAccentVariant.LABA_NEGATIVE
+            }
+            WaveSurfaceCard(
+                colors = waveColors,
+                waveVariant = labaWave,
+                onClick = onToggleBalances,
+                modifier = Modifier.testTag("laba_hari_ini_card")
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = if (userRole == UserRole.STAF) "Laba Hari Ini" else "Laba Hari Ini ($todayFormatted)",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = "Laba Hari Ini",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = waveColors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (userRole == UserRole.STAF) {
-                                "Pemasukan - pengeluaran hari ini"
+                                "$todayCardDate • Pemasukan - pengeluaran"
                             } else {
-                                "${summary.transaksiHariIniCount} transaksi operasional"
+                                "$todayCardDate • ${summary.transaksiHariIniCount} transaksi operasional"
                             },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = waveColors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    AnimatedContent(
-                        targetState = balancesVisible,
-                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
-                        label = "laba_hari_ini_anim"
-                    ) { revealed ->
-                        Text(
-                            text = if (revealed) Formatters.formatRupiah(summary.labaHariIni) else MASKED_RUPIAH,
-                            style = rupiahTextStyle(
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.End
-                            ),
-                            color = when {
-                                !revealed -> MaterialTheme.colorScheme.onSurfaceVariant
-                                summary.labaHariIni >= 0 -> palette.incomeText
-                                else -> palette.expenseText
-                            },
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.testTag("laba_hari_ini_value")
-                        )
-                    }
-                    IconButton(
-                        onClick = onToggleBalances,
-                        modifier = Modifier.testTag("laba_hari_ini_toggle_eye")
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Icon(
-                            imageVector = if (balancesVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            contentDescription = if (balancesVisible) "Sembunyikan laba hari ini" else "Tampilkan laba hari ini",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                        AnimatedContent(
+                            targetState = balancesVisible,
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
+                            label = "laba_hari_ini_anim"
+                        ) { revealed ->
+                            Text(
+                                text = if (revealed) Formatters.formatRupiah(summary.labaHariIni) else MASKED_RUPIAH,
+                                style = rupiahTextStyle(
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    textAlign = TextAlign.Start
+                                ).copy(
+                                    fontFamily = InterFamily,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = when {
+                                    !revealed -> waveColors.ink
+                                    summary.labaHariIni >= 0 -> waveColors.incomeText
+                                    else -> waveColors.negativeText
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("laba_hari_ini_value")
+                            )
+                        }
+
+                        ThinEyeToggleButton(
+                            isVisible = balancesVisible,
+                            onToggle = onToggleBalances,
+                            tint = waveColors.muted,
+                            contentDescriptionLabel = if (balancesVisible) "Sembunyikan laba hari ini" else "Tampilkan laba hari ini",
+                            modifier = Modifier.testTag("laba_hari_ini_toggle_eye")
                         )
                     }
                 }

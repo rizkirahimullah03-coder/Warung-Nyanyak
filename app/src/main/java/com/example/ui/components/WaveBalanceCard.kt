@@ -1,0 +1,576 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.util.Formatters
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+
+// Warung Nyanyak signature warm palette (merah bata, terakota, emas lembut, krem, hijau daun)
+object NyanyakPalette {
+    val HeaderGoldTop = Color(0xFFF6E3B4)
+    val CreamBackground = Color(0xFFFAF6F0)
+    val CardWhite = Color(0xFFFFFFFF)
+    val CardDark = Color(0xFF261F1D)
+    val InkLight = Color(0xFF2B2220)
+    val InkDark = Color(0xFFF4ECE6)
+    val MutedBrown = Color(0xFF756864)
+    val MutedBrownDark = Color(0xFFB5A69E)
+    val CreamIconBg = Color(0xFFF6EFE6)
+    val DarkIconBg = Color(0xFF3A302C)
+    val DividerWarm = Color(0xFFEBE3DA)
+    val DividerDark = Color(0xFF3B302C)
+    val BrickRed = Color(0xFFB3342F)
+    val Terracotta = Color(0xFFD9593D)
+    val SoftGold = Color(0xFFE3B04B)
+    val LeafGreen = Color(0xFF2F8F6B)
+    val LeafGreenBright = Color(0xFF4FB286)
+    val LeafGreenDarkText = Color(0xFF6EE7B7)
+    val KeluarLight = Color(0xFFC24A30)
+    val KeluarDark = Color(0xFFFDBA74)
+    val NegativeLight = Color(0xFFC62828)
+    val NegativeDark = Color(0xFFFCA5A5)
+    val BellDotRed = Color(0xFFD9382E)
+    val DarkBackground = Color(0xFF1A1412)
+    val DarkHeaderTop = Color(0xFF38271E)
+    val GoldBadgeBg = Color(0xFFF3DFAF)
+    val GoldBadgeBgDark = Color(0xFF4A3820)
+}
+
+data class WaveCardColors(
+    val isDark: Boolean,
+    val cardBg: Color,
+    val ink: Color,
+    val muted: Color,
+    val iconBg: Color,
+    val divider: Color,
+    val border: Color,
+    val incomeText: Color,
+    val expenseText: Color,
+    val negativeText: Color,
+    val accentGold: Color,
+    val accentBrick: Color,
+    val shadowElevation: Dp,
+    val headerTop: Color,
+    val headerBottom: Color,
+    val screenBg: Color
+)
+
+@Composable
+fun rememberWaveCardColors(isDark: Boolean): WaveCardColors = remember(isDark) {
+    if (isDark) {
+        WaveCardColors(
+            isDark = true,
+            cardBg = NyanyakPalette.CardDark,
+            ink = NyanyakPalette.InkDark,
+            muted = NyanyakPalette.MutedBrownDark,
+            iconBg = NyanyakPalette.DarkIconBg,
+            divider = NyanyakPalette.DividerDark,
+            border = Color(0xFF3F332F),
+            incomeText = NyanyakPalette.LeafGreenDarkText,
+            expenseText = NyanyakPalette.KeluarDark,
+            negativeText = NyanyakPalette.NegativeDark,
+            accentGold = NyanyakPalette.SoftGold,
+            accentBrick = NyanyakPalette.Terracotta,
+            shadowElevation = 2.dp,
+            headerTop = NyanyakPalette.DarkHeaderTop,
+            headerBottom = NyanyakPalette.DarkBackground,
+            screenBg = NyanyakPalette.DarkBackground
+        )
+    } else {
+        WaveCardColors(
+            isDark = false,
+            cardBg = NyanyakPalette.CardWhite,
+            ink = NyanyakPalette.InkLight,
+            muted = NyanyakPalette.MutedBrown,
+            iconBg = NyanyakPalette.CreamIconBg,
+            divider = NyanyakPalette.DividerWarm,
+            border = NyanyakPalette.DividerWarm.copy(alpha = 0.85f),
+            incomeText = NyanyakPalette.LeafGreen,
+            expenseText = NyanyakPalette.KeluarLight,
+            negativeText = NyanyakPalette.NegativeLight,
+            accentGold = NyanyakPalette.SoftGold,
+            accentBrick = NyanyakPalette.BrickRed,
+            shadowElevation = 4.dp,
+            headerTop = NyanyakPalette.HeaderGoldTop,
+            headerBottom = NyanyakPalette.CreamBackground,
+            screenBg = NyanyakPalette.CreamBackground
+        )
+    }
+}
+
+enum class WaveAccentVariant {
+    PRIMARY_HERO,
+    INCOME_GREEN_GOLD,
+    WALLET_COMPACT,
+    LABA_POSITIVE,
+    LABA_NEGATIVE
+}
+
+/**
+ * Hiasan gelombang pita berlapis di pojok kanan atas kartu putih/gelap.
+ * Selalu terpotong rapi di sudut kartu (RoundedCornerShape(24.dp)) dan tidak menutupi teks kiri.
+ */
+@Composable
+fun WaveRibbonDecoration(
+    variant: WaveAccentVariant,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+
+        when (variant) {
+            WaveAccentVariant.PRIMARY_HERO -> {
+                // Gelombang besar merah bata -> terakota -> emas di pojok kanan atas
+                val basePath = Path().apply {
+                    moveTo(w * 0.42f, 0f)
+                    cubicTo(
+                        w * 0.50f, h * 0.46f,
+                        w * 0.74f, h * 0.50f,
+                        w, h * 0.78f
+                    )
+                    lineTo(w, 0f)
+                    close()
+                }
+                drawPath(
+                    path = basePath,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            NyanyakPalette.SoftGold.copy(alpha = 0.92f),
+                            NyanyakPalette.Terracotta.copy(alpha = 0.96f),
+                            NyanyakPalette.BrickRed
+                        ),
+                        start = androidx.compose.ui.geometry.Offset(w * 0.45f, 0f),
+                        end = androidx.compose.ui.geometry.Offset(w, h * 0.75f)
+                    )
+                )
+
+                val midPath = Path().apply {
+                    moveTo(w * 0.54f, 0f)
+                    cubicTo(
+                        w * 0.62f, h * 0.36f,
+                        w * 0.80f, h * 0.38f,
+                        w, h * 0.60f
+                    )
+                    lineTo(w, 0f)
+                    close()
+                }
+                drawPath(
+                    path = midPath,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            NyanyakPalette.BrickRed.copy(alpha = 0.92f),
+                            NyanyakPalette.Terracotta.copy(alpha = 0.88f)
+                        ),
+                        start = androidx.compose.ui.geometry.Offset(w * 0.55f, 0f),
+                        end = androidx.compose.ui.geometry.Offset(w, h * 0.55f)
+                    )
+                )
+
+                val goldCorner = Path().apply {
+                    moveTo(w * 0.70f, 0f)
+                    cubicTo(
+                        w * 0.76f, h * 0.22f,
+                        w * 0.89f, h * 0.24f,
+                        w, h * 0.38f
+                    )
+                    lineTo(w, 0f)
+                    close()
+                }
+                drawPath(
+                    path = goldCorner,
+                    color = NyanyakPalette.SoftGold.copy(alpha = 0.65f)
+                )
+
+                // Garis pita putih tipis yang elegan
+                val ribbon1 = Path().apply {
+                    moveTo(w * 0.48f, 0f)
+                    cubicTo(
+                        w * 0.57f, h * 0.40f,
+                        w * 0.77f, h * 0.44f,
+                        w, h * 0.68f
+                    )
+                }
+                drawPath(
+                    path = ribbon1,
+                    color = Color.White.copy(alpha = 0.58f),
+                    style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                )
+
+                val ribbon2 = Path().apply {
+                    moveTo(w * 0.64f, 0f)
+                    cubicTo(
+                        w * 0.70f, h * 0.28f,
+                        w * 0.85f, h * 0.30f,
+                        w, h * 0.48f
+                    )
+                }
+                drawPath(
+                    path = ribbon2,
+                    color = Color.White.copy(alpha = 0.42f),
+                    style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            WaveAccentVariant.INCOME_GREEN_GOLD -> {
+                val basePath = Path().apply {
+                    moveTo(w * 0.58f, 0f)
+                    cubicTo(
+                        w * 0.65f, h * 0.44f,
+                        w * 0.82f, h * 0.48f,
+                        w, h * 0.72f
+                    )
+                    lineTo(w, 0f)
+                    close()
+                }
+                drawPath(
+                    path = basePath,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            NyanyakPalette.SoftGold.copy(alpha = 0.88f),
+                            NyanyakPalette.LeafGreenBright.copy(alpha = 0.90f),
+                            NyanyakPalette.LeafGreen
+                        ),
+                        start = androidx.compose.ui.geometry.Offset(w * 0.60f, 0f),
+                        end = androidx.compose.ui.geometry.Offset(w, h * 0.70f)
+                    )
+                )
+                val innerPath = Path().apply {
+                    moveTo(w * 0.70f, 0f)
+                    cubicTo(
+                        w * 0.76f, h * 0.30f,
+                        w * 0.88f, h * 0.32f,
+                        w, h * 0.48f
+                    )
+                    lineTo(w, 0f)
+                    close()
+                }
+                drawPath(
+                    path = innerPath,
+                    color = NyanyakPalette.LeafGreen.copy(alpha = 0.82f)
+                )
+                val ribbon = Path().apply {
+                    moveTo(w * 0.65f, 0f)
+                    cubicTo(
+                        w * 0.72f, h * 0.35f,
+                        w * 0.85f, h * 0.38f,
+                        w, h * 0.58f
+                    )
+                }
+                drawPath(
+                    path = ribbon,
+                    color = Color.White.copy(alpha = 0.55f),
+                    style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            WaveAccentVariant.WALLET_COMPACT -> {
+                // Gelombang kecil proporsional untuk kartu Saldo Dompet yang tinggi
+                val waveH = h.coerceAtMost(130.dp.toPx())
+                val basePath = Path().apply {
+                    moveTo(w * 0.56f, 0f)
+                    cubicTo(
+                        w * 0.64f, waveH * 0.52f,
+                        w * 0.82f, waveH * 0.56f,
+                        w, waveH * 0.84f
+                    )
+                    lineTo(w, 0f)
+                    close()
+                }
+                drawPath(
+                    path = basePath,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            NyanyakPalette.SoftGold.copy(alpha = 0.80f),
+                            NyanyakPalette.Terracotta.copy(alpha = 0.86f),
+                            NyanyakPalette.BrickRed.copy(alpha = 0.92f)
+                        ),
+                        start = androidx.compose.ui.geometry.Offset(w * 0.56f, 0f),
+                        end = androidx.compose.ui.geometry.Offset(w, waveH * 0.82f)
+                    )
+                )
+                val inner = Path().apply {
+                    moveTo(w * 0.70f, 0f)
+                    cubicTo(
+                        w * 0.76f, waveH * 0.34f,
+                        w * 0.88f, waveH * 0.36f,
+                        w, waveH * 0.56f
+                    )
+                    lineTo(w, 0f)
+                    close()
+                }
+                drawPath(
+                    path = inner,
+                    color = NyanyakPalette.BrickRed.copy(alpha = 0.85f)
+                )
+                val ribbon = Path().apply {
+                    moveTo(w * 0.64f, 0f)
+                    cubicTo(
+                        w * 0.71f, waveH * 0.41f,
+                        w * 0.86f, waveH * 0.44f,
+                        w, waveH * 0.68f
+                    )
+                }
+                drawPath(
+                    path = ribbon,
+                    color = Color.White.copy(alpha = 0.50f),
+                    style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            WaveAccentVariant.LABA_POSITIVE, WaveAccentVariant.LABA_NEGATIVE -> {
+                val c1 = if (variant == WaveAccentVariant.LABA_POSITIVE) {
+                    NyanyakPalette.SoftGold.copy(alpha = 0.85f)
+                } else {
+                    NyanyakPalette.Terracotta.copy(alpha = 0.88f)
+                }
+                val c2 = if (variant == WaveAccentVariant.LABA_POSITIVE) {
+                    NyanyakPalette.LeafGreen
+                } else {
+                    NyanyakPalette.BrickRed
+                }
+                val basePath = Path().apply {
+                    moveTo(w * 0.62f, 0f)
+                    cubicTo(
+                        w * 0.68f, h * 0.46f,
+                        w * 0.84f, h * 0.50f,
+                        w, h * 0.74f
+                    )
+                    lineTo(w, 0f)
+                    close()
+                }
+                drawPath(
+                    path = basePath,
+                    brush = Brush.linearGradient(
+                        colors = listOf(c1, c2),
+                        start = androidx.compose.ui.geometry.Offset(w * 0.62f, 0f),
+                        end = androidx.compose.ui.geometry.Offset(w, h * 0.74f)
+                    )
+                )
+                val ribbon = Path().apply {
+                    moveTo(w * 0.70f, 0f)
+                    cubicTo(
+                        w * 0.76f, h * 0.36f,
+                        w * 0.88f, h * 0.38f,
+                        w, h * 0.56f
+                    )
+                }
+                drawPath(
+                    path = ribbon,
+                    color = Color.White.copy(alpha = 0.50f),
+                    style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Efek skala mengecil halus saat kartu ditekan.
+ */
+fun Modifier.pressScale(
+    interactionSource: MutableInteractionSource,
+    pressedScale: Float = 0.978f
+): Modifier = composed {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "card_press_scale"
+    )
+    this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+/**
+ * Kartu putih/gelap modern bersudut membulat 24.dp dengan hiasan gelombang di pojok kanan atas.
+ */
+@Composable
+fun WaveSurfaceCard(
+    colors: WaveCardColors,
+    waveVariant: WaveAccentVariant,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(24.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val scaleMod = if (onClick != null) Modifier.pressScale(interactionSource) else Modifier
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = ripple(bounded = true),
+            onClick = onClick
+        )
+    } else {
+        Modifier
+    }
+
+    Surface(
+        shape = shape,
+        color = colors.cardBg,
+        border = BorderStroke(1.dp, colors.border),
+        shadowElevation = colors.shadowElevation,
+        modifier = modifier
+            .fillMaxWidth()
+            .then(scaleMod)
+            .clip(shape)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(clickMod)
+        ) {
+            WaveRibbonDecoration(
+                variant = waveVariant,
+                modifier = Modifier.matchParentSize()
+            )
+            content()
+        }
+    }
+}
+
+/**
+ * Ikon mata tipis di samping angka saldo.
+ * Tertutup (masked) = VisibilityOff (mata tercoret). Terbuka = Visibility (mata terbuka).
+ */
+@Composable
+fun ThinEyeToggleButton(
+    isVisible: Boolean,
+    onToggle: () -> Unit,
+    tint: Color,
+    countdownSeconds: Int = 0,
+    showCountdown: Boolean = false,
+    contentDescriptionLabel: String = if (isVisible) "Sembunyikan saldo" else "Tampilkan saldo",
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        IconButton(
+            onClick = onToggle,
+            modifier = modifier.semantics { contentDescription = contentDescriptionLabel }
+        ) {
+            AnimatedContent(
+                targetState = isVisible,
+                transitionSpec = {
+                    (fadeIn(tween(160)) + scaleIn(initialScale = 0.85f, animationSpec = tween(160))) togetherWith
+                        (fadeOut(tween(130)) + scaleOut(targetScale = 0.85f, animationSpec = tween(130)))
+                },
+                label = "thin_eye_icon_anim"
+            ) { revealed ->
+                Icon(
+                    imageVector = if (revealed) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+        if (showCountdown && isVisible && countdownSeconds > 0) {
+            Surface(
+                color = tint.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(
+                    text = "${countdownSeconds}d",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = tint,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Format tanggal untuk kartu saldo: "Hari Ini, 22 Des 2026", "Kemarin, 21 Des 2026", atau "Sen, 20 Des 2026".
+ */
+fun formatBalanceCardDate(dateKey: String, todayKey: String = Formatters.todayDateKey()): String {
+    val yesterdayKey = Formatters.shiftDateKey(todayKey, -1)
+    return try {
+        val jakartaTz = TimeZone.getTimeZone("Asia/Jakarta")
+        val idLocale = Locale("id", "ID")
+        val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = jakartaTz
+        }
+        val date = parser.parse(dateKey) ?: return Formatters.formatCardDateLabel(dateKey, todayKey)
+        when (dateKey) {
+            todayKey -> {
+                val fmt = SimpleDateFormat("d MMM yyyy", idLocale).apply { timeZone = jakartaTz }
+                "Hari Ini, ${fmt.format(date).replace(".", "")}"
+            }
+            yesterdayKey -> {
+                val fmt = SimpleDateFormat("d MMM yyyy", idLocale).apply { timeZone = jakartaTz }
+                "Kemarin, ${fmt.format(date).replace(".", "")}"
+            }
+            else -> {
+                val fmt = SimpleDateFormat("EEE, d MMM yyyy", idLocale).apply { timeZone = jakartaTz }
+                fmt.format(date).replace(".", "")
+            }
+        }
+    } catch (_: Exception) {
+        Formatters.formatCardDateLabel(dateKey, todayKey)
+    }
+}
