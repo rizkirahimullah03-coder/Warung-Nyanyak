@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -56,9 +57,14 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
-// Warung Nyanyak signature warm palette (merah bata, terakota, emas lembut, krem, hijau daun)
+// Warung Nyanyak signature warm palette (merah marun, merah bata, terakota, emas lembut, krem, hijau daun)
 object NyanyakPalette {
-    val HeaderGoldTop = Color(0xFFF6E3B4)
+    val HeaderMaroonTop = Color(0xFF7F1F1C)
+    val HeaderBrickMid = Color(0xFFB3342F)
+    val HeaderGoldBottom = Color(0xFFE3B04B)
+    val DarkHeaderMaroonTop = Color(0xFF3A100F)
+    val DarkHeaderBrickMid = Color(0xFF6E1F1B)
+    val DarkHeaderGoldBottom = Color(0xFF8A6A2C)
     val CreamBackground = Color(0xFFFAF6F0)
     val CardWhite = Color(0xFFFFFFFF)
     val CardDark = Color(0xFF261F1D)
@@ -80,11 +86,18 @@ object NyanyakPalette {
     val KeluarDark = Color(0xFFFDBA74)
     val NegativeLight = Color(0xFFC62828)
     val NegativeDark = Color(0xFFFCA5A5)
-    val BellDotRed = Color(0xFFD9382E)
+    val BellDotRed = Color(0xFFFF5A4F)
     val DarkBackground = Color(0xFF1A1412)
-    val DarkHeaderTop = Color(0xFF38271E)
     val GoldBadgeBg = Color(0xFFF3DFAF)
     val GoldBadgeBgDark = Color(0xFF4A3820)
+
+    val HeroCardShape = RoundedCornerShape(
+        topStart = 32.dp,
+        topEnd = 24.dp,
+        bottomEnd = 24.dp,
+        bottomStart = 24.dp
+    )
+    val StandardCardShape = RoundedCornerShape(24.dp)
 }
 
 data class WaveCardColors(
@@ -102,6 +115,7 @@ data class WaveCardColors(
     val accentBrick: Color,
     val shadowElevation: Dp,
     val headerTop: Color,
+    val headerMid: Color,
     val headerBottom: Color,
     val screenBg: Color
 )
@@ -122,9 +136,10 @@ fun rememberWaveCardColors(isDark: Boolean): WaveCardColors = remember(isDark) {
             negativeText = NyanyakPalette.NegativeDark,
             accentGold = NyanyakPalette.SoftGold,
             accentBrick = NyanyakPalette.Terracotta,
-            shadowElevation = 2.dp,
-            headerTop = NyanyakPalette.DarkHeaderTop,
-            headerBottom = NyanyakPalette.DarkBackground,
+            shadowElevation = 3.dp,
+            headerTop = NyanyakPalette.DarkHeaderMaroonTop,
+            headerMid = NyanyakPalette.DarkHeaderBrickMid,
+            headerBottom = NyanyakPalette.DarkHeaderGoldBottom,
             screenBg = NyanyakPalette.DarkBackground
         )
     } else {
@@ -141,9 +156,10 @@ fun rememberWaveCardColors(isDark: Boolean): WaveCardColors = remember(isDark) {
             negativeText = NyanyakPalette.NegativeLight,
             accentGold = NyanyakPalette.SoftGold,
             accentBrick = NyanyakPalette.BrickRed,
-            shadowElevation = 4.dp,
-            headerTop = NyanyakPalette.HeaderGoldTop,
-            headerBottom = NyanyakPalette.CreamBackground,
+            shadowElevation = 6.dp,
+            headerTop = NyanyakPalette.HeaderMaroonTop,
+            headerMid = NyanyakPalette.HeaderBrickMid,
+            headerBottom = NyanyakPalette.HeaderGoldBottom,
             screenBg = NyanyakPalette.CreamBackground
         )
     }
@@ -447,10 +463,10 @@ fun WaveSurfaceCard(
     colors: WaveCardColors,
     waveVariant: WaveAccentVariant,
     modifier: Modifier = Modifier,
+    shape: Shape = NyanyakPalette.StandardCardShape,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(24.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val scaleMod = if (onClick != null) Modifier.pressScale(interactionSource) else Modifier
     val clickMod = if (onClick != null) {

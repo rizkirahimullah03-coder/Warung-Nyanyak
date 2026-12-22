@@ -60,6 +60,14 @@ class PosViewModel(
     private val _editingDraftOrder = MutableStateFlow<SalesOrder?>(null)
     val editingDraftOrder: StateFlow<SalesOrder?> = _editingDraftOrder.asStateFlow()
 
+    private val _todayDateKey = MutableStateFlow(Formatters.todayDateKey())
+
+    fun updateTodayDateKey(dateKey: String) {
+        if (dateKey.isNotBlank() && _todayDateKey.value != dateKey) {
+            _todayDateKey.value = dateKey
+        }
+    }
+
     init {
         viewModelScope.launch {
             accessStatusFlow.collect { status ->
@@ -240,9 +248,10 @@ class PosViewModel(
 
     val salesOrdersState: StateFlow<List<SalesOrder>> = combine(
         accessStatusFlow,
-        selectedCabangIdFlow
-    ) { status, cabangId -> status to cabangId }
-        .flatMapLatest { (status, cabangId) ->
+        selectedCabangIdFlow,
+        _todayDateKey
+    ) { status, cabangId, todayKey -> Triple(status, cabangId, todayKey) }
+        .flatMapLatest { (status, cabangId, todayKey) ->
             if (status is AccessStatus.Authorized) {
                 val queryCabang = when (status.role) {
                     UserRole.STAF -> status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
@@ -251,7 +260,7 @@ class PosViewModel(
                         ?: DEFAULT_CABANG_ID
                     UserRole.CEO -> cabangId.ifBlank { DEFAULT_CABANG_ID }
                 }
-                posRepository.observeSalesOrders(status.role, Formatters.todayDateKey(), queryCabang)
+                posRepository.observeSalesOrders(status.role, todayKey, queryCabang)
                     .catch { e ->
                         Log.w(TAG, "Gagal memuat pesanan kasir", e)
                         emit(emptyList())

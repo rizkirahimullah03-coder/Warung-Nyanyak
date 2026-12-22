@@ -42,6 +42,22 @@ object Formatters {
 
     fun todayDateKey(): String = dateKeyFromMillis(System.currentTimeMillis())
 
+    /**
+     * Returns milliseconds remaining until the next 00:00:00.050 WIB (Asia/Jakarta)
+     * so timers reliably fire just after midnight with zero busy-polling.
+     */
+    fun millisUntilNextJakartaMidnight(nowMillis: Long = System.currentTimeMillis()): Long {
+        val nextMidnight = Calendar.getInstance(jakartaTimeZone).apply {
+            timeInMillis = nowMillis
+            add(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 50)
+        }
+        return (nextMidnight.timeInMillis - nowMillis).coerceAtLeast(1_000L)
+    }
+
     fun dateKeyFromMillis(millis: Long): String {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
             timeZone = jakartaTimeZone

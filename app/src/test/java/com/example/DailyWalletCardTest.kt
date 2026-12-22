@@ -505,5 +505,73 @@ class DailyWalletCardTest {
         composeRule.onNodeWithTag("wallet_card_transfer_saldo", useUnmergedTree = true).assertTextEquals("-Rp 250.000")
         composeRule.onNodeWithTag("wallet_card_transfer_keluar", useUnmergedTree = true).assertTextEquals("Rp 250.000")
     }
-}
 
+    @Test
+    fun midnightRollover_resetsLabaHariIniAndDailyWalletsToZero() {
+        val day1 = "2026-12-22"
+        val day2 = "2026-12-23"
+        val transactions = listOf(
+            tx("inc1", day1, TransactionType.PEMASUKAN, 500_000L, PaymentMethod.TUNAI),
+            tx("exp1", day1, TransactionType.PENGELUARAN, 150_000L, PaymentMethod.TUNAI)
+        )
+
+        // 1. Cek kalkulasi tepat sebelum & sesudah 00:00 WIB
+        val summaryDay1 = WarungViewModel.calculateDashboardSummary(transactions, day1)
+        val summaryDay2 = WarungViewModel.calculateDashboardSummary(transactions, day2)
+        assertEquals(350_000L, summaryDay1.labaHariIni)
+        assertEquals(0L, summaryDay2.labaHariIni)
+        assertEquals(0L, summaryDay2.pemasukanHariIni)
+        assertEquals(0L, summaryDay2.pengeluaranHariIni)
+        assertEquals(0, summaryDay2.transaksiHariIniCount)
+
+        val snapDay2 = DailyWalletAnalytics.calculateSnapshotForDate(day2, transactions)
+        assertEquals(0L, snapDay2.tunai.saldo)
+        assertEquals(0L, snapDay2.totalUangMasuk)
+        assertEquals(350_000L, snapDay2.totalUang)
+
+        // 2. Cek timer Jakarta midnight tepat di 23:59:00 WIB -> tunggu ~60 detik (+50ms buffer)
+        val tz = java.util.TimeZone.getTimeZone("Asia/Jakarta")
+        val cal = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.DECEMBER, 22, 23, 59, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val waitMs = Formatters.millisUntilNextJakartaMidnight(cal.timeInMillis)
+        assertEquals(60_050L, waitMs)
+
+        // 3. Cek tampilan Beranda langsung tereset saat todayDateKey berganti ke day2
+        val activeDateState = androidx.compose.runtime.mutableStateOf(day1)
+        composeRule.setContent {
+            val activeToday = activeDateState.value
+            val summary = WarungViewModel.calculateDashboardSummary(transactions, activeToday)
+            KasWarungTheme {
+                BerandaScreen(
+                    userRole = UserRole.STAF,
+                    summary = summary,
+                    balancesVisible = true,
+                    balanceCountdownSeconds = 10,
+                    onToggleBalances = {},
+                    onAddPemasukan = {},
+                    onAddPengeluaran = {},
+                    onEditTransaction = {},
+                    onSoftDeleteTransaction = {},
+                    onPrintTransaction = {},
+                    onViewPhoto = {},
+                    onSeeAllHistory = {},
+                    onOpenKasir = {},
+                    onOpenKelolaTab = { _: KelolaSubTab -> },
+                    allTransactions = transactions,
+                    todayDateKey = activeToday
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("laba_hari_ini_value", useUnmergedTree = true).assertTextEquals("Rp 350.000")
+        composeRule.onNodeWithTag("wallet_card_tunai_saldo", useUnmergedTree = true).assertTextEquals("Rp 350.000")
+
+        // Jam 00:00 WIB lewat -> ganti hari ke day2
+        composeRule.runOnIdle { activeDateState.value = day2 }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("laba_hari_ini_value", useUnmergedTree = true).assertTextEquals("Rp 0")
+        composeRule.onNodeWithTag("wallet_card_tunai_saldo", useUnmergedTree = true).assertTextEquals("Rp 0")
+    }
+}

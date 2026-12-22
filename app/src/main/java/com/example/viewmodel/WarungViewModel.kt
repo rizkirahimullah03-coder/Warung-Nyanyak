@@ -198,10 +198,35 @@ class WarungViewModel(
 
     private var cabangSeedStarted = false
 
+    // Tanggal "Hari Ini" aktif (WIB / Asia/Jakarta) — otomatis berganti tepat jam 00:00
+    private val _todayDateKey = MutableStateFlow(Formatters.todayDateKey())
+    val todayDateKey: StateFlow<String> = _todayDateKey.asStateFlow()
+
     init {
         if (isFirstCeo) {
             viewModelScope.launch {
                 repository.ensureFirstCeoUserIfNeeded()
+            }
+        }
+        viewModelScope.launch {
+            while (true) {
+                val waitMillis = Formatters.millisUntilNextJakartaMidnight()
+                delay(waitMillis)
+                refreshTodayDateKey()
+            }
+        }
+    }
+
+    /**
+     * Segarkan penanda tanggal "Hari Ini" (dipanggil saat jam 00:00 WIB maupun ON_RESUME).
+     * Begitu hari berganti, Laba Hari Ini & Saldo Dompet hari ini otomatis kembali ke 0.
+     */
+    fun refreshTodayDateKey(nowDateKey: String = Formatters.todayDateKey()) {
+        val previous = _todayDateKey.value
+        if (nowDateKey != previous) {
+            _todayDateKey.value = nowDateKey
+            if (_selectedDateKey.value == previous) {
+                _selectedDateKey.value = nowDateKey
             }
         }
     }
@@ -438,9 +463,10 @@ class WarungViewModel(
 
     val transactionsState: StateFlow<UiState<List<WarungTransaction>>> = combine(
         accessStatus,
-        _selectedCabangId
-    ) { status, cabangId -> status to cabangId }
-        .flatMapLatest { (status, cabangId) ->
+        _selectedCabangId,
+        _todayDateKey
+    ) { status, cabangId, todayKey -> Triple(status, cabangId, todayKey) }
+        .flatMapLatest { (status, cabangId, todayKey) ->
             if (status is AccessStatus.Authorized) {
                 val queryCabang = when (status.role) {
                     UserRole.STAF -> status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
@@ -449,7 +475,7 @@ class WarungViewModel(
                         ?: DEFAULT_CABANG_ID
                     UserRole.CEO -> cabangId.ifBlank { DEFAULT_CABANG_ID }
                 }
-                repository.observeTransactions(status.role, Formatters.todayDateKey(), queryCabang)
+                repository.observeTransactions(status.role, todayKey, queryCabang)
                     .map<List<WarungTransaction>, UiState<List<WarungTransaction>>> { UiState.Success(it) }
                     .catch { error ->
                         emitFirestoreError("Gagal memuat catatan transaksi.", error)
@@ -502,14 +528,15 @@ class WarungViewModel(
 
     val cashClosingsState: StateFlow<List<CashClosingRecord>> = combine(
         accessStatus,
-        _selectedCabangId
-    ) { status, cabangId -> status to cabangId }
-        .flatMapLatest { (status, cabangId) ->
+        _selectedCabangId,
+        _todayDateKey
+    ) { status, cabangId, todayKey -> Triple(status, cabangId, todayKey) }
+        .flatMapLatest { (status, cabangId, todayKey) ->
             if (status is AccessStatus.Authorized) {
                 val queryCabang = if (status.role == UserRole.STAF) {
                     status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
                 } else cabangId.ifBlank { DEFAULT_CABANG_ID }
-                repository.observeCashClosings(status.role, Formatters.todayDateKey(), queryCabang)
+                repository.observeCashClosings(status.role, todayKey, queryCabang)
                     .catch { error ->
                         Log.w(TAG, "Gagal memuat riwayat tutup kas", error)
                         emit(emptyList())
@@ -777,14 +804,15 @@ class WarungViewModel(
 
     val drawerMovements: StateFlow<List<DrawerMovement>> = combine(
         accessStatus,
-        _selectedCabangId
-    ) { status, cabangId -> status to cabangId }
-        .flatMapLatest { (status, cabangId) ->
+        _selectedCabangId,
+        _todayDateKey
+    ) { status, cabangId, todayKey -> Triple(status, cabangId, todayKey) }
+        .flatMapLatest { (status, cabangId, todayKey) ->
             if (status is AccessStatus.Authorized) {
                 val targetCabang = if (status.role == UserRole.STAF) {
                     status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
                 } else cabangId.ifBlank { DEFAULT_CABANG_ID }
-                repository.observeDrawerMovements(status.role, Formatters.todayDateKey(), targetCabang)
+                repository.observeDrawerMovements(status.role, todayKey, targetCabang)
                     .catch { error ->
                         Log.w(TAG, "Gagal memuat mutasi uang laci", error)
                         emit(emptyList())
@@ -1855,8 +1883,10 @@ class WarungViewModel(
         return tunaiIn to tunaiOut
     }
 
-    fun computeDashboardSummary(transactions: List<WarungTransaction>): DashboardSummary =
-        calculateDashboardSummary(transactions)
+    fun computeDashboardSummary(
+        transactions: List<WarungTransaction>,
+        todayKey: String = _todayDateKey.value
+    ): DashboardSummary = calculateDashboardSummary(transactions, todayKey)
 
     fun filterHistory(transactions: List<WarungTransaction>): List<WarungTransaction> {
         val q = _searchQuery.value.trim().lowercase()

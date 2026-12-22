@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -56,9 +58,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +78,8 @@ import com.example.model.DrawerMovement
 import com.example.model.PaymentMethod
 import com.example.model.UserRole
 import com.example.model.WarungTransaction
+import com.example.ui.components.BerandaGradientHeaderContent
+import com.example.ui.components.BerandaHeaderState
 import com.example.ui.components.HiddenBalanceText
 import com.example.ui.components.MASKED_RUPIAH
 import com.example.ui.components.SwipeableWalletCard
@@ -120,6 +129,8 @@ fun BerandaScreen(
     onHideBalances: () -> Unit = {},
     onOpenDayTransactions: ((String) -> Unit)? = null,
     onOpenWalletDayTransactions: ((String, PaymentMethod?) -> Unit)? = null,
+    headerState: BerandaHeaderState? = null,
+    todayDateKey: String = Formatters.todayDateKey(),
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -127,21 +138,73 @@ fun BerandaScreen(
     val isStaf = userRole == UserRole.STAF
     val canSwipeHistory = !isStaf && userRole.canViewReportsAndHistory
     val effectiveTransactions = allTransactions.ifEmpty { summary.transaksiTerbaru }
-    val todayKey = Formatters.todayDateKey()
+    val todayKey = todayDateKey
     val todayCardDate = formatBalanceCardDate(todayKey, todayKey)
+    val listState = rememberLazyListState()
+    val headerScrollOffsetPx by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex == 0) {
+                listState.firstVisibleItemScrollOffset
+            } else {
+                20000
+            }
+        }
+    }
 
-    LazyColumn(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(waveColors.screenBg)
-            .testTag("beranda_list"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        val effectiveOpenWalletDay: ((String, PaymentMethod?) -> Unit)? =
-            onOpenWalletDayTransactions ?: onOpenDayTransactions?.let { cb ->
-                { dateKey, _ -> cb(dateKey) }
+        if (headerState != null) {
+            // Gradasi penuh warna menutupi status bar sampai belakang separuh atas kartu pertama
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        translationY = -headerScrollOffsetPx.toFloat()
+                    }
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                waveColors.headerTop,
+                                waveColors.headerMid,
+                                waveColors.headerBottom
+                            )
+                        )
+                    )
+            ) {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .height(238.dp)
+                )
             }
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("beranda_list"),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = if (headerState != null) 0.dp else 12.dp,
+                bottom = 16.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (headerState != null) {
+                item(key = "beranda_gradient_header") {
+                    BerandaGradientHeaderContent(state = headerState)
+                }
+            }
+            val effectiveOpenWalletDay: ((String, PaymentMethod?) -> Unit)? =
+                onOpenWalletDayTransactions ?: onOpenDayTransactions?.let { cb ->
+                    { dateKey, _ -> cb(dateKey) }
+                }
 
         // Kartu Saldo Dompet Bergaya Perbankan (Masuk/Keluar hari itu per metode bayar, tanpa total gabungan)
         if (userRole == UserRole.CEO && isAllCabangSelected && cabangList.isNotEmpty()) {
@@ -163,11 +226,11 @@ fun BerandaScreen(
                     onHideBalances = onHideBalances,
                     onOpenWalletDayTransactions = effectiveOpenWalletDay,
                     branchLabel = cabang.displayName,
-                    tagPrefix = "wallet_card_${branchId}"
+                    tagPrefix = "wallet_card_${branchId}",
+                    todayKeyOverride = todayKey
                 )
             }
             item(key = "wallet_all_branches_combined_row") {
-                val todayKey = Formatters.todayDateKey()
                 val combinedAllBranches = cabangList.sumOf { cabang ->
                     val branchId = cabang.effectiveId
                     val branchTx = effectiveTransactions.filter { it.effectiveCabangId == branchId }
@@ -241,7 +304,8 @@ fun BerandaScreen(
                     showUangMasukCard = canSwipeHistory,
                     onToggleBalances = onToggleBalances,
                     onHideBalances = onHideBalances,
-                    onOpenWalletDayTransactions = effectiveOpenWalletDay
+                    onOpenWalletDayTransactions = effectiveOpenWalletDay,
+                    todayKeyOverride = todayKey
                 )
             }
         }
@@ -766,6 +830,7 @@ fun BerandaScreen(
                     )
                 }
             }
+        }
         }
     }
 }

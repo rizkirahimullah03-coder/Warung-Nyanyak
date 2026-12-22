@@ -101,11 +101,13 @@ fun SwipeableWalletCard(
     showUangMasukCard: Boolean = canSwipeHistory,
     branchLabel: String = "",
     tagPrefix: String = "wallet_card",
+    todayKeyOverride: String? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
     val scope = rememberCoroutineScope()
-    val todayKey = remember { Formatters.todayDateKey() }
+    val fallbackTodayKey = remember { Formatters.todayDateKey() }
+    val todayKey = todayKeyOverride ?: fallbackTodayKey
 
     var extraMinDays by remember { mutableIntStateOf(30) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -138,6 +140,18 @@ fun SwipeableWalletCard(
                     onHideBalances()
                 }
             }
+    }
+
+    // Saat jam 00:00 WIB lewat (ganti hari), otomatis kembali ke halaman Hari Ini baru
+    var previousTodayKey by remember { mutableStateOf(todayKey) }
+    LaunchedEffect(todayKey) {
+        if (todayKey != previousTodayKey) {
+            previousTodayKey = todayKey
+            onHideBalances()
+            if (pagerState.currentPage != 0) {
+                pagerState.scrollToPage(0)
+            }
+        }
     }
 
     val activeDateKey = dateKeys.getOrElse(pagerState.currentPage) { todayKey }
@@ -180,7 +194,8 @@ fun SwipeableWalletCard(
                         balancesVisible = balancesVisible,
                         balanceCountdownSeconds = balanceCountdownSeconds,
                         canSwipeHistory = canSwipeHistory && dateKeys.size > 1,
-                        isOnToday = pageIndex == 0,
+                        currentPageIndex = pagerState.currentPage,
+                        totalPages = dateKeys.size,
                         onToggleBalances = onToggleBalances,
                         onOpenDetail = if (canSwipeHistory && onOpenWalletDayTransactions != null) {
                             { onOpenWalletDayTransactions(cardDateKey, null) }
@@ -241,46 +256,25 @@ fun SwipeableWalletCard(
             }
         }
 
-        // Indikator titik posisi & tombol cepat "Hari Ini" (khusus CEO / Owner)
+        // Tombol cepat "Hari Ini" & petunjuk geser (penanda posisi vertikal ada di tepi kanan kartu Total Uang)
         if (canSwipeHistory && dateKeys.size > 1) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = if (!isOnToday) Arrangement.SpaceBetween else Arrangement.End
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.testTag("${tagPrefix}_dots")
-                ) {
-                    val maxDots = 7
-                    val totalPages = dateKeys.size
-                    val windowStart = (pagerState.currentPage - maxDots / 2)
-                        .coerceIn(0, (totalPages - maxDots).coerceAtLeast(0))
-                    val windowEnd = (windowStart + maxDots - 1).coerceAtMost(totalPages - 1)
-                    // Urutkan kiri (terlama) -> kanan (Hari Ini) sesuai arah reverseLayout
-                    for (p in windowEnd downTo windowStart) {
-                        val isActive = p == pagerState.currentPage
-                        val isTodayDot = p == 0
-                        Box(
-                            modifier = Modifier
-                                .height(7.dp)
-                                .width(if (isActive) 22.dp else 7.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    when {
-                                        isActive -> MaterialTheme.colorScheme.primary
-                                        isTodayDot -> palette.goldAccent
-                                        else -> MaterialTheme.colorScheme.outline
-                                    }
-                                )
-                        )
-                    }
-                }
-
                 if (!isOnToday) {
+                    Text(
+                        text = "Menampilkan hari sebelumnya",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         onClick = {
                             scope.launch {
@@ -383,7 +377,8 @@ private fun TotalUangHeroCard(
     balancesVisible: Boolean,
     balanceCountdownSeconds: Int,
     canSwipeHistory: Boolean,
-    isOnToday: Boolean,
+    currentPageIndex: Int,
+    totalPages: Int,
     onToggleBalances: () -> Unit,
     onOpenDetail: (() -> Unit)? = null,
     tagPrefix: String
@@ -415,29 +410,47 @@ private fun TotalUangHeroCard(
     WaveSurfaceCard(
         colors = waveColors,
         waveVariant = WaveAccentVariant.PRIMARY_HERO,
+        shape = NyanyakPalette.HeroCardShape,
         onClick = onOpenDetail ?: onToggleBalances,
         modifier = Modifier.testTag("${tagPrefix}_total_uang_card")
     ) {
-        // Indikator geser vertikal halus di tepi kanan kartu
-        if (canSwipeHistory) {
-            Box(
+        // Penanda geser vertikal (pil putih memanjang untuk hari aktif + titik abu transparan)
+        if (canSwipeHistory && totalPages > 1) {
+            val maxDots = 5
+            val windowStart = (currentPageIndex - maxDots / 2)
+                .coerceIn(0, (totalPages - maxDots).coerceAtLeast(0))
+            val windowEnd = (windowStart + maxDots - 1).coerceAtMost(totalPages - 1)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = 7.dp)
-                    .width(3.5.dp)
-                    .height(34.dp)
+                    .padding(end = 10.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (isOnToday) NyanyakPalette.SoftGold.copy(alpha = 0.72f)
-                        else NyanyakPalette.Terracotta.copy(alpha = 0.72f)
+                    .background(Color(0xFF2B2220).copy(alpha = if (waveColors.isDark) 0.40f else 0.24f))
+                    .padding(horizontal = 4.dp, vertical = 7.dp)
+                    .testTag("${tagPrefix}_dots")
+            ) {
+                for (p in windowStart..windowEnd) {
+                    val isActive = p == currentPageIndex
+                    Box(
+                        modifier = Modifier
+                            .width(5.dp)
+                            .height(if (isActive) 18.dp else 5.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isActive) Color.White
+                                else Color.White.copy(alpha = 0.52f)
+                            )
                     )
-            )
+                }
+            }
         }
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 22.dp, top = 20.dp, bottom = 18.dp),
+                .padding(start = 20.dp, end = 34.dp, top = 22.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Bagian atas: judul "Total Uang >", cabang kecil (bila Semua Cabang), tanggal + ikon salin
