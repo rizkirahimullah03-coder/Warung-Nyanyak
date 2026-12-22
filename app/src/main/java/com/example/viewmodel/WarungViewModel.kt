@@ -2088,7 +2088,9 @@ class WarungViewModel(
             val wallets = calculateWalletBalances(active)
             val todayActive = active.filter { it.dateKey == todayKey }
             val todayWallets = calculateWalletBalances(todayActive)
-            val todayOperational = todayActive.filter { it.entryKindEnum == EntryKind.OPERASIONAL }
+            val todayOperational = todayActive.filter {
+                it.entryKindEnum == EntryKind.OPERASIONAL && it.paymentMethodEnum != PaymentMethod.UANG_LACI
+            }
 
             val todayMasuk = todayOperational
                 .filter { it.transactionType == TransactionType.PEMASUKAN }

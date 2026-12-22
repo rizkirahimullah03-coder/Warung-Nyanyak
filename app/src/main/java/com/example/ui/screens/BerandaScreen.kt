@@ -479,26 +479,28 @@ fun BerandaScreen(
             }
         }
 
-        // Pemasukan & Pengeluaran Hari Ini (khusus CEO dan Owner)
-        if (userRole.canViewReportsAndHistory) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TodayStatCard(
-                        title = "Pemasukan Hari Ini",
-                        amount = summary.pemasukanHariIni,
-                        isIncome = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TodayStatCard(
-                        title = "Pengeluaran Hari Ini",
-                        amount = summary.pengeluaranHariIni,
-                        isIncome = false,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+        // Uang Masuk & Keluar Hari Ini (tampil untuk CEO, Owner, dan Mode Staf)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TodayStatCard(
+                    title = "Uang Masuk Hari Ini",
+                    amount = summary.pemasukanHariIni,
+                    isIncome = true,
+                    cardTag = "today_income_stat_card",
+                    valueTag = "today_income_stat_value",
+                    modifier = Modifier.weight(1f)
+                )
+                TodayStatCard(
+                    title = "Uang Keluar Hari Ini",
+                    amount = summary.pengeluaranHariIni,
+                    isIncome = false,
+                    cardTag = "today_expense_stat_card",
+                    valueTag = "today_expense_stat_value",
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
@@ -817,6 +819,8 @@ private fun TodayStatCard(
     title: String,
     amount: Long,
     isIncome: Boolean,
+    cardTag: String = "",
+    valueTag: String = "",
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -830,7 +834,7 @@ private fun TodayStatCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = modifier
+        modifier = if (cardTag.isNotEmpty()) modifier.testTag(cardTag) else modifier
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -868,7 +872,9 @@ private fun TodayStatCard(
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (valueTag.isNotEmpty()) Modifier.testTag(valueTag) else Modifier)
             )
         }
     }

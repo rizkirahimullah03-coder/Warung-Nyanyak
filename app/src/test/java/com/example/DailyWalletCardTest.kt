@@ -296,6 +296,57 @@ class DailyWalletCardTest {
     }
 
     @Test
+    fun stafBeranda_showsTodayIncomeAndExpenseTotals() {
+        val today = Formatters.todayDateKey()
+        val list = listOf(
+            tx("t1", today, TransactionType.PEMASUKAN, 120_000L, PaymentMethod.TUNAI),
+            tx("t2", today, TransactionType.PEMASUKAN, 55_000L, PaymentMethod.QRIS),
+            tx("t3", today, TransactionType.PENGELUARAN, 30_000L, PaymentMethod.TUNAI)
+        )
+
+        composeRule.setContent {
+            KasWarungTheme {
+                BerandaScreen(
+                    userRole = UserRole.STAF,
+                    summary = DashboardSummary(
+                        wallets = WalletBalances(tunai = 90_000L, qris = 55_000L),
+                        todayWallets = WalletBalances(tunai = 90_000L, qris = 55_000L),
+                        pemasukanHariIni = 175_000L,
+                        pengeluaranHariIni = 30_000L,
+                        labaHariIni = 145_000L,
+                        transaksiHariIniCount = 3,
+                        transaksiTerbaru = list
+                    ),
+                    balancesVisible = false,
+                    balanceCountdownSeconds = 0,
+                    onToggleBalances = {},
+                    onAddPemasukan = {},
+                    onAddPengeluaran = {},
+                    onEditTransaction = {},
+                    onSoftDeleteTransaction = {},
+                    onPrintTransaction = {},
+                    onViewPhoto = {},
+                    onSeeAllHistory = {},
+                    onOpenKasir = {},
+                    onOpenKelolaTab = { _: KelolaSubTab -> },
+                    allTransactions = list,
+                    hideRecentHistory = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onAllNodesWithTag("wallet_card_total_uang_card").assertCountEquals(0)
+        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("today_income_stat_card"))
+        composeRule.onNodeWithTag("today_income_stat_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_expense_stat_card").assertIsDisplayed()
+        composeRule.onNodeWithText("Uang Masuk Hari Ini").assertIsDisplayed()
+        composeRule.onNodeWithText("Uang Keluar Hari Ini").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_income_stat_value", useUnmergedTree = true).assertTextEquals("Rp 175.000")
+        composeRule.onNodeWithTag("today_expense_stat_value", useUnmergedTree = true).assertTextEquals("Rp 30.000")
+    }
+
+    @Test
     fun ceoAllBranches_rendersSeparateTotalUangPerBranch_andOneCombinedRowBelow() {
         val today = Formatters.todayDateKey()
         val c1 = Cabang(id = "cabang_1", nama = "Cabang 1")
