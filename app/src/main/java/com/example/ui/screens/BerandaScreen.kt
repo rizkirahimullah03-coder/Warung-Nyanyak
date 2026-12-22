@@ -42,11 +42,14 @@ import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.RestaurantMenu
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -234,45 +237,71 @@ fun BerandaScreen(
             }
         }
 
-        // Ringkasan Laba Hari Ini (khusus CEO dan Owner)
-        if (userRole.canViewReportsAndHistory) {
-            item {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.55f)),
-                    shadowElevation = 1.dp,
-                    modifier = Modifier.fillMaxWidth()
+        // Ringkasan Laba Hari Ini (tampil untuk CEO, Owner, dan Staf — tersembunyi sampai ikon mata diketuk)
+        item {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.55f)),
+                shadowElevation = 1.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("laba_hari_ini_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Laba Hari Ini ($todayFormatted)",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "${summary.transaksiHariIniCount} transaksi operasional",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = Formatters.formatRupiah(summary.labaHariIni),
+                            text = if (userRole == UserRole.STAF) "Laba Hari Ini" else "Laba Hari Ini ($todayFormatted)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (userRole == UserRole.STAF) {
+                                "Pemasukan - pengeluaran hari ini"
+                            } else {
+                                "${summary.transaksiHariIniCount} transaksi operasional"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    AnimatedContent(
+                        targetState = balancesVisible,
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
+                        label = "laba_hari_ini_anim"
+                    ) { revealed ->
+                        Text(
+                            text = if (revealed) Formatters.formatRupiah(summary.labaHariIni) else MASKED_RUPIAH,
                             style = rupiahTextStyle(
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.End
                             ),
-                            color = if (summary.labaHariIni >= 0) palette.incomeText else palette.expenseText,
-                            textAlign = TextAlign.End
+                            color = when {
+                                !revealed -> MaterialTheme.colorScheme.onSurfaceVariant
+                                summary.labaHariIni >= 0 -> palette.incomeText
+                                else -> palette.expenseText
+                            },
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.testTag("laba_hari_ini_value")
+                        )
+                    }
+                    IconButton(
+                        onClick = onToggleBalances,
+                        modifier = Modifier.testTag("laba_hari_ini_toggle_eye")
+                    ) {
+                        Icon(
+                            imageVector = if (balancesVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            contentDescription = if (balancesVisible) "Sembunyikan laba hari ini" else "Tampilkan laba hari ini",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }

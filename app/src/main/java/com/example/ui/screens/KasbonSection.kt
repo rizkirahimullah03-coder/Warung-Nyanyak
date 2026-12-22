@@ -539,9 +539,10 @@ private fun AddDebtDialog(
                 )
                 OutlinedTextField(
                     value = amountDigits,
-                    onValueChange = { amountDigits = it.filter { c -> c.isDigit() }.take(11) },
+                    onValueChange = { amountDigits = it.filter { c -> c.isDigit() }.take(12).trimStart('0') },
                     label = { Text("Nominal Total (Rp)") },
                     prefix = { Text("Rp ") },
+                    visualTransformation = com.example.ui.components.RupiahVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -585,11 +586,12 @@ private fun AddDebtDialog(
                         Switch(checked = moveCashNow, onCheckedChange = { moveCashNow = it })
                     }
                     if (moveCashNow) {
+                        Text("Dibayar dari:", style = MaterialTheme.typography.labelLarge)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            listOf(PaymentMethod.TUNAI, PaymentMethod.QRIS, PaymentMethod.TRANSFER).forEach { m ->
+                            PaymentMethod.operationalMethods.forEach { m ->
                                 FilterChip(
                                     selected = wallet == m,
                                     onClick = { wallet = m },
@@ -666,22 +668,27 @@ private fun DebtPaymentDialog(
                 Text("${debt.personName} • Sisa: ${Formatters.formatRupiah(remaining)}")
                 OutlinedTextField(
                     value = amountDigits,
-                    onValueChange = { amountDigits = it.filter { c -> c.isDigit() }.take(11) },
+                    onValueChange = { amountDigits = it.filter { c -> c.isDigit() }.take(12).trimStart('0') },
                     label = { Text("Nominal Dibayar (Rp)") },
                     prefix = { Text("Rp ") },
+                    visualTransformation = com.example.ui.components.RupiahVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = if (DebtKind.fromRaw(debt.kind) == DebtKind.UTANG_PEMASOK) "Dibayar dari:" else "Masuk ke dompet:",
+                    style = MaterialTheme.typography.labelLarge
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    listOf(PaymentMethod.TUNAI, PaymentMethod.QRIS, PaymentMethod.TRANSFER).forEach { m ->
+                    PaymentMethod.operationalMethods.forEach { m ->
                         FilterChip(
                             selected = method == m,
                             onClick = { method = m },
-                            label = { Text(m.label) }
+                            label = { Text(m.walletTitle) }
                         )
                     }
                 }

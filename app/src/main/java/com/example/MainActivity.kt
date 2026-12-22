@@ -547,7 +547,7 @@ private fun WarungAuthenticatedShell(
                     viewingOrderLampiran = null
                     editingTransaction = null
                     kelolaSubTab = KelolaSubTab.TUTUP_KAS
-                    if (currentRoute == ROUTE_LAPORAN || currentRoute == ROUTE_TRANSAKSI) {
+                    if (currentRoute == ROUTE_LAPORAN) {
                         navController.navigate(ROUTE_BERANDA) {
                             popUpTo(navController.graph.findStartDestination().id) {
                                 inclusive = false
@@ -597,9 +597,7 @@ private fun WarungAuthenticatedShell(
                     buildList {
                         add(Triple(ROUTE_BERANDA, "Beranda", Icons.Outlined.Home to Icons.Outlined.Home))
                         add(Triple(ROUTE_KASIR, "Kasir", Icons.Outlined.PointOfSale to Icons.Outlined.PointOfSale))
-                        if (!isStaffModeActive) {
-                            add(Triple(ROUTE_TRANSAKSI, "Transaksi", Icons.AutoMirrored.Outlined.ReceiptLong to Icons.AutoMirrored.Outlined.ReceiptLong))
-                        }
+                        add(Triple(ROUTE_TRANSAKSI, "Transaksi", Icons.AutoMirrored.Outlined.ReceiptLong to Icons.AutoMirrored.Outlined.ReceiptLong))
                         if (role.canViewReportsAndHistory) {
                             add(Triple(ROUTE_LAPORAN, "Laporan", Icons.Outlined.BarChart to Icons.Outlined.BarChart))
                         }
@@ -1216,6 +1214,7 @@ private fun WarungAuthenticatedShell(
                                                     selectedOrderType = selectedKasirOrderType,
                                                     onSelectOrderType = { selectedKasirOrderType = it },
                                                     onUpdateCartQty = posViewModel::updateCartItemQty,
+                                                    onSetCartItemQty = posViewModel::setCartItemQty,
                                                     onUpdateCartItemNote = posViewModel::updateCartItemNote,
                                                     onDecrementMenuFromCart = posViewModel::decrementMenuFromCart,
                                                     isFullscreen = isKasirFullscreen,
@@ -1227,50 +1226,48 @@ private fun WarungAuthenticatedShell(
                                         }
 
                                         composable(ROUTE_TRANSAKSI) {
-                                            if (!isStaffModeActive) {
-                                                RiwayatScreen(
-                                                    userRole = role,
-                                                    transactions = filteredHistory,
-                                                    deletedCount = deletedCount,
-                                                    allCategories = categories,
-                                                    searchQuery = searchQuery,
-                                                    typeFilter = typeFilter,
-                                                    paymentFilter = paymentFilter,
-                                                    categoryFilter = categoryFilter,
-                                                    onAddPemasukan = {
-                                                        editingTransaction = null
-                                                        formInitialType = TransactionType.PEMASUKAN
+                                            RiwayatScreen(
+                                                userRole = role,
+                                                transactions = filteredHistory,
+                                                deletedCount = deletedCount,
+                                                allCategories = categories,
+                                                searchQuery = searchQuery,
+                                                typeFilter = typeFilter,
+                                                paymentFilter = paymentFilter,
+                                                categoryFilter = categoryFilter,
+                                                onAddPemasukan = {
+                                                    editingTransaction = null
+                                                    formInitialType = TransactionType.PEMASUKAN
+                                                    showFormSheet = true
+                                                },
+                                                onAddPengeluaran = {
+                                                    editingTransaction = null
+                                                    formInitialType = TransactionType.PENGELUARAN
+                                                    showFormSheet = true
+                                                },
+                                                onSearchQueryChange = viewModel::setSearchQuery,
+                                                onTypeFilterChange = viewModel::setTypeFilter,
+                                                onPaymentFilterChange = viewModel::setPaymentFilter,
+                                                onCategoryFilterChange = viewModel::setCategoryFilter,
+                                                onEditTransaction = { tx ->
+                                                    if (role.canEditOrSoftDelete) {
+                                                        editingTransaction = tx
+                                                        formInitialType = tx.transactionType
                                                         showFormSheet = true
-                                                    },
-                                                    onAddPengeluaran = {
-                                                        editingTransaction = null
-                                                        formInitialType = TransactionType.PENGELUARAN
-                                                        showFormSheet = true
-                                                    },
-                                                    onSearchQueryChange = viewModel::setSearchQuery,
-                                                    onTypeFilterChange = viewModel::setTypeFilter,
-                                                    onPaymentFilterChange = viewModel::setPaymentFilter,
-                                                    onCategoryFilterChange = viewModel::setCategoryFilter,
-                                                    onEditTransaction = { tx ->
-                                                        if (role.canEditOrSoftDelete) {
-                                                            editingTransaction = tx
-                                                            formInitialType = tx.transactionType
-                                                            showFormSheet = true
-                                                        }
-                                                    },
-                                                    onSoftDeleteTransaction = viewModel::softDeleteTransaction,
-                                                    onRestoreTransaction = viewModel::restoreTransaction,
-                                                    onDeletePermanentTransaction = viewModel::deleteTransactionPermanently,
-                                                    onPrintTransaction = { tx ->
-                                                        printTarget = PrintTarget.Transaction(tx)
-                                                    },
-                                                    onViewPhoto = { tx ->
-                                                        viewingPhotoTx = tx
-                                                    },
-                                                    dateFilter = historyDateFilter,
-                                                    onClearDateFilter = { viewModel.setHistoryDateFilter(null) }
-                                                )
-                                            }
+                                                    }
+                                                },
+                                                onSoftDeleteTransaction = viewModel::softDeleteTransaction,
+                                                onRestoreTransaction = viewModel::restoreTransaction,
+                                                onDeletePermanentTransaction = viewModel::deleteTransactionPermanently,
+                                                onPrintTransaction = { tx ->
+                                                    printTarget = PrintTarget.Transaction(tx)
+                                                },
+                                                onViewPhoto = { tx ->
+                                                    viewingPhotoTx = tx
+                                                },
+                                                dateFilter = historyDateFilter,
+                                                onClearDateFilter = { viewModel.setHistoryDateFilter(null) }
+                                            )
                                         }
 
                                         composable(ROUTE_LAPORAN) {
@@ -1744,6 +1741,7 @@ private fun WarungAuthenticatedShell(
                     isSaving = isPosSaving,
                     initialOrderType = selectedKasirOrderType,
                     onUpdateQty = posViewModel::updateCartItemQty,
+                    onSetQty = posViewModel::setCartItemQty,
                     onUpdateItemNote = posViewModel::updateCartItemNote,
                     onAddPlatform = { name, onAdded -> viewModel.addPlatform(name, onAdded) },
                     onUploadLampiran = { image, category, dateKey ->

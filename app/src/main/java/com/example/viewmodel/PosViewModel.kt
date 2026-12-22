@@ -557,6 +557,29 @@ class PosViewModel(
         _cartItems.value = current
     }
 
+    fun setCartItemQty(cartKey: String, newQty: Int) {
+        val current = _cartItems.value.toMutableList()
+        val idx = current.indexOfFirst { it.cartKey == cartKey }
+        if (idx < 0) return
+        val item = current[idx]
+        if (newQty <= 0) {
+            current.removeAt(idx)
+            _cartItems.value = current
+            return
+        }
+        val delta = newQty - item.qty
+        if (delta > 0) {
+            val menu = effectiveMenusForBranch.value.firstOrNull { it.id == item.menuId }
+            val existingTotalForMenu = current.filter { it.menuId == item.menuId }.sumOf { it.qty }
+            if (menu != null && menu.trackStock && existingTotalForMenu + delta > menu.stockQty) {
+                _actionMessage.value = "Stok ${menu.name} tersisa ${menu.stockQty}."
+                return
+            }
+        }
+        current[idx] = item.copy(qty = newQty.coerceAtLeast(1))
+        _cartItems.value = current
+    }
+
     fun decrementMenuFromCart(menuId: String) {
         val current = _cartItems.value
         val target = current.lastOrNull { it.menuId == menuId } ?: return

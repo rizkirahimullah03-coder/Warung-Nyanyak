@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.EntryKind
 import com.example.model.PaymentMethod
 import com.example.model.TransactionType
 import com.example.model.UserRole
@@ -96,7 +97,11 @@ fun RiwayatScreen(
     if (userRole == UserRole.STAF) {
         val todayKey = Formatters.todayDateKey()
         val todayItems = remember(transactions, todayKey) {
-            transactions.filter { !it.softDeleted && it.dateKey == todayKey }
+            transactions.filter {
+                !it.softDeleted &&
+                    it.dateKey == todayKey &&
+                    it.entryKindEnum == EntryKind.OPERASIONAL
+            }
         }
         Column(modifier = modifier.fillMaxSize()) {
             Surface(

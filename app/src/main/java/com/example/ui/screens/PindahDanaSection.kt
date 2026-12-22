@@ -314,12 +314,27 @@ fun PindahDanaSection(
                             }
                         }
 
+                        val transferAmtPreview = transferDigits.toLongOrNull() ?: 0L
+                        val transferWords = remember(transferAmtPreview) {
+                            Formatters.numberToIndonesianWords(transferAmtPreview)
+                        }
                         OutlinedTextField(
                             value = transferDigits,
-                            onValueChange = { transferDigits = it.filter { c -> c.isDigit() }.take(11) },
+                            onValueChange = { transferDigits = it.filter { c -> c.isDigit() }.take(12).trimStart('0') },
                             label = { Text("Nominal Pindah Dana (Rp)") },
                             prefix = { Text("Rp ") },
+                            visualTransformation = com.example.ui.components.RupiahVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            supportingText = if (transferWords.isNotEmpty()) {
+                                {
+                                    Text(
+                                        text = transferWords,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("transfer_amount_words")
+                                    )
+                                }
+                            } else null,
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -400,12 +415,26 @@ fun PindahDanaSection(
                             }
                         }
 
+                        val personalAmtPreview = personalDigits.toLongOrNull() ?: 0L
+                        val personalWords = remember(personalAmtPreview) {
+                            Formatters.numberToIndonesianWords(personalAmtPreview)
+                        }
                         OutlinedTextField(
                             value = personalDigits,
-                            onValueChange = { personalDigits = it.filter { c -> c.isDigit() }.take(11) },
+                            onValueChange = { personalDigits = it.filter { c -> c.isDigit() }.take(12).trimStart('0') },
                             label = { Text("Nominal (Rp)") },
                             prefix = { Text("Rp ") },
+                            visualTransformation = com.example.ui.components.RupiahVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            supportingText = if (personalWords.isNotEmpty()) {
+                                {
+                                    Text(
+                                        text = personalWords,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            } else null,
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()

@@ -59,12 +59,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.DiscountMode
@@ -96,6 +92,7 @@ fun KasirCartSheet(
     isSaving: Boolean,
     initialOrderType: OrderType? = null,
     onUpdateQty: (cartKey: String, delta: Int) -> Unit,
+    onSetQty: (cartKey: String, newQty: Int) -> Unit = { _, _ -> },
     onUpdateItemNote: (cartKey: String, note: String) -> Unit,
     onAddPlatform: (String, (String) -> Unit) -> Unit,
     onUploadLampiran: suspend (image: CompressedImageResult, category: String, dateKey: String) -> Result<String> = { _, _, _ ->
@@ -212,6 +209,7 @@ fun KasirCartSheet(
 
     var editingNoteLine by remember { mutableStateOf<OrderItemLine?>(null) }
     var editingNoteDraft by remember { mutableStateOf("") }
+    var pendingRemoveLine by remember { mutableStateOf<OrderItemLine?>(null) }
     var showPickupDatePicker by remember { mutableStateOf(false) }
     var showNewPlatformDialog by remember { mutableStateOf(false) }
     var newPlatformInput by remember { mutableStateOf("") }
@@ -356,10 +354,12 @@ fun KasirCartSheet(
                                         }
                                     }
                                 }
-                                Text(
-                                    text = item.qty.toString(),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                EditableQtyField(
+                                    qty = item.qty,
+                                    itemName = item.menuName,
+                                    onQtyChanged = { newQty -> onSetQty(item.cartKey, newQty) },
+                                    onRequestRemove = { pendingRemoveLine = item },
+                                    testTag = "kasir_cart_qty_input_${item.menuId}"
                                 )
                                 IconButton(
                                     onClick = { onUpdateQty(item.cartKey, 1) },
@@ -458,9 +458,15 @@ fun KasirCartSheet(
                         if (feeMode != FeeInputMode.NONE) {
                             OutlinedTextField(
                                 value = feeInput,
-                                onValueChange = { raw -> feeInput = raw.filter { it.isDigit() }.take(8) },
+                                onValueChange = { raw -> feeInput = raw.filter { it.isDigit() }.take(9) },
                                 label = {
                                     Text(if (feeMode == FeeInputMode.PERSEN) "Potongan Platform (%)" else "Potongan Platform (Rp)")
+                                },
+                                prefix = if (feeMode == FeeInputMode.NOMINAL) { { Text("Rp ") } } else null,
+                                visualTransformation = if (feeMode == FeeInputMode.NOMINAL) {
+                                    RupiahVisualTransformation()
+                                } else {
+                                    androidx.compose.ui.text.input.VisualTransformation.None
                                 },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
@@ -507,6 +513,8 @@ fun KasirCartSheet(
                                 value = downPaymentInput,
                                 onValueChange = { raw -> downPaymentInput = raw.filter { it.isDigit() }.take(9) },
                                 label = { Text("Nominal Uang Muka / DP (Rp)") },
+                                prefix = { Text("Rp ") },
+                                visualTransformation = RupiahVisualTransformation(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
@@ -532,13 +540,21 @@ fun KasirCartSheet(
                 if (discountMode != DiscountMode.NONE) {
                     OutlinedTextField(
                         value = discountInput,
-                        onValueChange = { raw -> discountInput = raw.filter { it.isDigit() }.take(8) },
+                        onValueChange = { raw -> discountInput = raw.filter { it.isDigit() }.take(9) },
                         label = {
                             Text(if (discountMode == DiscountMode.PERSEN) "Persentase Diskon (%)" else "Nominal Diskon (Rp)")
                         },
+                        prefix = if (discountMode == DiscountMode.NOMINAL) { { Text("Rp ") } } else null,
+                        visualTransformation = if (discountMode == DiscountMode.NOMINAL) {
+                            RupiahVisualTransformation()
+                        } else {
+                            androidx.compose.ui.text.input.VisualTransformation.None
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("kasir_discount_input")
                     )
                 }
             }
@@ -615,7 +631,7 @@ fun KasirCartSheet(
                         onValueChange = { raw -> cashReceivedInput = raw.filter { it.isDigit() }.take(9) },
                         label = { Text("Uang Tunai Diterima (Kosong = Pas)") },
                         prefix = { Text("Rp ") },
-                        visualTransformation = KasirRupiahTransformation(),
+                        visualTransformation = RupiahVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier
@@ -683,7 +699,7 @@ fun KasirCartSheet(
                         onValueChange = { raw -> splitTunaiInput = raw.filter { it.isDigit() }.take(9) },
                         label = { Text("Nominal Tunai (Rp)") },
                         prefix = { Text("Rp ") },
-                        visualTransformation = KasirRupiahTransformation(),
+                        visualTransformation = RupiahVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -693,7 +709,7 @@ fun KasirCartSheet(
                         onValueChange = { raw -> splitQrisInput = raw.filter { it.isDigit() }.take(9) },
                         label = { Text("Nominal QRIS (Rp)") },
                         prefix = { Text("Rp ") },
-                        visualTransformation = KasirRupiahTransformation(),
+                        visualTransformation = RupiahVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -719,7 +735,7 @@ fun KasirCartSheet(
                         onValueChange = { raw -> splitTransferInput = raw.filter { it.isDigit() }.take(9) },
                         label = { Text("Nominal Transfer / Rekening (Rp)") },
                         prefix = { Text("Rp ") },
-                        visualTransformation = KasirRupiahTransformation(),
+                        visualTransformation = RupiahVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -730,7 +746,7 @@ fun KasirCartSheet(
                             onValueChange = { raw -> splitPlatformInput = raw.filter { it.isDigit() }.take(9) },
                             label = { Text("Nominal Saldo Platform (Rp)") },
                             prefix = { Text("Rp ") },
-                            visualTransformation = KasirRupiahTransformation(),
+                            visualTransformation = RupiahVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -956,6 +972,17 @@ fun KasirCartSheet(
         )
     }
 
+    pendingRemoveLine?.let { line ->
+        ConfirmRemoveCartItemDialog(
+            menuName = line.menuName,
+            onConfirmRemove = {
+                onUpdateQty(line.cartKey, -line.qty)
+                pendingRemoveLine = null
+            },
+            onCancel = { pendingRemoveLine = null }
+        )
+    }
+
     if (showPickupDatePicker) {
         val datePickerState = rememberDatePickerState(
             initialSelectedDateMillis = Formatters.millisFromDateKey(pickupDateKey)
@@ -1100,36 +1127,3 @@ private fun SummaryPairRow(label: String, value: String, bold: Boolean = false) 
         )
     }
 }
-
-private class KasirRupiahTransformation : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val original = text.text
-        if (original.isEmpty()) {
-            return TransformedText(AnnotatedString(""), OffsetMapping.Identity)
-        }
-        val numeric = original.toLongOrNull() ?: return TransformedText(text, OffsetMapping.Identity)
-        val formatted = Formatters.formatRupiah(numeric, withPrefix = false)
-        val offsetMapping = object : OffsetMapping {
-            override fun originalToTransformed(offset: Int): Int {
-                val safeOffset = offset.coerceIn(0, original.length)
-                val digitsFromRight = original.length - safeOffset
-                var seen = 0
-                for (i in formatted.lastIndex downTo 0) {
-                    if (formatted[i].isDigit()) {
-                        if (seen == digitsFromRight) return (i + 1).coerceIn(0, formatted.length)
-                        seen++
-                    }
-                }
-                return 0
-            }
-
-            override fun transformedToOriginal(offset: Int): Int {
-                val safeOffset = offset.coerceIn(0, formatted.length)
-                val digitsFromRight = formatted.substring(safeOffset).count { it.isDigit() }
-                return (original.length - digitsFromRight).coerceIn(0, original.length)
-            }
-        }
-        return TransformedText(AnnotatedString(formatted), offsetMapping)
-    }
-}
-

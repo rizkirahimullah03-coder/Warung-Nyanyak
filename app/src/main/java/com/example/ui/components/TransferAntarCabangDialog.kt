@@ -281,15 +281,17 @@ fun TransferAntarCabangDialog(
                         OutlinedTextField(
                             value = amountText,
                             onValueChange = {
-                                amountText = it.filter { ch -> ch.isDigit() }
+                                amountText = it.filter { ch -> ch.isDigit() }.take(12).trimStart('0')
                                 formError = null
                             },
                             label = { Text("Nominal (Rp) *") },
+                            prefix = { Text("Rp ") },
+                            visualTransformation = RupiahVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             supportingText = {
                                 val v = amountText.toLongOrNull() ?: 0L
-                                if (v > 0L) Text(Formatters.formatRupiah(v))
+                                if (v > 0L) Text(Formatters.numberToIndonesianWords(v))
                             },
                             modifier = Modifier
                                 .fillMaxWidth()

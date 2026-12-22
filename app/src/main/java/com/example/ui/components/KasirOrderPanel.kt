@@ -65,6 +65,7 @@ fun KasirOrderPanel(
     totalCartCount: Int,
     cartSubtotal: Long,
     onUpdateQty: (cartKey: String, delta: Int) -> Unit,
+    onSetQty: (cartKey: String, newQty: Int) -> Unit = { _, _ -> },
     onUpdateItemNote: (cartKey: String, note: String) -> Unit,
     onClearCart: () -> Unit,
     onHoldOrDraft: () -> Unit,
@@ -74,6 +75,7 @@ fun KasirOrderPanel(
     val palette = LocalWarungColors.current
     var editingNoteItem by remember { mutableStateOf<OrderItemLine?>(null) }
     var noteDraft by remember { mutableStateOf("") }
+    var pendingRemoveItem by remember { mutableStateOf<OrderItemLine?>(null) }
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -271,19 +273,13 @@ fun KasirOrderPanel(
                                             )
                                         }
                                     }
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surface,
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                                    ) {
-                                        Text(
-                                            text = item.qty.toString(),
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier
-                                                .padding(horizontal = 14.dp, vertical = 6.dp)
-                                        )
-                                    }
+                                    EditableQtyField(
+                                        qty = item.qty,
+                                        itemName = item.menuName,
+                                        onQtyChanged = { newQty -> onSetQty(item.cartKey, newQty) },
+                                        onRequestRemove = { pendingRemoveItem = item },
+                                        testTag = "kasir_split_qty_input_${item.menuId}"
+                                    )
                                     Surface(
                                         onClick = { onUpdateQty(item.cartKey, 1) },
                                         color = palette.income,
@@ -424,4 +420,16 @@ fun KasirOrderPanel(
             }
         )
     }
+
+    pendingRemoveItem?.let { item ->
+        ConfirmRemoveCartItemDialog(
+            menuName = item.menuName,
+            onConfirmRemove = {
+                onUpdateQty(item.cartKey, -item.qty)
+                pendingRemoveItem = null
+            },
+            onCancel = { pendingRemoveItem = null }
+        )
+    }
 }
+

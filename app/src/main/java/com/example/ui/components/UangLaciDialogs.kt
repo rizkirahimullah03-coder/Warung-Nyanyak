@@ -25,12 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.model.DrawerMovementKind
 import com.example.ui.theme.LocalWarungColors
@@ -81,7 +77,7 @@ fun DrawerInitialModalDialog(
                     label = { Text("Modal Laci Awal (Rp)") },
                     prefix = { Text("Rp ") },
                     placeholder = { Text("Contoh: 200.000") },
-                    visualTransformation = DrawerRupiahVisualTransformation(),
+                    visualTransformation = RupiahVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
@@ -173,7 +169,7 @@ fun DrawerMovementDialog(
                     label = { Text("Nominal (Rp)") },
                     prefix = { Text("Rp ") },
                     placeholder = { Text("Contoh: 50.000") },
-                    visualTransformation = DrawerRupiahVisualTransformation(),
+                    visualTransformation = RupiahVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
@@ -235,34 +231,3 @@ fun DrawerMovementDialog(
     )
 }
 
-private class DrawerRupiahVisualTransformation : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val original = text.text
-        if (original.isEmpty()) {
-            return TransformedText(AnnotatedString(""), OffsetMapping.Identity)
-        }
-        val numeric = original.toLongOrNull() ?: return TransformedText(text, OffsetMapping.Identity)
-        val formatted = Formatters.formatRupiah(numeric, withPrefix = false)
-        val offsetMapping = object : OffsetMapping {
-            override fun originalToTransformed(offset: Int): Int {
-                val safeOffset = offset.coerceIn(0, original.length)
-                val digitsFromRight = original.length - safeOffset
-                var seen = 0
-                for (i in formatted.lastIndex downTo 0) {
-                    if (formatted[i].isDigit()) {
-                        if (seen == digitsFromRight) return (i + 1).coerceIn(0, formatted.length)
-                        seen++
-                    }
-                }
-                return 0
-            }
-
-            override fun transformedToOriginal(offset: Int): Int {
-                val safeOffset = offset.coerceIn(0, formatted.length)
-                val digitsFromRight = formatted.substring(safeOffset).count { it.isDigit() }
-                return (original.length - digitsFromRight).coerceIn(0, original.length)
-            }
-        }
-        return TransformedText(AnnotatedString(formatted), offsetMapping)
-    }
-}

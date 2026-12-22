@@ -1,0 +1,304 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.model.MenuItem
+import com.example.ui.theme.LocalWarungColors
+import com.example.util.Formatters
+
+/**
+ * Editable numeric quantity box for Kasir order lines.
+ * - Selects all text automatically on focus/tap so typing immediately replaces the previous value.
+ * - Commits valid positive quantities live so line totals & subtotal recalculate immediately.
+ * - If cleared or set to 0 and submitted/unfocused, invokes [onRequestRemove] so the caller shows
+ *   a brief confirmation dialog; canceling restores [qty].
+ */
+@Composable
+fun EditableQtyField(
+    qty: Int,
+    itemName: String,
+    onQtyChanged: (Int) -> Unit,
+    onRequestRemove: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    var fieldValue by remember(qty) {
+        mutableStateOf(
+            TextFieldValue(
+                text = qty.toString(),
+                selection = TextRange(0, qty.toString().length)
+            )
+        )
+    }
+    var hasFocus by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+
+    // Sync external qty changes (e.g. from + / - buttons or dialog cancel) when not actively empty
+    LaunchedEffect(qty) {
+        val currentParsed = fieldValue.text.toIntOrNull()
+        if (currentParsed != qty && !(hasFocus && fieldValue.text.isEmpty())) {
+            val s = qty.toString()
+            fieldValue = TextFieldValue(
+                text = s,
+                selection = if (hasFocus) TextRange(0, s.length) else TextRange(s.length)
+            )
+        }
+    }
+
+    fun commitOrConfirm() {
+        val parsed = fieldValue.text.toIntOrNull() ?: 0
+        if (parsed <= 0) {
+            onRequestRemove()
+            // Restore visually until confirmation removes the row
+            val s = qty.toString()
+            fieldValue = TextFieldValue(text = s, selection = TextRange(s.length))
+        } else if (parsed != qty) {
+            onQtyChanged(parsed)
+        }
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(
+            width = if (hasFocus) 1.5.dp else 1.dp,
+            color = if (hasFocus) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+        ),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .widthIn(min = 48.dp, max = 64.dp)
+            .heightIn(min = 38.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+        ) {
+            BasicTextField(
+                value = fieldValue,
+                onValueChange = { incoming ->
+                    val digits = incoming.text.filter { it.isDigit() }.take(4)
+                    val trimmed = if (digits.length > 1) digits.trimStart('0').ifEmpty { "0" } else digits
+                    fieldValue = incoming.copy(
+                        text = trimmed,
+                        selection = TextRange(trimmed.length.coerceAtMost(incoming.selection.end))
+                    )
+                    val parsed = trimmed.toIntOrNull()
+                    if (parsed != null && parsed >= 1) {
+                        onQtyChanged(parsed)
+                    }
+                },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        commitOrConfirm()
+                        focusManager.clearFocus()
+                    }
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { state ->
+                        if (state.isFocused && !hasFocus) {
+                            hasFocus = true
+                            val s = fieldValue.text
+                            fieldValue = fieldValue.copy(selection = TextRange(0, s.length))
+                        } else if (!state.isFocused && hasFocus) {
+                            hasFocus = false
+                            commitOrConfirm()
+                        }
+                    }
+                    .testTag(testTag)
+            )
+            if (fieldValue.text.isEmpty() && !hasFocus) {
+                Text(
+                    text = qty.toString(),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ConfirmRemoveCartItemDialog(
+    menuName: String,
+    onConfirmRemove: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val palette = LocalWarungColors.current
+    AlertDialog(
+        onDismissRequest = onCancel,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("Hapus dari pesanan?") },
+        text = {
+            Text(
+                text = "Jumlah $menuName diatur ke 0 atau kosong. Hapus menu ini dari Daftar Pesan?",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmRemove,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.expense),
+                modifier = Modifier.testTag("confirm_remove_cart_item_button")
+            ) {
+                Text("Hapus")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.testTag("cancel_remove_cart_item_button")
+            ) {
+                Text("Batal")
+            }
+        }
+    )
+}
+
+@Composable
+fun QuickAddQuantityDialog(
+    menu: MenuItem,
+    onConfirm: (qty: Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var qtyValue by remember(menu.id) {
+        mutableStateOf(TextFieldValue("1", selection = TextRange(0, 1)))
+    }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    val parsedQty = qtyValue.text.toIntOrNull() ?: 0
+    val maxAllowed = if (menu.trackStock) menu.stockQty.coerceAtLeast(0) else 9999
+
+    fun submit() {
+        when {
+            parsedQty <= 0 -> errorMsg = "Masukkan jumlah minimal 1"
+            menu.trackStock && parsedQty > maxAllowed -> errorMsg = "Stok tersisa hanya $maxAllowed"
+            else -> onConfirm(parsedQty)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                text = "Masukkan jumlah",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "${menu.name} • ${Formatters.formatRupiah(menu.sellPrice)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = qtyValue,
+                    onValueChange = { incoming ->
+                        val digits = incoming.text.filter { it.isDigit() }.take(4)
+                        val clean = if (digits.length > 1) digits.trimStart('0').ifEmpty { "0" } else digits
+                        qtyValue = incoming.copy(
+                            text = clean,
+                            selection = TextRange(clean.length.coerceAtMost(incoming.selection.end))
+                        )
+                        errorMsg = null
+                    },
+                    label = { Text("Jumlah porsi") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    supportingText = {
+                        when {
+                            errorMsg != null -> Text(errorMsg.orEmpty(), color = MaterialTheme.colorScheme.error)
+                            parsedQty > 0 -> Text("Subtotal: ${Formatters.formatRupiah(menu.sellPrice * parsedQty)}")
+                            menu.trackStock -> Text("Stok tersedia: $maxAllowed")
+                        }
+                    },
+                    isError = errorMsg != null,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                        .testTag("quick_add_qty_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { submit() },
+                enabled = parsedQty > 0 && (!menu.trackStock || parsedQty <= maxAllowed),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("quick_add_qty_confirm_button")
+            ) {
+                Text("Tambah")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Batal") }
+        }
+    )
+}

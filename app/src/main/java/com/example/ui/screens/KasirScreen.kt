@@ -7,9 +7,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -107,6 +109,7 @@ import com.example.model.OrderType
 import com.example.model.SalesOrder
 import com.example.model.UserRole
 import com.example.ui.components.KasirOrderPanel
+import com.example.ui.components.QuickAddQuantityDialog
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
@@ -137,6 +140,7 @@ fun KasirScreen(
     selectedOrderType: OrderType = OrderType.MAKAN_DI_TEMPAT,
     onSelectOrderType: (OrderType) -> Unit = {},
     onUpdateCartQty: (cartKey: String, delta: Int) -> Unit = { _, _ -> },
+    onSetCartItemQty: (cartKey: String, newQty: Int) -> Unit = { _, _ -> },
     onUpdateCartItemNote: (cartKey: String, note: String) -> Unit = { _, _ -> },
     onDecrementMenuFromCart: (menuId: String) -> Unit = {},
     isFullscreen: Boolean = false,
@@ -150,6 +154,7 @@ fun KasirScreen(
     var showCategoryMenu by remember { mutableStateOf(false) }
     var isGridView by rememberSaveable { mutableStateOf(true) }
     var pickingVariantMenu by remember { mutableStateOf<MenuItem?>(null) }
+    var quickAddQtyMenu by remember { mutableStateOf<MenuItem?>(null) }
 
     val draftCount = remember(salesOrders) {
         salesOrders.count { it.orderStatusEnum == OrderStatus.DRAFT }
@@ -577,6 +582,15 @@ fun KasirScreen(
                                     menu = menu,
                                     qtyInCart = qtyInCart,
                                     onTap = { onMenuTap(menu) },
+                                    onLongPress = {
+                                        if (!menu.isOutOfStock) {
+                                            if (menu.parseVariantGroups().isNotEmpty()) {
+                                                pickingVariantMenu = menu
+                                            } else {
+                                                quickAddQtyMenu = menu
+                                            }
+                                        }
+                                    },
                                     onAddClick = { onMenuTap(menu) },
                                     onDecrementClick = { onDecrementMenuFromCart(menu.id) }
                                 )
@@ -606,6 +620,15 @@ fun KasirScreen(
                                     menu = menu,
                                     qtyInCart = qtyInCart,
                                     onTap = { onMenuTap(menu) },
+                                    onLongPress = {
+                                        if (!menu.isOutOfStock) {
+                                            if (menu.parseVariantGroups().isNotEmpty()) {
+                                                pickingVariantMenu = menu
+                                            } else {
+                                                quickAddQtyMenu = menu
+                                            }
+                                        }
+                                    },
                                     onAddClick = { onMenuTap(menu) },
                                     onDecrementClick = { onDecrementMenuFromCart(menu.id) }
                                 )
@@ -685,6 +708,7 @@ fun KasirScreen(
                     totalCartCount = totalCartCount,
                     cartSubtotal = cartSubtotal,
                     onUpdateQty = onUpdateCartQty,
+                    onSetQty = onSetCartItemQty,
                     onUpdateItemNote = onUpdateCartItemNote,
                     onClearCart = onClearDraft,
                     onHoldOrDraft = onOpenCartSheet,
@@ -702,6 +726,17 @@ fun KasirScreen(
             onConfirm = { qty, extra, label, note ->
                 onAddToCart(menu, qty, extra, label, note)
                 pickingVariantMenu = null
+            }
+        )
+    }
+
+    quickAddQtyMenu?.let { menu ->
+        QuickAddQuantityDialog(
+            menu = menu,
+            onDismiss = { quickAddQtyMenu = null },
+            onConfirm = { qty ->
+                onAddToCart(menu, qty, 0L, "", "")
+                quickAddQtyMenu = null
             }
         )
     }
@@ -748,11 +783,13 @@ private fun EmptyKasirCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun KasirGridMenuCard(
     menu: MenuItem,
     qtyInCart: Int,
     onTap: () -> Unit,
+    onLongPress: () -> Unit,
     onAddClick: () -> Unit,
     onDecrementClick: () -> Unit
 ) {
@@ -789,7 +826,11 @@ private fun KasirGridMenuCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = !menu.isOutOfStock, onClick = onTap)
+            .combinedClickable(
+                enabled = !menu.isOutOfStock,
+                onClick = onTap,
+                onLongClick = onLongPress
+            )
             .testTag("kasir_menu_tile_${menu.id}")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -999,11 +1040,13 @@ private fun KasirGridMenuCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun KasirListMenuRow(
     menu: MenuItem,
     qtyInCart: Int,
     onTap: () -> Unit,
+    onLongPress: () -> Unit,
     onAddClick: () -> Unit,
     onDecrementClick: () -> Unit
 ) {
@@ -1034,7 +1077,11 @@ private fun KasirListMenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(enabled = !menu.isOutOfStock, onClick = onTap)
+            .combinedClickable(
+                enabled = !menu.isOutOfStock,
+                onClick = onTap,
+                onLongClick = onLongPress
+            )
             .testTag("kasir_menu_tile_${menu.id}")
     ) {
         Row(

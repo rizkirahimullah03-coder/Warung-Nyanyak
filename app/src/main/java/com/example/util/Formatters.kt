@@ -236,4 +236,69 @@ object Formatters {
             }
         }
     }
+
+    /**
+     * Converts a non-negative Rupiah amount into Indonesian words with capitalized first letter,
+     * e.g. 1_500_000L -> "Satu juta lima ratus ribu rupiah". Returns empty string for 0.
+     */
+    fun numberToIndonesianWords(amount: Long): String {
+        if (amount <= 0L) return ""
+        val words = convertToIndonesianWords(amount).trim().replace(Regex("\\s+"), " ")
+        if (words.isEmpty()) return ""
+        val capitalized = words.replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase(indonesiaLocale) else ch.toString()
+        }
+        return "$capitalized rupiah"
+    }
+
+    private val indonesianSmallWords = arrayOf(
+        "", "satu", "dua", "tiga", "empat", "lima",
+        "enam", "tujuh", "delapan", "sembilan", "sepuluh", "sebelas"
+    )
+
+    private fun convertToIndonesianWords(n: Long): String {
+        return when {
+            n < 12L -> indonesianSmallWords[n.toInt()]
+            n < 20L -> "${convertToIndonesianWords(n - 10L)} belas"
+            n < 100L -> {
+                val tens = convertToIndonesianWords(n / 10L)
+                val rem = n % 10L
+                if (rem == 0L) "$tens puluh" else "$tens puluh ${convertToIndonesianWords(rem)}"
+            }
+            n < 200L -> {
+                val rem = n - 100L
+                if (rem == 0L) "seratus" else "seratus ${convertToIndonesianWords(rem)}"
+            }
+            n < 1_000L -> {
+                val hundreds = convertToIndonesianWords(n / 100L)
+                val rem = n % 100L
+                if (rem == 0L) "$hundreds ratus" else "$hundreds ratus ${convertToIndonesianWords(rem)}"
+            }
+            n < 2_000L -> {
+                val rem = n - 1_000L
+                if (rem == 0L) "seribu" else "seribu ${convertToIndonesianWords(rem)}"
+            }
+            n < 1_000_000L -> {
+                val thousands = convertToIndonesianWords(n / 1_000L)
+                val rem = n % 1_000L
+                if (rem == 0L) "$thousands ribu" else "$thousands ribu ${convertToIndonesianWords(rem)}"
+            }
+            n < 1_000_000_000L -> {
+                val millions = convertToIndonesianWords(n / 1_000_000L)
+                val rem = n % 1_000_000L
+                if (rem == 0L) "$millions juta" else "$millions juta ${convertToIndonesianWords(rem)}"
+            }
+            n < 1_000_000_000_000L -> {
+                val billions = convertToIndonesianWords(n / 1_000_000_000L)
+                val rem = n % 1_000_000_000L
+                if (rem == 0L) "$billions miliar" else "$billions miliar ${convertToIndonesianWords(rem)}"
+            }
+            else -> {
+                val trillions = convertToIndonesianWords(n / 1_000_000_000_000L)
+                val rem = n % 1_000_000_000_000L
+                if (rem == 0L) "$trillions triliun" else "$trillions triliun ${convertToIndonesianWords(rem)}"
+            }
+        }
+    }
 }
+

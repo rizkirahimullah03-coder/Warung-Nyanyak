@@ -74,12 +74,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -548,7 +544,7 @@ fun MenuFormSheet(
                     prefix = { Text("Rp ") },
                     placeholder = { Text("0") },
                     isError = attemptedSubmit && sellPrice <= 0L,
-                    visualTransformation = MenuRupiahTransformation(),
+                    visualTransformation = RupiahVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier
@@ -564,7 +560,7 @@ fun MenuFormSheet(
                     label = { Text("Harga Modal") },
                     prefix = { Text("Rp ") },
                     placeholder = { Text("Opsional") },
-                    visualTransformation = MenuRupiahTransformation(),
+                    visualTransformation = RupiahVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier
@@ -717,7 +713,7 @@ fun MenuFormSheet(
                                 label = { Text("Harga Jual Cabang") },
                                 prefix = { Text("Rp ") },
                                 placeholder = { Text("Ikut umum") },
-                                visualTransformation = MenuRupiahTransformation(),
+                                visualTransformation = RupiahVisualTransformation(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f).testTag("menu_branch_sell_price_input")
@@ -728,7 +724,7 @@ fun MenuFormSheet(
                                 label = { Text("Harga Modal Cabang") },
                                 prefix = { Text("Rp ") },
                                 placeholder = { Text("Opsional") },
-                                visualTransformation = MenuRupiahTransformation(),
+                                visualTransformation = RupiahVisualTransformation(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f).testTag("menu_branch_cost_price_input")
@@ -1169,6 +1165,8 @@ fun MenuFormSheet(
                         value = newChoicePriceInput,
                         onValueChange = { raw -> newChoicePriceInput = raw.filter { it.isDigit() }.take(8) },
                         label = { Text("Tambahan Harga (Rp, 0 jika gratis)") },
+                        prefix = { Text("Rp ") },
+                        visualTransformation = RupiahVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -1198,18 +1196,3 @@ fun MenuFormSheet(
     }
 }
 
-private class MenuRupiahTransformation : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val original = text.text
-        if (original.isEmpty()) {
-            return TransformedText(AnnotatedString(""), OffsetMapping.Identity)
-        }
-        val numeric = original.toLongOrNull() ?: return TransformedText(text, OffsetMapping.Identity)
-        val formatted = Formatters.formatRupiah(numeric, withPrefix = false)
-        val offsetMapping = object : OffsetMapping {
-            override fun originalToTransformed(offset: Int): Int = formatted.length
-            override fun transformedToOriginal(offset: Int): Int = original.length
-        }
-        return TransformedText(AnnotatedString(formatted), offsetMapping)
-    }
-}

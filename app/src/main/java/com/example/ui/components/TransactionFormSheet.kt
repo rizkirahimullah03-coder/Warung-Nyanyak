@@ -80,12 +80,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -688,6 +684,11 @@ fun TransactionFormSheet(
                                 { Text("%") }
                             } else null,
                             placeholder = { Text("0") },
+                            visualTransformation = if (feeInputMode == FeeInputMode.NOMINAL) {
+                                RupiahVisualTransformation()
+                            } else {
+                                androidx.compose.ui.text.input.VisualTransformation.None
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
@@ -718,11 +719,12 @@ fun TransactionFormSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Metode Pembayaran (Grid 2x2 agar tidak pernah terpotong!)
+            // Metode Pembayaran / Dibayar dari (Grid 2x2 agar tidak pernah terpotong!)
             Text(
-                text = "Metode Bayar",
+                text = if (selectedType == TransactionType.PENGELUARAN) "Dibayar dari" else "Metode Bayar",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("tx_payment_section_label")
             )
             Spacer(modifier = Modifier.height(8.dp))
             val methodRows = PaymentMethod.operationalMethods.chunked(2)
@@ -741,6 +743,10 @@ fun TransactionFormSheet(
                                 PaymentMethod.SALDO_PLATFORM -> Icons.Outlined.DeliveryDining
                                 PaymentMethod.UANG_LACI -> Icons.Outlined.Payments
                             }
+                            val displayLabel = when (method) {
+                                PaymentMethod.TRANSFER -> "Transfer (Rekening)"
+                                else -> method.label
+                            }
                             OutlinedButton(
                                 onClick = { selectedPayment = method },
                                 shape = RoundedCornerShape(14.dp),
@@ -756,11 +762,12 @@ fun TransactionFormSheet(
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 54.dp)
+                                    .testTag("tx_wallet_${method.name.lowercase()}")
                             ) {
                                 Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = method.label,
+                                    text = displayLabel,
                                     style = MaterialTheme.typography.labelLarge,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1080,18 +1087,3 @@ fun ReceiptPhotoDialog(
     )
 }
 
-private class RupiahVisualTransformation : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val original = text.text
-        if (original.isEmpty()) {
-            return TransformedText(AnnotatedString(""), OffsetMapping.Identity)
-        }
-        val numeric = original.toLongOrNull() ?: return TransformedText(text, OffsetMapping.Identity)
-        val formatted = Formatters.formatRupiah(numeric, withPrefix = false)
-        val offsetMapping = object : OffsetMapping {
-            override fun originalToTransformed(offset: Int): Int = formatted.length
-            override fun transformedToOriginal(offset: Int): Int = original.length
-        }
-        return TransformedText(AnnotatedString(formatted), offsetMapping)
-    }
-}
