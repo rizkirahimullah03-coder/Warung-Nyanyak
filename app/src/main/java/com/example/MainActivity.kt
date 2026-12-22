@@ -628,6 +628,7 @@ private fun WarungAuthenticatedShell(
 
                 val hideShellBars = isKasirFullscreen && currentRoute == ROUTE_KASIR
                 val isBerandaRoute = currentRoute == ROUTE_BERANDA
+                val isKasirRoute = currentRoute == ROUTE_KASIR
                 val berandaWaveColors = rememberWaveCardColors(darkMode)
                 val assignedBranchIds = status.currentUser.assignedCabangIds()
                 val switchableBranches = remember(cabangList, realRole, assignedBranchIds) {
@@ -685,11 +686,11 @@ private fun WarungAuthenticatedShell(
                 )
 
                 Scaffold(
-                    containerColor = if (isBerandaRoute) berandaWaveColors.screenBg else MaterialTheme.colorScheme.background,
+                    containerColor = if (isBerandaRoute || isKasirRoute) berandaWaveColors.screenBg else MaterialTheme.colorScheme.background,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     topBar = {
-                        if (!hideShellBars && !isBerandaRoute) {
+                        if (!hideShellBars && !isBerandaRoute && !isKasirRoute) {
                         Column {
                             TopAppBar(
                                 colors = TopAppBarDefaults.topAppBarColors(
@@ -1212,13 +1213,19 @@ private fun WarungAuthenticatedShell(
                                         composable(ROUTE_KASIR) {
                                             Column(modifier = Modifier.fillMaxSize()) {
                                                 unprintedOrderBanner?.let { pendingOrder ->
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .background(berandaWaveColors.headerTop)
+                                                            .statusBarsPadding()
+                                                    ) {
                                                     Surface(
                                                         color = MaterialTheme.colorScheme.errorContainer,
                                                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
                                                         shape = RoundedCornerShape(10.dp),
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                            .padding(horizontal = 8.dp, vertical = 6.dp)
                                                             .testTag("printer_not_connected_banner")
                                                     ) {
                                                         Row(
@@ -1255,6 +1262,7 @@ private fun WarungAuthenticatedShell(
                                                                 Text("Cetak Nanti", maxLines = 1)
                                                             }
                                                         }
+                                                    }
                                                     }
                                                 }
                                                 val kasirMenus = remember(menus, menuCabangOverrides, isAllCabangSelected) {

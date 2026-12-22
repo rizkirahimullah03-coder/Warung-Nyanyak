@@ -11,7 +11,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -182,255 +184,186 @@ fun WaveRibbonDecoration(
     variant: WaveAccentVariant,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) return@Canvas
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) {
+                return@drawWithCache onDrawBehind { }
+            }
 
-        when (variant) {
-            WaveAccentVariant.PRIMARY_HERO -> {
-                // Gelombang besar merah bata -> terakota -> emas di pojok kanan atas
-                val basePath = Path().apply {
-                    moveTo(w * 0.42f, 0f)
-                    cubicTo(
-                        w * 0.50f, h * 0.46f,
-                        w * 0.74f, h * 0.50f,
-                        w, h * 0.78f
-                    )
-                    lineTo(w, 0f)
-                    close()
-                }
-                drawPath(
-                    path = basePath,
-                    brush = Brush.linearGradient(
+            when (variant) {
+                WaveAccentVariant.PRIMARY_HERO -> {
+                    val basePath = Path().apply {
+                        moveTo(w * 0.42f, 0f)
+                        cubicTo(w * 0.50f, h * 0.46f, w * 0.74f, h * 0.50f, w, h * 0.78f)
+                        lineTo(w, 0f)
+                        close()
+                    }
+                    val baseBrush = Brush.linearGradient(
                         colors = listOf(
                             NyanyakPalette.SoftGold.copy(alpha = 0.92f),
                             NyanyakPalette.Terracotta.copy(alpha = 0.96f),
                             NyanyakPalette.BrickRed
                         ),
-                        start = androidx.compose.ui.geometry.Offset(w * 0.45f, 0f),
-                        end = androidx.compose.ui.geometry.Offset(w, h * 0.75f)
+                        start = Offset(w * 0.45f, 0f),
+                        end = Offset(w, h * 0.75f)
                     )
-                )
-
-                val midPath = Path().apply {
-                    moveTo(w * 0.54f, 0f)
-                    cubicTo(
-                        w * 0.62f, h * 0.36f,
-                        w * 0.80f, h * 0.38f,
-                        w, h * 0.60f
-                    )
-                    lineTo(w, 0f)
-                    close()
-                }
-                drawPath(
-                    path = midPath,
-                    brush = Brush.linearGradient(
+                    val midPath = Path().apply {
+                        moveTo(w * 0.54f, 0f)
+                        cubicTo(w * 0.62f, h * 0.36f, w * 0.80f, h * 0.38f, w, h * 0.60f)
+                        lineTo(w, 0f)
+                        close()
+                    }
+                    val midBrush = Brush.linearGradient(
                         colors = listOf(
                             NyanyakPalette.BrickRed.copy(alpha = 0.92f),
                             NyanyakPalette.Terracotta.copy(alpha = 0.88f)
                         ),
-                        start = androidx.compose.ui.geometry.Offset(w * 0.55f, 0f),
-                        end = androidx.compose.ui.geometry.Offset(w, h * 0.55f)
+                        start = Offset(w * 0.55f, 0f),
+                        end = Offset(w, h * 0.55f)
                     )
-                )
+                    val goldCorner = Path().apply {
+                        moveTo(w * 0.70f, 0f)
+                        cubicTo(w * 0.76f, h * 0.22f, w * 0.89f, h * 0.24f, w, h * 0.38f)
+                        lineTo(w, 0f)
+                        close()
+                    }
+                    val goldColor = NyanyakPalette.SoftGold.copy(alpha = 0.65f)
+                    val ribbon1 = Path().apply {
+                        moveTo(w * 0.48f, 0f)
+                        cubicTo(w * 0.57f, h * 0.40f, w * 0.77f, h * 0.44f, w, h * 0.68f)
+                    }
+                    val ribbon1Stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                    val ribbon1Color = Color.White.copy(alpha = 0.58f)
+                    val ribbon2 = Path().apply {
+                        moveTo(w * 0.64f, 0f)
+                        cubicTo(w * 0.70f, h * 0.28f, w * 0.85f, h * 0.30f, w, h * 0.48f)
+                    }
+                    val ribbon2Stroke = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+                    val ribbon2Color = Color.White.copy(alpha = 0.42f)
 
-                val goldCorner = Path().apply {
-                    moveTo(w * 0.70f, 0f)
-                    cubicTo(
-                        w * 0.76f, h * 0.22f,
-                        w * 0.89f, h * 0.24f,
-                        w, h * 0.38f
-                    )
-                    lineTo(w, 0f)
-                    close()
+                    onDrawBehind {
+                        drawPath(path = basePath, brush = baseBrush)
+                        drawPath(path = midPath, brush = midBrush)
+                        drawPath(path = goldCorner, color = goldColor)
+                        drawPath(path = ribbon1, color = ribbon1Color, style = ribbon1Stroke)
+                        drawPath(path = ribbon2, color = ribbon2Color, style = ribbon2Stroke)
+                    }
                 }
-                drawPath(
-                    path = goldCorner,
-                    color = NyanyakPalette.SoftGold.copy(alpha = 0.65f)
-                )
 
-                // Garis pita putih tipis yang elegan
-                val ribbon1 = Path().apply {
-                    moveTo(w * 0.48f, 0f)
-                    cubicTo(
-                        w * 0.57f, h * 0.40f,
-                        w * 0.77f, h * 0.44f,
-                        w, h * 0.68f
-                    )
-                }
-                drawPath(
-                    path = ribbon1,
-                    color = Color.White.copy(alpha = 0.58f),
-                    style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
-                )
-
-                val ribbon2 = Path().apply {
-                    moveTo(w * 0.64f, 0f)
-                    cubicTo(
-                        w * 0.70f, h * 0.28f,
-                        w * 0.85f, h * 0.30f,
-                        w, h * 0.48f
-                    )
-                }
-                drawPath(
-                    path = ribbon2,
-                    color = Color.White.copy(alpha = 0.42f),
-                    style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
-
-            WaveAccentVariant.INCOME_GREEN_GOLD -> {
-                val basePath = Path().apply {
-                    moveTo(w * 0.58f, 0f)
-                    cubicTo(
-                        w * 0.65f, h * 0.44f,
-                        w * 0.82f, h * 0.48f,
-                        w, h * 0.72f
-                    )
-                    lineTo(w, 0f)
-                    close()
-                }
-                drawPath(
-                    path = basePath,
-                    brush = Brush.linearGradient(
+                WaveAccentVariant.INCOME_GREEN_GOLD -> {
+                    val basePath = Path().apply {
+                        moveTo(w * 0.58f, 0f)
+                        cubicTo(w * 0.65f, h * 0.44f, w * 0.82f, h * 0.48f, w, h * 0.72f)
+                        lineTo(w, 0f)
+                        close()
+                    }
+                    val baseBrush = Brush.linearGradient(
                         colors = listOf(
                             NyanyakPalette.SoftGold.copy(alpha = 0.88f),
                             NyanyakPalette.LeafGreenBright.copy(alpha = 0.90f),
                             NyanyakPalette.LeafGreen
                         ),
-                        start = androidx.compose.ui.geometry.Offset(w * 0.60f, 0f),
-                        end = androidx.compose.ui.geometry.Offset(w, h * 0.70f)
+                        start = Offset(w * 0.60f, 0f),
+                        end = Offset(w, h * 0.70f)
                     )
-                )
-                val innerPath = Path().apply {
-                    moveTo(w * 0.70f, 0f)
-                    cubicTo(
-                        w * 0.76f, h * 0.30f,
-                        w * 0.88f, h * 0.32f,
-                        w, h * 0.48f
-                    )
-                    lineTo(w, 0f)
-                    close()
-                }
-                drawPath(
-                    path = innerPath,
-                    color = NyanyakPalette.LeafGreen.copy(alpha = 0.82f)
-                )
-                val ribbon = Path().apply {
-                    moveTo(w * 0.65f, 0f)
-                    cubicTo(
-                        w * 0.72f, h * 0.35f,
-                        w * 0.85f, h * 0.38f,
-                        w, h * 0.58f
-                    )
-                }
-                drawPath(
-                    path = ribbon,
-                    color = Color.White.copy(alpha = 0.55f),
-                    style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
+                    val innerPath = Path().apply {
+                        moveTo(w * 0.70f, 0f)
+                        cubicTo(w * 0.76f, h * 0.30f, w * 0.88f, h * 0.32f, w, h * 0.48f)
+                        lineTo(w, 0f)
+                        close()
+                    }
+                    val innerColor = NyanyakPalette.LeafGreen.copy(alpha = 0.82f)
+                    val ribbon = Path().apply {
+                        moveTo(w * 0.65f, 0f)
+                        cubicTo(w * 0.72f, h * 0.35f, w * 0.85f, h * 0.38f, w, h * 0.58f)
+                    }
+                    val ribbonStroke = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                    val ribbonColor = Color.White.copy(alpha = 0.55f)
 
-            WaveAccentVariant.WALLET_COMPACT -> {
-                // Gelombang kecil proporsional untuk kartu Saldo Dompet yang tinggi
-                val waveH = h.coerceAtMost(130.dp.toPx())
-                val basePath = Path().apply {
-                    moveTo(w * 0.56f, 0f)
-                    cubicTo(
-                        w * 0.64f, waveH * 0.52f,
-                        w * 0.82f, waveH * 0.56f,
-                        w, waveH * 0.84f
-                    )
-                    lineTo(w, 0f)
-                    close()
+                    onDrawBehind {
+                        drawPath(path = basePath, brush = baseBrush)
+                        drawPath(path = innerPath, color = innerColor)
+                        drawPath(path = ribbon, color = ribbonColor, style = ribbonStroke)
+                    }
                 }
-                drawPath(
-                    path = basePath,
-                    brush = Brush.linearGradient(
+
+                WaveAccentVariant.WALLET_COMPACT -> {
+                    val waveH = h.coerceAtMost(130.dp.toPx())
+                    val basePath = Path().apply {
+                        moveTo(w * 0.56f, 0f)
+                        cubicTo(w * 0.64f, waveH * 0.52f, w * 0.82f, waveH * 0.56f, w, waveH * 0.84f)
+                        lineTo(w, 0f)
+                        close()
+                    }
+                    val baseBrush = Brush.linearGradient(
                         colors = listOf(
                             NyanyakPalette.SoftGold.copy(alpha = 0.80f),
                             NyanyakPalette.Terracotta.copy(alpha = 0.86f),
                             NyanyakPalette.BrickRed.copy(alpha = 0.92f)
                         ),
-                        start = androidx.compose.ui.geometry.Offset(w * 0.56f, 0f),
-                        end = androidx.compose.ui.geometry.Offset(w, waveH * 0.82f)
+                        start = Offset(w * 0.56f, 0f),
+                        end = Offset(w, waveH * 0.82f)
                     )
-                )
-                val inner = Path().apply {
-                    moveTo(w * 0.70f, 0f)
-                    cubicTo(
-                        w * 0.76f, waveH * 0.34f,
-                        w * 0.88f, waveH * 0.36f,
-                        w, waveH * 0.56f
-                    )
-                    lineTo(w, 0f)
-                    close()
-                }
-                drawPath(
-                    path = inner,
-                    color = NyanyakPalette.BrickRed.copy(alpha = 0.85f)
-                )
-                val ribbon = Path().apply {
-                    moveTo(w * 0.64f, 0f)
-                    cubicTo(
-                        w * 0.71f, waveH * 0.41f,
-                        w * 0.86f, waveH * 0.44f,
-                        w, waveH * 0.68f
-                    )
-                }
-                drawPath(
-                    path = ribbon,
-                    color = Color.White.copy(alpha = 0.50f),
-                    style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
+                    val inner = Path().apply {
+                        moveTo(w * 0.70f, 0f)
+                        cubicTo(w * 0.76f, waveH * 0.34f, w * 0.88f, waveH * 0.36f, w, waveH * 0.56f)
+                        lineTo(w, 0f)
+                        close()
+                    }
+                    val innerColor = NyanyakPalette.BrickRed.copy(alpha = 0.85f)
+                    val ribbon = Path().apply {
+                        moveTo(w * 0.64f, 0f)
+                        cubicTo(w * 0.71f, waveH * 0.41f, w * 0.86f, waveH * 0.44f, w, waveH * 0.68f)
+                    }
+                    val ribbonStroke = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round)
+                    val ribbonColor = Color.White.copy(alpha = 0.50f)
 
-            WaveAccentVariant.LABA_POSITIVE, WaveAccentVariant.LABA_NEGATIVE -> {
-                val c1 = if (variant == WaveAccentVariant.LABA_POSITIVE) {
-                    NyanyakPalette.SoftGold.copy(alpha = 0.85f)
-                } else {
-                    NyanyakPalette.Terracotta.copy(alpha = 0.88f)
+                    onDrawBehind {
+                        drawPath(path = basePath, brush = baseBrush)
+                        drawPath(path = inner, color = innerColor)
+                        drawPath(path = ribbon, color = ribbonColor, style = ribbonStroke)
+                    }
                 }
-                val c2 = if (variant == WaveAccentVariant.LABA_POSITIVE) {
-                    NyanyakPalette.LeafGreen
-                } else {
-                    NyanyakPalette.BrickRed
-                }
-                val basePath = Path().apply {
-                    moveTo(w * 0.62f, 0f)
-                    cubicTo(
-                        w * 0.68f, h * 0.46f,
-                        w * 0.84f, h * 0.50f,
-                        w, h * 0.74f
-                    )
-                    lineTo(w, 0f)
-                    close()
-                }
-                drawPath(
-                    path = basePath,
-                    brush = Brush.linearGradient(
+
+                WaveAccentVariant.LABA_POSITIVE, WaveAccentVariant.LABA_NEGATIVE -> {
+                    val c1 = if (variant == WaveAccentVariant.LABA_POSITIVE) {
+                        NyanyakPalette.SoftGold.copy(alpha = 0.85f)
+                    } else {
+                        NyanyakPalette.Terracotta.copy(alpha = 0.88f)
+                    }
+                    val c2 = if (variant == WaveAccentVariant.LABA_POSITIVE) {
+                        NyanyakPalette.LeafGreen
+                    } else {
+                        NyanyakPalette.BrickRed
+                    }
+                    val basePath = Path().apply {
+                        moveTo(w * 0.62f, 0f)
+                        cubicTo(w * 0.68f, h * 0.46f, w * 0.84f, h * 0.50f, w, h * 0.74f)
+                        lineTo(w, 0f)
+                        close()
+                    }
+                    val baseBrush = Brush.linearGradient(
                         colors = listOf(c1, c2),
-                        start = androidx.compose.ui.geometry.Offset(w * 0.62f, 0f),
-                        end = androidx.compose.ui.geometry.Offset(w, h * 0.74f)
+                        start = Offset(w * 0.62f, 0f),
+                        end = Offset(w, h * 0.74f)
                     )
-                )
-                val ribbon = Path().apply {
-                    moveTo(w * 0.70f, 0f)
-                    cubicTo(
-                        w * 0.76f, h * 0.36f,
-                        w * 0.88f, h * 0.38f,
-                        w, h * 0.56f
-                    )
+                    val ribbon = Path().apply {
+                        moveTo(w * 0.70f, 0f)
+                        cubicTo(w * 0.76f, h * 0.36f, w * 0.88f, h * 0.38f, w, h * 0.56f)
+                    }
+                    val ribbonStroke = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+                    val ribbonColor = Color.White.copy(alpha = 0.50f)
+
+                    onDrawBehind {
+                        drawPath(path = basePath, brush = baseBrush)
+                        drawPath(path = ribbon, color = ribbonColor, style = ribbonStroke)
+                    }
                 }
-                drawPath(
-                    path = ribbon,
-                    color = Color.White.copy(alpha = 0.50f),
-                    style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
-                )
             }
         }
-    }
+    )
 }
 
 /**
@@ -560,30 +493,49 @@ fun ThinEyeToggleButton(
     }
 }
 
+private val jakartaTzRef: TimeZone = TimeZone.getTimeZone("Asia/Jakarta")
+private val idLocaleRef: Locale = Locale.forLanguageTag("id-ID")
+
+private val cardParserTl = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+        timeZone = jakartaTzRef
+    }
+}
+
+private val cardDayMonthYearTl = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("d MMM yyyy", idLocaleRef).apply {
+        timeZone = jakartaTzRef
+    }
+}
+
+private val cardDayNameMonthYearTl = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("EEE, d MMM yyyy", idLocaleRef).apply {
+        timeZone = jakartaTzRef
+    }
+}
+
 /**
  * Format tanggal untuk kartu saldo: "Hari Ini, 22 Des 2026", "Kemarin, 21 Des 2026", atau "Sen, 20 Des 2026".
  */
 fun formatBalanceCardDate(dateKey: String, todayKey: String = Formatters.todayDateKey()): String {
     val yesterdayKey = Formatters.shiftDateKey(todayKey, -1)
     return try {
-        val jakartaTz = TimeZone.getTimeZone("Asia/Jakarta")
-        val idLocale = Locale("id", "ID")
-        val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-            timeZone = jakartaTz
-        }
+        val parser = cardParserTl.get() ?: return Formatters.formatCardDateLabel(dateKey, todayKey)
         val date = parser.parse(dateKey) ?: return Formatters.formatCardDateLabel(dateKey, todayKey)
         when (dateKey) {
             todayKey -> {
-                val fmt = SimpleDateFormat("d MMM yyyy", idLocale).apply { timeZone = jakartaTz }
-                "Hari Ini, ${fmt.format(date).replace(".", "")}"
+                val formatted = cardDayMonthYearTl.get()?.format(date)?.replace(".", "")
+                    ?: return Formatters.formatCardDateLabel(dateKey, todayKey)
+                "Hari Ini, $formatted"
             }
             yesterdayKey -> {
-                val fmt = SimpleDateFormat("d MMM yyyy", idLocale).apply { timeZone = jakartaTz }
-                "Kemarin, ${fmt.format(date).replace(".", "")}"
+                val formatted = cardDayMonthYearTl.get()?.format(date)?.replace(".", "")
+                    ?: return Formatters.formatCardDateLabel(dateKey, todayKey)
+                "Kemarin, $formatted"
             }
             else -> {
-                val fmt = SimpleDateFormat("EEE, d MMM yyyy", idLocale).apply { timeZone = jakartaTz }
-                fmt.format(date).replace(".", "")
+                cardDayNameMonthYearTl.get()?.format(date)?.replace(".", "")
+                    ?: Formatters.formatCardDateLabel(dateKey, todayKey)
             }
         }
     } catch (_: Exception) {

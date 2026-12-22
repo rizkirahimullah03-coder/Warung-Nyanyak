@@ -10,11 +10,39 @@ import java.util.TimeZone
 object Formatters {
     private val indonesiaLocale = Locale.forLanguageTag("id-ID")
     private val jakartaTimeZone: TimeZone = TimeZone.getTimeZone("Asia/Jakarta")
-    private val currencyFormat = NumberFormat.getNumberInstance(indonesiaLocale)
+    private val utcTimeZone: TimeZone = TimeZone.getTimeZone("UTC")
+
+    private val currencyFormatTl = object : ThreadLocal<NumberFormat>() {
+        override fun initialValue(): NumberFormat = NumberFormat.getNumberInstance(indonesiaLocale)
+    }
+
+    private fun dateFormatTl(
+        pattern: String,
+        locale: Locale,
+        tz: TimeZone = jakartaTimeZone
+    ): ThreadLocal<SimpleDateFormat> = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat(pattern, locale).apply {
+            timeZone = tz
+        }
+    }
+
+    private val jakartaYmdTl = dateFormatTl("yyyy-MM-dd", Locale.US, jakartaTimeZone)
+    private val utcYmdTl = dateFormatTl("yyyy-MM-dd", Locale.US, utcTimeZone)
+    private val ddMmmYyyyTl = dateFormatTl("dd MMM yyyy", indonesiaLocale)
+    private val fullIndonesianTl = dateFormatTl("EEEE, dd MMMM yyyy", indonesiaLocale)
+    private val timeColonTl = dateFormatTl("HH:mm", indonesiaLocale)
+    private val timeDotTl = dateFormatTl("HH.mm", indonesiaLocale)
+    private val dateTimeTl = dateFormatTl("dd MMM yyyy HH:mm", indonesiaLocale)
+    private val monthYearTl = dateFormatTl("MMMM yyyy", indonesiaLocale)
+    private val shortMonthTl = dateFormatTl("MMM", indonesiaLocale)
+    private val eeeDdMmmYyyyTl = dateFormatTl("EEE, dd MMM yyyy", indonesiaLocale)
+
+    private fun formatNumber(value: Long): String =
+        (currencyFormatTl.get() ?: NumberFormat.getNumberInstance(indonesiaLocale)).format(value)
 
     fun formatRupiah(amount: Long, withPrefix: Boolean = true): String {
         val absValue = kotlin.math.abs(amount)
-        val formatted = currencyFormat.format(absValue)
+        val formatted = formatNumber(absValue)
         return when {
             amount < 0 && withPrefix -> "-Rp $formatted"
             amount < 0 -> "-$formatted"
@@ -25,7 +53,7 @@ object Formatters {
 
     fun formatRupiahNoSpace(amount: Long): String {
         val absValue = kotlin.math.abs(amount)
-        val formatted = currencyFormat.format(absValue)
+        val formatted = formatNumber(absValue)
         return if (amount < 0) "-Rp$formatted" else "Rp$formatted"
     }
 
@@ -59,18 +87,12 @@ object Formatters {
     }
 
     fun dateKeyFromMillis(millis: Long): String {
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-            timeZone = jakartaTimeZone
-        }
-        return sdf.format(Date(millis))
+        return jakartaYmdTl.get()!!.format(Date(millis))
     }
 
     fun millisFromDateKey(dateKey: String): Long {
         return try {
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = jakartaTimeZone
-            }
-            val parsed = sdf.parse(dateKey) ?: return System.currentTimeMillis()
+            val parsed = jakartaYmdTl.get()!!.parse(dateKey) ?: return System.currentTimeMillis()
             val now = Calendar.getInstance(jakartaTimeZone)
             val cal = Calendar.getInstance(jakartaTimeZone).apply {
                 time = parsed
@@ -86,14 +108,8 @@ object Formatters {
 
     fun formatDateIndonesian(dateKey: String): String {
         return try {
-            val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = jakartaTimeZone
-            }
-            val date = parser.parse(dateKey) ?: return dateKey
-            val formatter = SimpleDateFormat("dd MMM yyyy", indonesiaLocale).apply {
-                timeZone = jakartaTimeZone
-            }
-            formatter.format(date)
+            val date = jakartaYmdTl.get()!!.parse(dateKey) ?: return dateKey
+            ddMmmYyyyTl.get()!!.format(date)
         } catch (_: Exception) {
             dateKey
         }
@@ -101,14 +117,8 @@ object Formatters {
 
     fun formatDateFullIndonesian(dateKey: String): String {
         return try {
-            val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = jakartaTimeZone
-            }
-            val date = parser.parse(dateKey) ?: return dateKey
-            val formatter = SimpleDateFormat("EEEE, dd MMMM yyyy", indonesiaLocale).apply {
-                timeZone = jakartaTimeZone
-            }
-            formatter.format(date)
+            val date = jakartaYmdTl.get()!!.parse(dateKey) ?: return dateKey
+            fullIndonesianTl.get()!!.format(date)
         } catch (_: Exception) {
             dateKey
         }
@@ -116,26 +126,17 @@ object Formatters {
 
     fun formatTimeFromMillis(millis: Long): String {
         if (millis <= 0L) return ""
-        val formatter = SimpleDateFormat("HH:mm", indonesiaLocale).apply {
-            timeZone = jakartaTimeZone
-        }
-        return formatter.format(Date(millis))
+        return timeColonTl.get()!!.format(Date(millis))
     }
 
     fun formatTimeDotFromMillis(millis: Long): String {
         if (millis <= 0L) return ""
-        val formatter = SimpleDateFormat("HH.mm", indonesiaLocale).apply {
-            timeZone = jakartaTimeZone
-        }
-        return formatter.format(Date(millis))
+        return timeDotTl.get()!!.format(Date(millis))
     }
 
     fun formatDateTimeFromMillis(millis: Long): String {
         if (millis <= 0L) return ""
-        val formatter = SimpleDateFormat("dd MMM yyyy HH:mm", indonesiaLocale).apply {
-            timeZone = jakartaTimeZone
-        }
-        return formatter.format(Date(millis))
+        return dateTimeTl.get()!!.format(Date(millis))
     }
 
     fun formatMonthYear(year: Int, monthZeroBased: Int): String {
@@ -144,9 +145,7 @@ object Formatters {
             set(Calendar.MONTH, monthZeroBased)
             set(Calendar.DAY_OF_MONTH, 1)
         }
-        return SimpleDateFormat("MMMM yyyy", indonesiaLocale).apply {
-            timeZone = jakartaTimeZone
-        }.format(cal.time)
+        return monthYearTl.get()!!.format(cal.time)
     }
 
     fun monthPrefix(year: Int, monthZeroBased: Int): String {
@@ -162,16 +161,12 @@ object Formatters {
             set(Calendar.MONTH, monthZeroBased)
             set(Calendar.DAY_OF_MONTH, 1)
         }
-        return SimpleDateFormat("MMM", indonesiaLocale).apply {
-            timeZone = jakartaTimeZone
-        }.format(cal.time)
+        return shortMonthTl.get()!!.format(cal.time)
     }
 
     fun shiftDateKey(dateKey: String, deltaDays: Int): String {
         return try {
-            val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = jakartaTimeZone
-            }
+            val parser = jakartaYmdTl.get()!!
             val parsed = parser.parse(dateKey) ?: return dateKey
             val cal = Calendar.getInstance(jakartaTimeZone).apply {
                 time = parsed
@@ -189,9 +184,7 @@ object Formatters {
 
     fun daysBetween(olderDateKey: String, newerDateKey: String): Int {
         return try {
-            val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = jakartaTimeZone
-            }
+            val parser = jakartaYmdTl.get()!!
             val older = parser.parse(olderDateKey) ?: return 0
             val newer = parser.parse(newerDateKey) ?: return 0
             val calOlder = Calendar.getInstance(jakartaTimeZone).apply {
@@ -217,20 +210,14 @@ object Formatters {
 
     fun dateKeyToUtcMidnightMillis(dateKey: String): Long {
         return try {
-            val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }
-            parser.parse(dateKey)?.time ?: System.currentTimeMillis()
+            utcYmdTl.get()!!.parse(dateKey)?.time ?: System.currentTimeMillis()
         } catch (_: Exception) {
             System.currentTimeMillis()
         }
     }
 
     fun utcMidnightMillisToDateKey(utcMillis: Long): String {
-        val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        return formatter.format(Date(utcMillis))
+        return utcYmdTl.get()!!.format(Date(utcMillis))
     }
 
     fun formatCardDateLabel(dateKey: String, todayKey: String = todayDateKey()): String {
@@ -239,14 +226,8 @@ object Formatters {
             todayKey -> "Hari Ini"
             yesterdayKey -> "Kemarin"
             else -> try {
-                val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                    timeZone = jakartaTimeZone
-                }
-                val date = parser.parse(dateKey) ?: return dateKey
-                val formatter = SimpleDateFormat("EEE, dd MMM yyyy", indonesiaLocale).apply {
-                    timeZone = jakartaTimeZone
-                }
-                formatter.format(date).replace(".", "")
+                val date = jakartaYmdTl.get()!!.parse(dateKey) ?: return dateKey
+                eeeDdMmmYyyyTl.get()!!.format(date).replace(".", "")
             } catch (_: Exception) {
                 dateKey
             }

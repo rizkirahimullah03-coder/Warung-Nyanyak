@@ -184,7 +184,11 @@ fun RiwayatScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(todayItems, key = { it.id }) { tx ->
+                    items(
+                        items = todayItems,
+                        key = { it.id },
+                        contentType = { "transaction_row" }
+                    ) { tx ->
                         TransactionRowCard(
                             transaction = tx,
                             canEditOrDelete = false,
@@ -482,7 +486,11 @@ fun RiwayatScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(transactions, key = { it.id }) { tx ->
+                items(
+                    items = transactions,
+                    key = { it.id },
+                    contentType = { "transaction_row" }
+                ) { tx ->
                     TransactionRowCard(
                         transaction = tx,
                         canEditOrDelete = userRole.canEditOrSoftDelete,

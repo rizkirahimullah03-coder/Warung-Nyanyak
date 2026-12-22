@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Base64
 import android.util.Log
+import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.FileProvider
@@ -673,12 +674,20 @@ object ReceiptImageHelper {
         profile: ImageCompressionProfile = ImageCompressionProfile.ATTACHMENT
     ): String = compressUriToProfile(context, uri, profile).base64
 
+    private val decodedImageCache = object : LruCache<String, ImageBitmap>(48) {}
+
     fun decodeBase64ToImageBitmap(base64: String): ImageBitmap? {
         if (base64.isBlank()) return null
         return try {
             val cleaned = base64.substringAfter("base64,", base64)
+            val cacheKey = "${cleaned.length}:${cleaned.hashCode()}:${cleaned.take(24)}:${cleaned.takeLast(16)}"
+            decodedImageCache.get(cacheKey)?.let { return it }
             val bytes = Base64.decode(cleaned, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            if (decoded != null) {
+                decodedImageCache.put(cacheKey, decoded)
+            }
+            decoded
         } catch (_: Exception) {
             null
         }

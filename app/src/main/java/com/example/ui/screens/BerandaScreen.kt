@@ -208,12 +208,18 @@ fun BerandaScreen(
 
         // Kartu Saldo Dompet Bergaya Perbankan (Masuk/Keluar hari itu per metode bayar, tanpa total gabungan)
         if (userRole == UserRole.CEO && isAllCabangSelected && cabangList.isNotEmpty()) {
-            items(cabangList, key = { "wallet_branch_${it.effectiveId}" }) { cabang ->
+            val txByCabang = effectiveTransactions.groupBy { it.effectiveCabangId }
+            val drawerByCabang = drawerMovements.groupBy {
+                it.cabangId.ifBlank { com.example.model.DEFAULT_CABANG_ID }
+            }
+            items(
+                items = cabangList,
+                key = { "wallet_branch_${it.effectiveId}" },
+                contentType = { "wallet_branch_card" }
+            ) { cabang ->
                 val branchId = cabang.effectiveId
-                val branchTx = effectiveTransactions.filter { it.effectiveCabangId == branchId }
-                val branchDrawerMovements = drawerMovements.filter {
-                    it.cabangId.ifBlank { com.example.model.DEFAULT_CABANG_ID } == branchId
-                }
+                val branchTx = txByCabang[branchId].orEmpty()
+                val branchDrawerMovements = drawerByCabang[branchId].orEmpty()
                 SwipeableWalletCard(
                     allTransactions = branchTx,
                     drawerMovements = branchDrawerMovements,
@@ -815,7 +821,11 @@ fun BerandaScreen(
                     }
                 }
             } else {
-                items(summary.transaksiTerbaru, key = { it.id }) { tx ->
+                items(
+                    items = summary.transaksiTerbaru,
+                    key = { it.id },
+                    contentType = { "transaction_row" }
+                ) { tx ->
                     TransactionRowCard(
                         transaction = tx,
                         canEditOrDelete = userRole.canEditOrSoftDelete,

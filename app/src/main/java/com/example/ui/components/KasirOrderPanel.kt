@@ -73,12 +73,13 @@ fun KasirOrderPanel(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
+    val waveColors = rememberWaveCardColors(palette.isDark)
     var editingNoteItem by remember { mutableStateOf<OrderItemLine?>(null) }
     var noteDraft by remember { mutableStateOf("") }
     var pendingRemoveItem by remember { mutableStateOf<OrderItemLine?>(null) }
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = waveColors.cardBg,
         modifier = modifier
             .fillMaxHeight()
             .testTag("kasir_split_order_panel")
@@ -95,17 +96,17 @@ fun KasirOrderPanel(
                 Text(
                     text = "Daftar Pesan",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary,
+                    color = waveColors.ink,
                     modifier = Modifier.weight(1f)
                 )
                 Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    color = waveColors.iconBg,
                     shape = RoundedCornerShape(999.dp)
                 ) {
                     Text(
                         text = "$totalCartCount Item",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = NyanyakPalette.BrickRed,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
@@ -117,11 +118,11 @@ fun KasirOrderPanel(
                     Icon(
                         Icons.Outlined.DeleteOutline,
                         contentDescription = "Kosongkan keranjang",
-                        tint = if (cartItems.isNotEmpty()) palette.expense else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                        tint = if (cartItems.isNotEmpty()) palette.expense else waveColors.muted.copy(alpha = 0.45f)
                     )
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            HorizontalDivider(color = waveColors.divider)
 
             // Daftar Item Pesanan
             if (cartItems.isEmpty()) {
@@ -162,7 +163,11 @@ fun KasirOrderPanel(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(cartItems, key = { it.cartKey }) { item ->
+                    items(
+                        items = cartItems,
+                        key = { it.cartKey },
+                        contentType = { "order_line" }
+                    ) { item ->
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -311,7 +316,7 @@ fun KasirOrderPanel(
                             }
 
                             Spacer(modifier = Modifier.height(2.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+                            HorizontalDivider(color = waveColors.divider)
                         }
                     }
                 }
@@ -319,9 +324,9 @@ fun KasirOrderPanel(
 
             // Footer Subtotal + Hold / Simpan & Bayar / Checkout
             Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 6.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                color = waveColors.cardBg,
+                shadowElevation = 4.dp,
+                border = BorderStroke(1.dp, waveColors.border),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -336,7 +341,7 @@ fun KasirOrderPanel(
                         Text(
                             text = "Subtotal",
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = waveColors.muted
                         )
                         Text(
                             text = Formatters.formatRupiah(cartSubtotal),
@@ -344,7 +349,7 @@ fun KasirOrderPanel(
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.ExtraBold
                             ),
-                            color = MaterialTheme.colorScheme.primary
+                            color = waveColors.accentBrick
                         )
                     }
                     Row(
@@ -356,7 +361,7 @@ fun KasirOrderPanel(
                             enabled = cartItems.isNotEmpty(),
                             shape = RoundedCornerShape(14.dp),
                             colors = secondaryOutlinedColors(),
-                            border = secondaryOutlinedBorder(enabled = cartItems.isNotEmpty()),
+                            border = BorderStroke(1.dp, waveColors.border),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 50.dp)
@@ -373,7 +378,7 @@ fun KasirOrderPanel(
                             enabled = cartItems.isNotEmpty(),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
+                                containerColor = NyanyakPalette.BrickRed,
                                 contentColor = PutihBersih
                             ),
                             modifier = Modifier
