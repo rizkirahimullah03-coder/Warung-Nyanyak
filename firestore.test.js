@@ -1698,3 +1698,71 @@ test("Daily and monthly summary rules scope Staf strictly to today and deny repo
   await assertSucceeds(owner.collection("ringkasan_bulanan").doc(`cabang_1__${monthKey}`).get());
   await assertFails(stranger.collection("ringkasan_bulanan").doc(`cabang_1__${monthKey}`).get());
 });
+
+test("uang_laci_harian enforces CEO/Owner full access and Staf single create for today only", async () => {
+  const { ceo, owner, staf, stranger } = await setupUsers();
+  const today = jakartaToday();
+  const tomorrow = "2099-12-31";
+  const past = new Date(Date.now() - 60000);
+  const modalDoc = (cabangId, dateKey, role, email, uid, amount = 50000, extra = {}) => ({
+    warungId: "warung_nyanyak",
+    cabangId,
+    dateKey,
+    modalAwal: amount,
+    note: "modal awal",
+    updatedByUid: uid,
+    updatedByEmail: email,
+    updatedByName: "Tester",
+    updatedByRole: role,
+    updatedAtMillis: Date.now() - 100,
+    createdAt: past,
+    updatedAt: past,
+    ...extra,
+  });
+
+  // Staf can create today's modal ONCE on their branch
+  await assertSucceeds(
+    staf.collection("uang_laci_harian").doc(`cabang_1_${today}`).set(
+      modalDoc("cabang_1", today, "STAF", STAF_EMAIL, STAF_UID, 50000)
+    )
+  );
+  // Staf CANNOT update today's modal a second time
+  await assertFails(
+    staf.collection("uang_laci_harian").doc(`cabang_1_${today}`).set(
+      modalDoc("cabang_1", today, "STAF", STAF_EMAIL, STAF_UID, 55000)
+    )
+  );
+  // Staf CANNOT set tomorrow or past dates or another branch
+  await assertFails(
+    staf.collection("uang_laci_harian").doc(`cabang_1_${tomorrow}`).set(
+      modalDoc("cabang_1", tomorrow, "STAF", STAF_EMAIL, STAF_UID, 60000)
+    )
+  );
+  await assertFails(
+    staf.collection("uang_laci_harian").doc(`cabang_2_${today}`).set(
+      modalDoc("cabang_2", today, "STAF", STAF_EMAIL, STAF_UID, 50000)
+    )
+  );
+
+  // CEO & Owner can update today and create tomorrow / past dates
+  await assertSucceeds(
+    ceo.collection("uang_laci_harian").doc(`cabang_1_${today}`).set(
+      modalDoc("cabang_1", today, "CEO", CEO_EMAIL, CEO_UID, 55000)
+    )
+  );
+  await assertSucceeds(
+    owner.collection("uang_laci_harian").doc(`cabang_1_${tomorrow}`).set(
+      modalDoc("cabang_1", tomorrow, "OWNER", OWNER_EMAIL, OWNER_UID, 60000)
+    )
+  );
+  await assertSucceeds(
+    ceo.collection("uang_laci_harian").doc("cabang_1_2025-01-01").set(
+      modalDoc("cabang_1", "2025-01-01", "CEO", CEO_EMAIL, CEO_UID, 45000)
+    )
+  );
+
+  // Staf can read own branch modal (for inheritance), stranger cannot
+  await assertSucceeds(staf.collection("uang_laci_harian").doc(`cabang_1_${today}`).get());
+  await assertFails(stranger.collection("uang_laci_harian").doc(`cabang_1_${today}`).get());
+});
+

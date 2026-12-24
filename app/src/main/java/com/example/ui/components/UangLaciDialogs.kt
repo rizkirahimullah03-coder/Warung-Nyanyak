@@ -4,18 +4,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,52 +35,94 @@ import androidx.compose.ui.unit.dp
 import com.example.model.DrawerMovementKind
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
+import com.example.ui.theme.secondaryOutlinedBorder
+import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 
 @Composable
 fun DrawerInitialModalDialog(
     currentInitialAmount: Long,
     isSaving: Boolean,
-    onSave: (Long) -> Unit,
-    onDismiss: () -> Unit
+    onSave: (amount: Long, note: String) -> Unit,
+    onDismiss: () -> Unit,
+    dateKey: String = Formatters.todayDateKey(),
+    todayDateKey: String = Formatters.todayDateKey(),
+    currentNote: String = "",
+    isExistingRecord: Boolean = false
 ) {
-    var digits by remember(currentInitialAmount) {
+    val palette = LocalWarungColors.current
+    val isPastDate = dateKey < todayDateKey
+    val tomorrowKey = remember(todayDateKey) { Formatters.shiftDateKey(todayDateKey, 1) }
+    val dateLabel = remember(dateKey, todayDateKey, tomorrowKey) {
+        when (dateKey) {
+            todayDateKey -> "Hari Ini • ${Formatters.formatDateIndonesian(dateKey)}"
+            tomorrowKey -> "Besok • ${Formatters.formatDateIndonesian(dateKey)}"
+            else -> Formatters.formatDateFullIndonesian(dateKey)
+        }
+    }
+
+    var digits by remember(dateKey, currentInitialAmount) {
         mutableStateOf(if (currentInitialAmount > 0L) currentInitialAmount.toString() else "")
     }
+    var note by remember(dateKey, currentNote) {
+        mutableStateOf(currentNote)
+    }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var pendingPastConfirmAmount by remember { mutableStateOf<Long?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         icon = {
             Icon(
-                imageVector = Icons.Outlined.AccountBalanceWallet,
+                imageVector = if (isPastDate) Icons.Outlined.WarningAmber else Icons.Outlined.AccountBalanceWallet,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = if (isPastDate) palette.expense else MaterialTheme.colorScheme.primary
             )
         },
         title = {
-            Text(
-                text = "Atur Modal Uang Laci Awal",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-            )
+            Column {
+                Text(
+                    text = if (isExistingRecord) "Ubah Modal Laci" else "Atur Modal Laci",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
+                Text(
+                    text = dateLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isPastDate) palette.expenseText else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Uang Laci adalah dana kembalian terpisah. Tidak dihitung sebagai pemasukan maupun laba warung.",
+                    text = "Uang Laci adalah dana kembalian terpisah. Tidak dihitung sebagai pemasukan, laba, maupun Total Uang.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (isPastDate) {
+                    Surface(
+                        color = palette.expenseContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Anda sedang mengubah tanggal yang sudah lewat. Perubahan akan mempengaruhi hitungan Tutup Kas tanggal tersebut dan tercatat di log aktivitas.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.expenseText,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = digits,
                     onValueChange = { raw ->
                         digits = raw.filter { it.isDigit() }.take(11)
                         errorMsg = null
                     },
-                    label = { Text("Modal Laci Awal (Rp)") },
+                    label = { Text("Modal Laci (Rp)") },
                     prefix = { Text("Rp ") },
-                    placeholder = { Text("Contoh: 200.000") },
+                    placeholder = { Text("Contoh: 50.000") },
                     visualTransformation = RupiahVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
@@ -84,6 +130,20 @@ fun DrawerInitialModalDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("drawer_initial_amount_input")
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = {
+                        note = it.take(160)
+                        errorMsg = null
+                    },
+                    label = { Text("Catatan (Opsional)") },
+                    placeholder = { Text("Contoh: tambah uang receh") },
+                    maxLines = 2,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("drawer_initial_note_input")
                 )
                 if (errorMsg != null) {
                     Text(
@@ -102,18 +162,127 @@ fun DrawerInitialModalDialog(
                         errorMsg = "Nominal modal laci tidak valid."
                         return@Button
                     }
-                    onSave(amount)
+                    if (isPastDate) {
+                        pendingPastConfirmAmount = amount
+                    } else {
+                        onSave(amount, note.trim())
+                    }
                 },
                 enabled = !isSaving,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("drawer_initial_save_button")
             ) {
-                Text("Simpan Modal")
+                Text(if (isSaving) "Menyimpan..." else "Simpan Modal")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text("Batal") }
+        }
+    )
+
+    pendingPastConfirmAmount?.let { confirmAmt ->
+        AlertDialog(
+            onDismissRequest = { pendingPastConfirmAmount = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Konfirmasi Ubah Tanggal Lalu") },
+            text = {
+                Text(
+                    text = "Yakin ubah modal laci $dateLabel menjadi ${Formatters.formatRupiah(confirmAmt)}? Perubahan ini tercatat di Log Aktivitas CEO."
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isSaving,
+                    onClick = {
+                        pendingPastConfirmAmount = null
+                        onSave(confirmAmt, note.trim())
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("drawer_past_confirm_button")
+                ) {
+                    Text("Ya, Ubah")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingPastConfirmAmount = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Batal") }
+            }
+        )
+    }
+}
+
+@Composable
+fun DailyDrawerModalReminderDialog(
+    amount: Long,
+    sourceDateKey: String?,
+    isSaving: Boolean,
+    onConfirmYes: () -> Unit,
+    onTapEdit: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.AccountBalanceWallet,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = "Modal Laci Hari Ini",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Modal laci hari ini ${Formatters.formatRupiah(amount)}, sudah benar?",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Text(
+                    text = if (!sourceDateKey.isNullOrBlank()) {
+                        "Otomatis memakai nilai dari ${Formatters.formatDateIndonesian(sourceDateKey)} karena modal hari ini belum diisi."
+                    } else {
+                        "Otomatis memakai modal sebelumnya karena modal hari ini belum diisi."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isSaving,
+                onClick = onConfirmYes,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("drawer_reminder_yes_button")
+            ) {
+                Text("Ya")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                enabled = !isSaving,
+                onClick = onTapEdit,
+                colors = secondaryOutlinedColors(),
+                border = secondaryOutlinedBorder(),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("drawer_reminder_edit_button")
+            ) {
+                Text("Ubah")
+            }
         }
     )
 }
@@ -226,8 +395,10 @@ fun DrawerMovementDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text("Batal") }
         }
     )
 }
-

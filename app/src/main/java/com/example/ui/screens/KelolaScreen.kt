@@ -125,6 +125,15 @@ fun KelolaScreen(
     onAddToDrawer: (() -> Unit)? = null,
     onTakeFromDrawer: (() -> Unit)? = null,
     onDeleteDrawerMovement: ((DrawerMovement) -> Unit)? = null,
+    dailyDrawerModals: List<com.example.model.DailyDrawerModal> = emptyList(),
+    todayResolvedDrawerModal: com.example.model.ResolvedDailyDrawerModal? = null,
+    onEditDrawerModalForDate: ((String) -> Unit)? = null,
+    tutupKasDateKey: String = Formatters.todayDateKey(),
+    onSelectTutupKasDateKey: ((String) -> Unit)? = null,
+    tutupKasModalAmount: Long = drawerInitialAmount,
+    tutupKasModalExplicit: Boolean = false,
+    tutupKasModalSourceDateKey: String? = null,
+    tutupKasAdjustmentNet: Long = drawerAdjustmentNetToday,
     onAddDebt: (
         kind: DebtKind,
         personName: String,
@@ -258,8 +267,8 @@ fun KelolaScreen(
     val allowedTabs = remember(userRole) {
         KelolaSubTab.entries.filter { tab ->
             when (tab) {
-                KelolaSubTab.TUTUP_KAS, KelolaSubTab.BON_FAKTUR -> true
-                KelolaSubTab.UANG_LACI, KelolaSubTab.KASBON, KelolaSubTab.PINDAH_PRIBADI -> userRole.canManageDebtsAndTransfers
+                KelolaSubTab.TUTUP_KAS, KelolaSubTab.BON_FAKTUR, KelolaSubTab.UANG_LACI -> true
+                KelolaSubTab.KASBON, KelolaSubTab.PINDAH_PRIBADI -> userRole.canManageDebtsAndTransfers
                 KelolaSubTab.MENU_PRODUK, KelolaSubTab.KATEGORI -> userRole.canManageCategoriesAndPlatforms
                 KelolaSubTab.LOG_AKTIVITAS -> userRole.canViewActivityLogs
             }
@@ -402,15 +411,21 @@ fun KelolaScreen(
                 isSaving = isSaving,
                 onSaveClosing = onSaveCashClosing,
                 onPrintClosing = onPrintCashClosing,
-                drawerInitialAmount = drawerInitialAmount,
-                drawerAdjustmentNetToday = drawerAdjustmentNetToday,
+                drawerInitialAmount = tutupKasModalAmount,
+                drawerAdjustmentNetToday = tutupKasAdjustmentNet,
                 drawerMovements = drawerMovements,
                 canDeleteDrawerMovement = userRole == UserRole.CEO,
                 onDeleteDrawerMovement = onDeleteDrawerMovement,
-                onEditDrawerInitial = if (userRole.canManageDebtsAndTransfers) onEditDrawerInitial else null,
+                onEditDrawerInitial = if (userRole.canManageDebtsAndTransfers || !(todayResolvedDrawerModal?.isExplicitForDate ?: false)) {
+                    onEditDrawerInitial
+                } else null,
                 onAddToDrawer = if (userRole.canManageDebtsAndTransfers) onAddToDrawer else null,
                 onTakeFromDrawer = if (userRole.canManageDebtsAndTransfers) onTakeFromDrawer else null,
-                branchName = branchName
+                branchName = branchName,
+                selectedDateKey = tutupKasDateKey,
+                onSelectDateKey = if (userRole.canViewReportsAndHistory) onSelectTutupKasDateKey else null,
+                isModalExplicitForDate = tutupKasModalExplicit,
+                modalSourceDateKey = tutupKasModalSourceDateKey
             )
 
             KelolaSubTab.BON_FAKTUR -> BonFakturScreen(
@@ -450,7 +465,12 @@ fun KelolaScreen(
                 onOpenPindahDana = if (userRole.canManageDebtsAndTransfers) {
                     { onSelectTab(KelolaSubTab.PINDAH_PRIBADI) }
                 } else null,
-                branchName = branchName
+                branchName = branchName,
+                todayDateKey = Formatters.todayDateKey(),
+                dailyModals = dailyDrawerModals,
+                todayResolvedModal = todayResolvedDrawerModal,
+                canStaffFillTodayOnce = !userRole.canManageDebtsAndTransfers,
+                onEditModalForDate = onEditDrawerModalForDate
             )
 
             KelolaSubTab.MENU_PRODUK -> MenuProdukScreen(

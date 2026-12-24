@@ -13,10 +13,12 @@ import com.example.model.Cabang
 import com.example.model.CashClosingRecord
 import com.example.model.DEFAULT_CABANG_ID
 import com.example.model.DEFAULT_CABANG_NAME
+import com.example.model.DailyDrawerModal
 import com.example.model.DebtKind
 import com.example.model.DebtRecord
 import com.example.model.DrawerMovement
 import com.example.model.DrawerMovementKind
+import com.example.model.ResolvedDailyDrawerModal
 import com.example.model.EntryKind
 import com.example.model.FIRST_CEO_EMAIL
 import com.example.model.FeeInputMode
@@ -821,7 +823,26 @@ class WarungViewModel(
             initialValue = null
         )
 
-    val drawerInitialAmount: StateFlow<Long> = combine(
+    private val drawerReminderPrefs by lazy {
+        applicationContext.getSharedPreferences("warung_drawer_reminder", Context.MODE_PRIVATE)
+    }
+
+    private val _dailyModalReminderDismissedKeys = MutableStateFlow(
+        drawerReminderPrefs.getStringSet("dismissed_keys", emptySet())?.toSet() ?: emptySet()
+    )
+
+    private fun markDailyModalReminderDismissed(cabangId: String, dateKey: String) {
+        val safeCabang = cabangId.ifBlank { DEFAULT_CABANG_ID }
+            .let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+        val key = "${safeCabang}_${dateKey}"
+        val updated = _dailyModalReminderDismissedKeys.value + key
+        _dailyModalReminderDismissedKeys.value = updated
+        // Keep only recent keys to avoid unbounded prefs growth
+        val trimmed = if (updated.size > 30) updated.sortedDescending().take(30).toSet() else updated
+        drawerReminderPrefs.edit().putStringSet("dismissed_keys", trimmed).apply()
+    }
+
+    private val legacyDrawerFloatAmount: StateFlow<Long> = combine(
         accessStatus,
         _selectedCabangId
     ) { status, cabangId -> status to cabangId }
@@ -830,13 +851,89 @@ class WarungViewModel(
                 val targetCabang = if (cabangId == ALL_CABANG_ID) DEFAULT_CABANG_ID else cabangId.ifBlank { DEFAULT_CABANG_ID }
                 repository.observeDrawerFloat(targetCabang)
                     .catch { error ->
-                        Log.w(TAG, "Gagal memuat modal laci awal", error)
+                        Log.w(TAG, "Gagal memuat modal laci awal lama", error)
                         emit(0L)
                     }
             } else {
                 flowOf(0L)
             }
         }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = 0L
+        )
+
+    private val _dailyDrawerModalsLoadedForBranch = MutableStateFlow<String?>(null)
+
+    val dailyDrawerModals: StateFlow<List<DailyDrawerModal>> = combine(
+        accessStatus,
+        _selectedCabangId
+    ) { status, cabangId -> status to cabangId }
+        .flatMapLatest { (status, cabangId) ->
+            if (status is AccessStatus.Authorized) {
+                val targetCabang = if (cabangId == ALL_CABANG_ID) DEFAULT_CABANG_ID else cabangId.ifBlank { DEFAULT_CABANG_ID }
+                repository.observeDailyDrawerModals(targetCabang)
+                    .onEach { _dailyDrawerModalsLoadedForBranch.value = targetCabang }
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat modal laci harian", error)
+                        _dailyDrawerModalsLoadedForBranch.value = targetCabang
+                        emit(emptyList())
+                    }
+            } else {
+                _dailyDrawerModalsLoadedForBranch.value = null
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    val todayResolvedDrawerModal: StateFlow<ResolvedDailyDrawerModal> = combine(
+        dailyDrawerModals,
+        _selectedCabangId,
+        _todayDateKey,
+        legacyDrawerFloatAmount
+    ) { modals, cabangId, todayKey, legacyAmount ->
+        val safeCabang = if (cabangId == ALL_CABANG_ID) DEFAULT_CABANG_ID else cabangId.ifBlank { DEFAULT_CABANG_ID }
+        DailyDrawerModal.resolveForDate(
+            records = modals,
+            cabangId = safeCabang,
+            targetDateKey = todayKey,
+            legacyFallbackAmount = legacyAmount
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = ResolvedDailyDrawerModal(
+            dateKey = Formatters.todayDateKey(),
+            amount = 0L,
+            isExplicitForDate = false
+        )
+    )
+
+    val shouldShowDailyModalReminder: StateFlow<Boolean> = combine(
+        accessStatus,
+        todayResolvedDrawerModal,
+        _selectedCabangId,
+        _dailyModalReminderDismissedKeys,
+        _dailyDrawerModalsLoadedForBranch
+    ) { status, resolved, cabangId, dismissedKeys, loadedBranch ->
+        if (status !is AccessStatus.Authorized) return@combine false
+        val safeCabang = if (cabangId == ALL_CABANG_ID) DEFAULT_CABANG_ID else cabangId.ifBlank { DEFAULT_CABANG_ID }
+        if (loadedBranch != safeCabang) return@combine false
+        val key = "${safeCabang}_${resolved.dateKey}"
+        !resolved.isExplicitForDate && resolved.amount > 0L && key !in dismissedKeys
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = false
+    )
+
+    val drawerInitialAmount: StateFlow<Long> = todayResolvedDrawerModal
+        .map { it.amount }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -1595,23 +1692,77 @@ class WarungViewModel(
         }
     }
 
-    fun saveDrawerInitialAmount(amount: Long, onSuccess: () -> Unit = {}) {
+    fun dismissDailyModalReminderForNow() {
+        val safeCabang = effectiveWriteCabangId()
+        markDailyModalReminderDismissed(safeCabang, _todayDateKey.value)
+    }
+
+    fun confirmTodayDrawerModalInherited(viaStaffMode: Boolean = false) {
+        val resolved = todayResolvedDrawerModal.value
+        val safeCabang = effectiveWriteCabangId()
+        markDailyModalReminderDismissed(safeCabang, resolved.dateKey)
+        if (resolved.isExplicitForDate || resolved.amount <= 0L) return
+        saveDailyDrawerModal(
+            dateKey = resolved.dateKey,
+            amount = resolved.amount,
+            note = "Dikonfirmasi sesuai hari sebelumnya",
+            viaStaffMode = viaStaffMode
+        )
+    }
+
+    fun saveDailyDrawerModal(
+        dateKey: String,
+        amount: Long,
+        note: String = "",
+        viaStaffMode: Boolean = false,
+        onSuccess: () -> Unit = {}
+    ) {
         val role = currentRole()
-        if (role != UserRole.CEO && role != UserRole.OWNER) {
-            _actionMessage.value = "Hanya CEO atau Owner yang dapat mengatur modal laci."
+        val todayKey = _todayDateKey.value
+        val effectiveCabangId = effectiveWriteCabangId()
+        val isStaffRestricted = role == UserRole.STAF || viaStaffMode
+        if (isStaffRestricted && dateKey != todayKey) {
+            _actionMessage.value = "Staf hanya dapat mengisi modal laci hari ini."
+            return
+        }
+        val existingToday = dailyDrawerModals.value.firstOrNull {
+            it.effectiveCabangId == effectiveCabangId && it.dateKey == dateKey
+        }
+        if (isStaffRestricted && existingToday != null) {
+            _actionMessage.value = "Modal laci hari ini sudah diisi. Hanya CEO atau Owner yang dapat mengubahnya."
             return
         }
         viewModelScope.launch {
             _isSaving.value = true
-            val result = repository.saveDrawerInitialAmount(amount.coerceAtLeast(0L), role, effectiveWriteCabangId())
+            val result = repository.saveDailyDrawerModal(
+                cabangId = effectiveCabangId,
+                dateKey = dateKey,
+                amount = amount.coerceAtLeast(0L),
+                note = note,
+                actorRole = role,
+                viaStaffMode = viaStaffMode
+            )
             _isSaving.value = false
             result.onSuccess {
-                _actionMessage.value = "Modal Uang Laci ${effectiveWriteCabangName()} diperbarui (${Formatters.formatRupiah(amount)})"
+                if (dateKey == todayKey) {
+                    markDailyModalReminderDismissed(effectiveCabangId, todayKey)
+                }
+                _actionMessage.value = "Modal laci ${Formatters.formatDateIndonesian(dateKey)} (${effectiveWriteCabangName()}) disimpan: ${Formatters.formatRupiah(amount)}"
                 onSuccess()
             }.onFailure { err ->
                 _actionMessage.value = err.message ?: "Gagal menyimpan modal Uang Laci"
             }
         }
+    }
+
+    fun saveDrawerInitialAmount(amount: Long, onSuccess: () -> Unit = {}) {
+        saveDailyDrawerModal(
+            dateKey = _todayDateKey.value,
+            amount = amount,
+            note = "",
+            viaStaffMode = false,
+            onSuccess = onSuccess
+        )
     }
 
     fun addDrawerMovement(

@@ -354,6 +354,96 @@ data class DrawerFloatSetting(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+data class ResolvedDailyDrawerModal(
+    val dateKey: String,
+    val amount: Long,
+    val isExplicitForDate: Boolean,
+    val sourceDateKey: String? = null,
+    val note: String = "",
+    val record: DailyDrawerModal? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class DailyDrawerModal(
+    @DocumentId val id: String = "",
+    val warungId: String = WARUNG_ID,
+    val cabangId: String = DEFAULT_CABANG_ID,
+    val dateKey: String = "",
+    val modalAwal: Long = 0L,
+    val note: String = "",
+    val updatedByUid: String = "",
+    val updatedByEmail: String = "",
+    val updatedByName: String = "",
+    val updatedByRole: String = UserRole.CEO.value,
+    val updatedAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val roleEnum: UserRole
+        get() = UserRole.fromRaw(updatedByRole)
+
+    val effectiveCabangId: String
+        get() = cabangId.ifBlank { DEFAULT_CABANG_ID }
+
+    companion object {
+        fun docId(cabangId: String, dateKey: String): String {
+            val safeCabang = cabangId.ifBlank { DEFAULT_CABANG_ID }
+                .let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+            return "${safeCabang}_${dateKey}"
+        }
+
+        /**
+         * Resolves the effective drawer opening modal for [targetDateKey] within [cabangId].
+         * - If an explicit record exists for [targetDateKey], returns it directly.
+         * - Otherwise inherits the most recent earlier record (`dateKey < targetDateKey`) for the same branch.
+         * - Otherwise falls back to [legacyFallbackAmount].
+         */
+        fun resolveForDate(
+            records: List<DailyDrawerModal>,
+            cabangId: String,
+            targetDateKey: String,
+            legacyFallbackAmount: Long = 0L
+        ): ResolvedDailyDrawerModal {
+            val safeCabang = cabangId.ifBlank { DEFAULT_CABANG_ID }
+                .let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+            val branchRecords = records.filter { it.effectiveCabangId == safeCabang }
+            val exact = branchRecords.firstOrNull { it.dateKey == targetDateKey }
+            if (exact != null) {
+                return ResolvedDailyDrawerModal(
+                    dateKey = targetDateKey,
+                    amount = exact.modalAwal.coerceAtLeast(0L),
+                    isExplicitForDate = true,
+                    sourceDateKey = exact.dateKey,
+                    note = exact.note,
+                    record = exact
+                )
+            }
+            val inherited = branchRecords
+                .filter { it.dateKey < targetDateKey }
+                .maxByOrNull { it.dateKey }
+            if (inherited != null) {
+                return ResolvedDailyDrawerModal(
+                    dateKey = targetDateKey,
+                    amount = inherited.modalAwal.coerceAtLeast(0L),
+                    isExplicitForDate = false,
+                    sourceDateKey = inherited.dateKey,
+                    note = "",
+                    record = inherited
+                )
+            }
+            return ResolvedDailyDrawerModal(
+                dateKey = targetDateKey,
+                amount = legacyFallbackAmount.coerceAtLeast(0L),
+                isExplicitForDate = false,
+                sourceDateKey = null,
+                note = "",
+                record = null
+            )
+        }
+    }
+}
+
 data class DebtPaymentEntry(
     val id: String = "",
     val amount: Long = 0L,

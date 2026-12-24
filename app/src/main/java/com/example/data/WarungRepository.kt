@@ -8,6 +8,7 @@ import com.example.model.Cabang
 import com.example.model.CashClosingRecord
 import com.example.model.DEFAULT_CABANG_ID
 import com.example.model.DEFAULT_CABANG_NAME
+import com.example.model.DailyDrawerModal
 import com.example.model.DailySummaryRecord
 import com.example.model.DebtKind
 import com.example.model.DebtPaymentEntry
@@ -2556,6 +2557,120 @@ class WarungRepository(
                 cabangId = safeCabangId
             )
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeDailyDrawerModals(cabangId: String): Flow<List<DailyDrawerModal>> = flow {
+        val uid = requireUserId()
+        val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
+            .let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+        val path = "uang_laci_harian"
+        val query = db.collection("uang_laci_harian")
+            .whereEqualTo("cabangId", safeCabangId)
+        emitAll(
+            query.snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        DailyDrawerModal::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.dateKey }
+                }
+                .catch { error ->
+                    unwrapAndThrowFirestore(error, uid, OperationType.LIST, path)
+                }
+        )
+    }
+
+    suspend fun saveDailyDrawerModal(
+        cabangId: String,
+        dateKey: String,
+        amount: Long,
+        note: String,
+        actorRole: UserRole,
+        viaStaffMode: Boolean = false
+    ): Result<DailyDrawerModal> {
+        val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
+            .let { if (it == ALL_CABANG_ID) DEFAULT_CABANG_ID else it }
+        val docId = DailyDrawerModal.docId(safeCabangId, dateKey)
+        val path = "uang_laci_harian/$docId"
+        return try {
+            val uid = requireUserId()
+            val email = requireVerifiedEmail()
+            val name = currentDisplayName().take(80)
+            val cleanedNote = note.trim().take(160)
+            val todayKey = Formatters.todayDateKey()
+            require(amount in 0L..10_000_000_000L) { "Nominal modal laci tidak valid." }
+            require(dateKey.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) { "Tanggal tidak valid." }
+
+            if (actorRole == UserRole.STAF && dateKey != todayKey) {
+                return Result.failure(Exception("Staf hanya dapat mengisi modal laci hari ini."))
+            }
+
+            val docRef = db.collection("uang_laci_harian").document(docId)
+            val existingSnap = docRef.get().await()
+            val exists = existingSnap.exists()
+            val previousAmount = if (exists) existingSnap.getLong("modalAwal") ?: 0L else null
+
+            if (exists && actorRole == UserRole.STAF) {
+                return Result.failure(Exception("Modal laci hari ini sudah diisi. Hanya CEO atau Owner yang dapat mengubahnya."))
+            }
+
+            val now = System.currentTimeMillis()
+            val payload = hashMapOf<String, Any>(
+                "warungId" to WARUNG_ID,
+                "cabangId" to safeCabangId,
+                "dateKey" to dateKey,
+                "modalAwal" to amount,
+                "note" to cleanedNote,
+                "updatedByUid" to uid,
+                "updatedByEmail" to email,
+                "updatedByName" to name,
+                "updatedByRole" to actorRole.value,
+                "updatedAtMillis" to now,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!exists) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                docRef.set(payload).await()
+            } else {
+                docRef.set(payload, com.google.firebase.firestore.SetOptions.merge()).await()
+            }
+
+            val dateLabel = Formatters.formatDateIndonesian(dateKey)
+            val pastTag = if (dateKey < todayKey) " (tanggal lalu)" else ""
+            val staffModeTag = if (viaStaffMode) " [Mode Staf]" else ""
+            val detail = buildString {
+                if (exists && previousAmount != null) {
+                    append("Ubah modal laci $dateLabel$pastTag: ")
+                    append("${Formatters.formatRupiah(previousAmount)} → ${Formatters.formatRupiah(amount)}")
+                } else {
+                    append("Isi modal laci $dateLabel$pastTag: ${Formatters.formatRupiah(amount)}")
+                }
+                if (cleanedNote.isNotBlank()) append(" • $cleanedNote")
+                append(staffModeTag)
+            }
+            logActivity("UANG_LACI", detail, actorRole, cabangId = safeCabangId)
+
+            Result.success(
+                DailyDrawerModal(
+                    id = docId,
+                    warungId = WARUNG_ID,
+                    cabangId = safeCabangId,
+                    dateKey = dateKey,
+                    modalAwal = amount,
+                    note = cleanedNote,
+                    updatedByUid = uid,
+                    updatedByEmail = email,
+                    updatedByName = name,
+                    updatedByRole = actorRole.value,
+                    updatedAtMillis = now
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

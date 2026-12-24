@@ -149,6 +149,9 @@ import com.example.model.InvoiceRecord
 import com.example.ui.components.AccessManagerSheet
 import com.example.ui.components.BonBankSettingsDialog
 import com.example.ui.components.CabangManagerDialog
+import com.example.model.DEFAULT_CABANG_ID
+import com.example.model.DailyDrawerModal
+import com.example.ui.components.DailyDrawerModalReminderDialog
 import com.example.ui.components.DrawerInitialModalDialog
 import com.example.ui.components.DrawerMovementDialog
 import com.example.ui.components.KasirCartSheet
@@ -456,6 +459,9 @@ private fun WarungAuthenticatedShell(
     val qrisSetting by viewModel.qrisSetting.collectAsStateWithLifecycle()
     val qrisImageBase64 by viewModel.qrisImageBase64.collectAsStateWithLifecycle()
     val orderSuccessMusicEnabled by viewModel.orderSuccessMusicEnabled.collectAsStateWithLifecycle()
+    val dailyDrawerModals by viewModel.dailyDrawerModals.collectAsStateWithLifecycle()
+    val todayResolvedDrawerModal by viewModel.todayResolvedDrawerModal.collectAsStateWithLifecycle()
+    val shouldShowDailyModalReminder by viewModel.shouldShowDailyModalReminder.collectAsStateWithLifecycle()
     val drawerInitialAmount by viewModel.drawerInitialAmount.collectAsStateWithLifecycle()
     val drawerInitialByCabang by viewModel.drawerInitialByCabang.collectAsStateWithLifecycle()
     val drawerMovements by viewModel.drawerMovements.collectAsStateWithLifecycle()
@@ -564,7 +570,8 @@ private fun WarungAuthenticatedShell(
             var showPrinterSettingsDialog by remember { mutableStateOf(false) }
             var showBonBankDialog by remember { mutableStateOf(false) }
             var pendingBonPrefillDraft by remember { mutableStateOf<InvoiceRecord?>(null) }
-            var showDrawerInitialDialog by remember { mutableStateOf(false) }
+            var drawerModalDialogDateKey by remember { mutableStateOf<String?>(null) }
+            var tutupKasDateKey by remember(currentTodayKey) { mutableStateOf(currentTodayKey) }
             var activeDrawerMovementKind by remember { mutableStateOf<DrawerMovementKind?>(null) }
             var unprintedOrderBanner by remember { mutableStateOf<SalesOrder?>(null) }
 
@@ -1239,13 +1246,17 @@ private fun WarungAuthenticatedShell(
                                                 onSeeAllHistory = { navigateTo(ROUTE_TRANSAKSI) },
                                                 onOpenKasir = { navigateTo(ROUTE_KASIR) },
                                                 onOpenKelolaTab = { sub ->
-                                                    kelolaSubTab = if (isStaffModeActive && sub != KelolaSubTab.BON_FAKTUR) KelolaSubTab.TUTUP_KAS else sub
+                                                    kelolaSubTab = if (
+                                                        isStaffModeActive &&
+                                                        sub != KelolaSubTab.BON_FAKTUR &&
+                                                        sub != KelolaSubTab.UANG_LACI
+                                                    ) KelolaSubTab.TUTUP_KAS else sub
                                                     navigateTo(ROUTE_LAINNYA)
                                                 },
                                                 uangLaciBalance = uangLaciBalance,
                                                 drawerInitialAmount = drawerInitialAmount,
                                                 onEditDrawerInitial = if (isExecutive && !isStaffModeActive) {
-                                                    { showDrawerInitialDialog = true }
+                                                    { drawerModalDialogDateKey = currentTodayKey }
                                                 } else null,
                                                 onAddToDrawer = if (isExecutive && !isStaffModeActive) {
                                                     { activeDrawerMovementKind = DrawerMovementKind.TAMBAH }
@@ -1485,6 +1496,32 @@ private fun WarungAuthenticatedShell(
                                         }
 
                                         composable(ROUTE_LAINNYA) {
+                                            val effectiveTutupKasDateKey = if (isExecutive && !isStaffModeActive) tutupKasDateKey else currentTodayKey
+                                            val effectiveModalBranchId = if (selectedCabangId == ALL_CABANG_ID) DEFAULT_CABANG_ID else selectedCabangId.ifBlank { DEFAULT_CABANG_ID }
+                                            val tutupKasTunaiInOut = remember(allTransactions, effectiveTutupKasDateKey) {
+                                                viewModel.computeTodayTunaiInOut(allTransactions, effectiveTutupKasDateKey)
+                                            }
+                                            val tutupKasAdjNet = remember(drawerMovements, effectiveTutupKasDateKey) {
+                                                WarungViewModel.calculateTodayDrawerMovementNet(drawerMovements, effectiveTutupKasDateKey)
+                                            }
+                                            val tutupKasResolvedModal = remember(
+                                                dailyDrawerModals,
+                                                effectiveModalBranchId,
+                                                effectiveTutupKasDateKey,
+                                                todayResolvedDrawerModal
+                                            ) {
+                                                val legacyFallback = if (todayResolvedDrawerModal.sourceDateKey == null && !todayResolvedDrawerModal.isExplicitForDate) {
+                                                    todayResolvedDrawerModal.amount
+                                                } else {
+                                                    0L
+                                                }
+                                                DailyDrawerModal.resolveForDate(
+                                                    records = dailyDrawerModals,
+                                                    cabangId = effectiveModalBranchId,
+                                                    targetDateKey = effectiveTutupKasDateKey,
+                                                    legacyFallbackAmount = legacyFallback
+                                                )
+                                            }
                                             KelolaScreen(
                                                 userRole = role,
                                                 darkMode = darkMode,
@@ -1493,7 +1530,7 @@ private fun WarungAuthenticatedShell(
                                                 onToggleDarkMode = viewModel::toggleDarkMode,
                                                 onLoadFullMenuPhoto = posViewModel::loadMenuMediumPhoto,
                                                 onOpenAccountManager = { showAccessSheet = true },
-                                                todayTunaiInOut = todayTunaiInOut,
+                                                todayTunaiInOut = tutupKasTunaiInOut,
                                                 cashClosings = cashClosings,
                                                 debts = debts,
                                                 allTransactions = allTransactions,
@@ -1522,8 +1559,11 @@ private fun WarungAuthenticatedShell(
                                                 uangLaciBalance = uangLaciBalance,
                                                 balancesVisible = balancesVisible,
                                                 onToggleBalances = viewModel::toggleBalancesVisible,
-                                                onEditDrawerInitial = if (isExecutive && !isStaffModeActive) {
-                                                    { showDrawerInitialDialog = true }
+                                                onEditDrawerInitial = if (
+                                                    (isExecutive && !isStaffModeActive) ||
+                                                    !todayResolvedDrawerModal.isExplicitForDate
+                                                ) {
+                                                    { drawerModalDialogDateKey = effectiveTutupKasDateKey }
                                                 } else null,
                                                 onAddToDrawer = if (isExecutive && !isStaffModeActive) {
                                                     { activeDrawerMovementKind = DrawerMovementKind.TAMBAH }
@@ -1534,6 +1574,21 @@ private fun WarungAuthenticatedShell(
                                                 onDeleteDrawerMovement = if (role == UserRole.CEO && !isStaffModeActive) {
                                                     viewModel::deleteDrawerMovement
                                                 } else null,
+                                                dailyDrawerModals = dailyDrawerModals,
+                                                todayResolvedDrawerModal = todayResolvedDrawerModal,
+                                                onEditDrawerModalForDate = { dKey ->
+                                                    if ((isExecutive && !isStaffModeActive) || (dKey == currentTodayKey && !todayResolvedDrawerModal.isExplicitForDate)) {
+                                                        drawerModalDialogDateKey = dKey
+                                                    }
+                                                },
+                                                tutupKasDateKey = effectiveTutupKasDateKey,
+                                                onSelectTutupKasDateKey = if (isExecutive && !isStaffModeActive) {
+                                                    { dKey -> tutupKasDateKey = dKey }
+                                                } else null,
+                                                tutupKasModalAmount = tutupKasResolvedModal.amount,
+                                                tutupKasModalExplicit = tutupKasResolvedModal.isExplicitForDate,
+                                                tutupKasModalSourceDateKey = tutupKasResolvedModal.sourceDateKey,
+                                                tutupKasAdjustmentNet = tutupKasAdjNet,
                                                 onAddDebt = viewModel::addDebtRecord,
                                                 onRecordDebtPayment = viewModel::recordDebtPayment,
                                                 onDeleteDebt = viewModel::deleteDebtRecord,
@@ -2368,16 +2423,57 @@ private fun WarungAuthenticatedShell(
                 )
             }
 
-            if (showDrawerInitialDialog) {
-                DrawerInitialModalDialog(
-                    currentInitialAmount = drawerInitialAmount,
+            if (shouldShowDailyModalReminder && drawerModalDialogDateKey == null) {
+                DailyDrawerModalReminderDialog(
+                    amount = todayResolvedDrawerModal.amount,
+                    sourceDateKey = todayResolvedDrawerModal.sourceDateKey,
                     isSaving = isSaving,
-                    onSave = { amount ->
-                        viewModel.saveDrawerInitialAmount(amount) {
-                            showDrawerInitialDialog = false
+                    onConfirmYes = {
+                        viewModel.confirmTodayDrawerModalInherited(viaStaffMode = isStaffModeActive)
+                    },
+                    onTapEdit = {
+                        viewModel.dismissDailyModalReminderForNow()
+                        drawerModalDialogDateKey = currentTodayKey
+                    },
+                    onDismiss = {
+                        viewModel.dismissDailyModalReminderForNow()
+                    }
+                )
+            }
+
+            drawerModalDialogDateKey?.let { targetDateKey ->
+                val effectiveModalBranchId = if (selectedCabangId == ALL_CABANG_ID) DEFAULT_CABANG_ID else selectedCabangId.ifBlank { DEFAULT_CABANG_ID }
+                val targetResolved = remember(dailyDrawerModals, effectiveModalBranchId, targetDateKey, todayResolvedDrawerModal) {
+                    val legacyFallback = if (targetDateKey == currentTodayKey && todayResolvedDrawerModal.sourceDateKey == null && !todayResolvedDrawerModal.isExplicitForDate) {
+                        todayResolvedDrawerModal.amount
+                    } else {
+                        0L
+                    }
+                    DailyDrawerModal.resolveForDate(
+                        records = dailyDrawerModals,
+                        cabangId = effectiveModalBranchId,
+                        targetDateKey = targetDateKey,
+                        legacyFallbackAmount = legacyFallback
+                    )
+                }
+                DrawerInitialModalDialog(
+                    currentInitialAmount = targetResolved.amount,
+                    currentNote = if (targetResolved.isExplicitForDate) targetResolved.note else "",
+                    dateKey = targetDateKey,
+                    todayDateKey = currentTodayKey,
+                    isExistingRecord = targetResolved.isExplicitForDate,
+                    isSaving = isSaving,
+                    onSave = { amount, note ->
+                        viewModel.saveDailyDrawerModal(
+                            dateKey = targetDateKey,
+                            amount = amount,
+                            note = note,
+                            viaStaffMode = isStaffModeActive
+                        ) {
+                            drawerModalDialogDateKey = null
                         }
                     },
-                    onDismiss = { showDrawerInitialDialog = false }
+                    onDismiss = { drawerModalDialogDateKey = null }
                 )
             }
 

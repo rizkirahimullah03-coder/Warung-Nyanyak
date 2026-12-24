@@ -70,6 +70,14 @@
         { "fieldPath": "cabangId", "order": "ASCENDING" },
         { "fieldPath": "createdAtMillis", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "uang_laci_harian",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "cabangId", "order": "ASCENDING" },
+        { "fieldPath": "dateKey", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

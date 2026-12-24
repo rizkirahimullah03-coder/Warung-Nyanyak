@@ -490,6 +490,10 @@
     "/ringkasan_bulanan/{summaryId}": {
       "schema": { "$ref": "#/entities/MonthlySummary" },
       "description": "Ringkasan bulanan per cabang untuk laporan CEO & Owner."
+    },
+    "/uang_laci_harian/{modalId}": {
+      "schema": { "type": "object" },
+      "description": "Modal awal uang laci per cabang per tanggal (docId: {cabangId}_{dateKey}). Staf hanya dapat mengisi sekali untuk hari ini; CEO/Owner dapat mengubah tanggal mana pun."
     }
   }
 }

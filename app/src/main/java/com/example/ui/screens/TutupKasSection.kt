@@ -24,11 +24,17 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +42,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +66,7 @@ import com.example.ui.theme.rupiahTextStyle
 import com.example.util.Formatters
 import kotlin.math.abs
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TutupKasSection(
     canViewFullHistory: Boolean,
@@ -85,28 +94,34 @@ fun TutupKasSection(
     onAddToDrawer: (() -> Unit)? = null,
     onTakeFromDrawer: (() -> Unit)? = null,
     branchName: String = "",
+    selectedDateKey: String = todayDateKey,
+    onSelectDateKey: ((String) -> Unit)? = null,
+    isModalExplicitForDate: Boolean = false,
+    modalSourceDateKey: String? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
-    val displayedHistory = remember(history, canViewFullHistory, todayDateKey) {
-        if (canViewFullHistory) history else history.filter { it.dateKey == todayDateKey }
+    val activeDateKey = if (canViewFullHistory) selectedDateKey else todayDateKey
+    val tomorrowDateKey = remember(todayDateKey) { Formatters.shiftDateKey(todayDateKey, 1) }
+    val yesterdayDateKey = remember(todayDateKey) { Formatters.shiftDateKey(todayDateKey, -1) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    val displayedHistory = remember(history, canViewFullHistory, activeDateKey) {
+        if (canViewFullHistory) history else history.filter { it.dateKey == activeDateKey }
     }
-    val todayMovements = remember(drawerMovements, todayDateKey) {
-        drawerMovements.filter { it.dateKey == todayDateKey }
+    val todayMovements = remember(drawerMovements, activeDateKey) {
+        drawerMovements.filter { it.dateKey == activeDateKey }
     }
-    val suggestedOpening = remember(drawerInitialAmount, history, canViewFullHistory) {
-        when {
-            drawerInitialAmount > 0L -> drawerInitialAmount.toString()
-            canViewFullHistory -> history.firstOrNull()?.actualCash?.takeIf { it > 0L }?.toString() ?: ""
-            else -> ""
-        }
+    val suggestedOpening = remember(drawerInitialAmount, activeDateKey) {
+        if (drawerInitialAmount > 0L) drawerInitialAmount.toString() else ""
     }
-    var openingDigits by remember(suggestedOpening) { mutableStateOf(suggestedOpening) }
+    var openingDigits by remember(suggestedOpening, activeDateKey) { mutableStateOf(suggestedOpening) }
     var actualDigits by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val openingCash = if (!canViewFullHistory && drawerInitialAmount > 0L) {
+    val isStaffLockedModal = !canViewFullHistory && isModalExplicitForDate
+    val openingCash = if (isStaffLockedModal) {
         drawerInitialAmount
     } else {
         openingDigits.toLongOrNull() ?: 0L
@@ -136,31 +151,64 @@ fun TutupKasSection(
                     )
                     Text(
                         text = if (branchName.isNotBlank()) {
-                            "$branchName • ${Formatters.formatDateFullIndonesian(todayDateKey)}"
+                            "$branchName • ${Formatters.formatDateFullIndonesian(activeDateKey)}"
                         } else {
-                            Formatters.formatDateFullIndonesian(todayDateKey)
+                            Formatters.formatDateFullIndonesian(activeDateKey)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
+                    if (canViewFullHistory && onSelectDateKey != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                yesterdayDateKey to "Kemarin",
+                                todayDateKey to "Hari Ini",
+                                tomorrowDateKey to "Besok"
+                            ).forEach { (dKey, lbl) ->
+                                FilterChip(
+                                    selected = activeDateKey == dKey,
+                                    onClick = { onSelectDateKey(dKey) },
+                                    label = { Text(lbl, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = Color.White
+                                    ),
+                                    modifier = Modifier.testTag("tutup_kas_date_$lbl")
+                                )
+                            }
+                            IconButton(onClick = { showDatePicker = true }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CalendarMonth,
+                                    contentDescription = "Pilih tanggal tutup kas",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(14.dp))
 
                     OutlinedTextField(
-                        value = if (!canViewFullHistory && drawerInitialAmount > 0L) drawerInitialAmount.toString() else openingDigits,
+                        value = if (isStaffLockedModal) drawerInitialAmount.toString() else openingDigits,
                         onValueChange = {
-                            if (canViewFullHistory || drawerInitialAmount <= 0L) {
+                            if (!isStaffLockedModal) {
                                 openingDigits = it.filter { ch -> ch.isDigit() }.take(11)
                                 errorMsg = null
                             }
                         },
-                        readOnly = !canViewFullHistory && drawerInitialAmount > 0L,
+                        readOnly = isStaffLockedModal,
                         label = {
                             Text(
-                                if (!canViewFullHistory && drawerInitialAmount > 0L) {
-                                    "Uang Laci Awal (Diatur CEO/Owner)"
-                                } else {
-                                    "Uang Laci Awal (Rp)"
+                                when {
+                                    isStaffLockedModal -> "Modal Laci Hari Ini (Sudah Diisi)"
+                                    isModalExplicitForDate -> "Modal Laci ${Formatters.formatDateIndonesian(activeDateKey)} (Rp)"
+                                    !modalSourceDateKey.isNullOrBlank() -> "Modal Laci (Dari ${Formatters.formatDateIndonesian(modalSourceDateKey)})"
+                                    else -> "Modal Laci Awal (Rp)"
                                 }
                             )
                         },
@@ -330,7 +378,7 @@ fun TutupKasSection(
                                 return@Button
                             }
                             onSaveClosing(
-                                todayDateKey,
+                                activeDateKey,
                                 openingCash,
                                 cashInToday,
                                 cashOutToday,
@@ -508,6 +556,31 @@ fun TutupKasSection(
                     }
                 }
             }
+        }
+    }
+
+    if (showDatePicker && onSelectDateKey != null) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = Formatters.dateKeyToUtcMidnightMillis(activeDateKey)
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val picked = datePickerState.selectedDateMillis
+                        showDatePicker = false
+                        if (picked != null) {
+                            onSelectDateKey(Formatters.utcMidnightMillisToDateKey(picked))
+                        }
+                    }
+                ) { Text("Pilih") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Batal") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 }

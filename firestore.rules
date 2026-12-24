@@ -366,6 +366,19 @@ service cloud.firestore {
              d.updatedAtMillis is int && d.updatedAtMillis > 0;
     }
 
+    function isValidDailyDrawerModal(d) {
+      return d.warungId == 'warung_nyanyak' &&
+             isValidCabangId(d.cabangId) &&
+             data_date_ok(d.dateKey) &&
+             d.modalAwal is int && d.modalAwal >= 0 && d.modalAwal <= 10000000000 &&
+             (!('note' in d) || (d.note is string && d.note.size() <= 160)) &&
+             d.updatedByUid is string &&
+             d.updatedByEmail is string &&
+             d.updatedByName is string && d.updatedByName.size() <= 80 &&
+             d.updatedByRole in ['CEO', 'OWNER', 'STAF'] &&
+             d.updatedAtMillis is int && d.updatedAtMillis > 0;
+    }
+
     function isValidDrawerMovement(d) {
       return d.warungId == 'warung_nyanyak' &&
              (!('cabangId' in d) || isValidCabangId(d.cabangId)) &&
@@ -847,6 +860,33 @@ service cloud.firestore {
                        incoming().createdAt is timestamp;
       allow update: if false;
       allow delete: if activeRole() == 'CEO' && isValidId(movId);
+    }
+
+    match /uang_laci_harian/{modalId} {
+      allow get, list: if hasRoleAndCabang(['CEO', 'OWNER', 'STAF'], docCabang(existing()));
+      allow create: if isValidId(modalId) &&
+                       isValidDailyDrawerModal(incoming()) &&
+                       modalId == incoming().cabangId + '_' + incoming().dateKey &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       incoming().updatedByEmail == userEmail() &&
+                       incoming().updatedByRole == activeRole() &&
+                       incoming().createdAt is timestamp &&
+                       incoming().updatedAt is timestamp &&
+                       (
+                         hasRoleAndCabang(['CEO', 'OWNER'], docCabang(incoming())) ||
+                         (hasRoleAndCabang(['STAF'], docCabang(incoming())) &&
+                          isJakartaToday(incoming().dateKey))
+                       );
+      allow update: if isValidId(modalId) &&
+                       isValidDailyDrawerModal(incoming()) &&
+                       hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing())) &&
+                       incoming().cabangId == existing().cabangId &&
+                       incoming().dateKey == existing().dateKey &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       incoming().updatedByEmail == userEmail() &&
+                       incoming().updatedByRole == activeRole() &&
+                       incoming().updatedAt is timestamp;
+      allow delete: if activeRole() == 'CEO' && isValidId(modalId);
     }
 
     match /transfer_antar_cabang/{transferId} {
