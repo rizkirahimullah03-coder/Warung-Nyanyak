@@ -118,6 +118,9 @@ fun AccessManagerSheet(
     darkMode: Boolean,
     isSaving: Boolean,
     onToggleDarkMode: (Boolean) -> Unit,
+    lowPowerMode: Boolean = false,
+    lowPowerAutoNote: String = "",
+    onToggleLowPowerMode: ((Boolean) -> Unit)? = null,
     onSaveUserRole: (email: String, displayName: String, role: UserRole, active: Boolean) -> Unit,
     onRemoveUser: (email: String) -> Unit,
     onSignOut: () -> Unit,
@@ -354,6 +357,37 @@ fun AccessManagerSheet(
                         }
                     }
                     Switch(checked = darkMode, onCheckedChange = onToggleDarkMode)
+                }
+            }
+
+            if (onToggleLowPowerMode != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Mode Hemat (Ringan)", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = lowPowerAutoNote.ifBlank {
+                                    "Matikan animasi & bayangan agar lebih cepat di HP spesifikasi ringan"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = lowPowerMode,
+                            onCheckedChange = onToggleLowPowerMode,
+                            modifier = Modifier.testTag("mode_hemat_switch")
+                        )
+                    }
                 }
             }
 

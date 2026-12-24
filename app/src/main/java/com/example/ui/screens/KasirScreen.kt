@@ -160,6 +160,15 @@ fun KasirScreen(
     val palette = LocalWarungColors.current
     val waveColors = rememberWaveCardColors(palette.isDark)
     var searchQuery by remember { mutableStateOf("") }
+    var debouncedSearchQuery by remember { mutableStateOf("") }
+    androidx.compose.runtime.LaunchedEffect(searchQuery) {
+        if (searchQuery.isBlank()) {
+            debouncedSearchQuery = ""
+        } else {
+            kotlinx.coroutines.delay(250L)
+            debouncedSearchQuery = searchQuery
+        }
+    }
     var selectedCategory by remember { mutableStateOf("Semua Kategori") }
     var showCategoryMenu by remember { mutableStateOf(false) }
     var isGridView by rememberSaveable { mutableStateOf(true) }
@@ -179,8 +188,8 @@ fun KasirScreen(
         }
     }
 
-    val filteredMenus = remember(menus, searchQuery, selectedCategory) {
-        val q = searchQuery.trim().lowercase()
+    val filteredMenus = remember(menus, debouncedSearchQuery, selectedCategory) {
+        val q = debouncedSearchQuery.trim().lowercase()
         menus.filter { menu ->
             val matchQ = q.isEmpty() ||
                 menu.name.lowercase().contains(q) ||
@@ -882,8 +891,11 @@ private fun KasirGridMenuCard(
     onDecrementClick: () -> Unit
 ) {
     val palette = LocalWarungColors.current
-    val decodedPhoto = remember(menu.effectivePhotoBase64) {
-        ReceiptImageHelper.decodeBase64ToImageBitmap(menu.effectivePhotoBase64)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val thumbSource = menu.listThumbBase64
+    val decodedPhoto = remember(menu.id, menu.updatedAtMillis, thumbSource) {
+        val cacheKey = "${menu.id}_thumb_${menu.updatedAtMillis}"
+        com.example.util.MenuPhotoCache.loadBitmapFromKey(context, cacheKey, thumbSource)
     }
     val initials = remember(menu.name) { computeMenuInitials(menu.name) }
     val stockLabel = remember(menu.available, menu.trackStock, menu.stockQty) {
@@ -1137,8 +1149,11 @@ private fun KasirListMenuRow(
     onDecrementClick: () -> Unit
 ) {
     val palette = LocalWarungColors.current
-    val decodedPhoto = remember(menu.effectivePhotoBase64) {
-        ReceiptImageHelper.decodeBase64ToImageBitmap(menu.effectivePhotoBase64)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val thumbSource = menu.listThumbBase64
+    val decodedPhoto = remember(menu.id, menu.updatedAtMillis, thumbSource) {
+        val cacheKey = "${menu.id}_thumb_${menu.updatedAtMillis}"
+        com.example.util.MenuPhotoCache.loadBitmapFromKey(context, cacheKey, thumbSource)
     }
     val initials = remember(menu.name) { computeMenuInitials(menu.name) }
     val stockLabel = remember(menu.available, menu.trackStock, menu.stockQty) {

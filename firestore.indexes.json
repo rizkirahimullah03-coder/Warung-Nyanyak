@@ -1,0 +1,76 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "cabangId", "order": "ASCENDING" },
+        { "fieldPath": "dateKey", "order": "ASCENDING" },
+        { "fieldPath": "transactionAtMillis", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "cabangId", "order": "ASCENDING" },
+        { "fieldPath": "dateKey", "order": "DESCENDING" },
+        { "fieldPath": "transactionAtMillis", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "cabangId", "order": "ASCENDING" },
+        { "fieldPath": "deletedAtMillis", "order": "ASCENDING" },
+        { "fieldPath": "transactionAtMillis", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "cabangId", "order": "ASCENDING" },
+        { "fieldPath": "dateKey", "order": "ASCENDING" },
+        { "fieldPath": "deletedAtMillis", "order": "ASCENDING" },
+        { "fieldPath": "entryKind", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "ringkasan_harian",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "cabangId", "order": "ASCENDING" },
+        { "fieldPath": "dateKey", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "ringkasan_harian",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "cabangId", "order": "ASCENDING" },
+        { "fieldPath": "monthKey", "order": "ASCENDING" },
+        { "fieldPath": "dateKey", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "sales_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "cabangId", "order": "ASCENDING" },
+        { "fieldPath": "dateKey", "order": "DESCENDING" },
+        { "fieldPath": "orderAtMillis", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "cabangId", "order": "ASCENDING" },
+        { "fieldPath": "createdAtMillis", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

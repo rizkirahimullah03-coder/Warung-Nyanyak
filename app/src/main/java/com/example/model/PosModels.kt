@@ -52,6 +52,7 @@ data class MenuItem(
     val stockQty: Int = 0,
     val lowStockThreshold: Int = 5,
     val foto: String = "",
+    val thumbBase64: String = "",
     val photoBase64: String = "",
     val variantsJson: String = "[]",
     val updatedAtMillis: Long = 0L,
@@ -60,6 +61,10 @@ data class MenuItem(
 ) {
     val effectivePhotoBase64: String
         get() = foto.ifBlank { photoBase64 }
+
+    /** Foto ringan untuk daftar menu & Kasir (memprioritaskan thumbnail 200 px < 20 KB). */
+    val listThumbBase64: String
+        get() = thumbBase64.ifBlank { effectivePhotoBase64 }
 
     val isLowStock: Boolean
         get() = available && trackStock && stockQty in 1..lowStockThreshold

@@ -108,6 +108,7 @@ fun MenuFormSheet(
     onClearSaveError: () -> Unit = {},
     onAddCategory: (String, (String) -> Unit) -> Unit,
     onProcessPhotoUri: (suspend (Uri) -> CompressedImageResult)? = null,
+    onLoadFullPhoto: (suspend (String) -> String?)? = null,
     onDismiss: () -> Unit,
     onSave: (
         existingId: String?,
@@ -165,8 +166,26 @@ fun MenuFormSheet(
     var lowThresholdInput by remember(editingMenu) {
         mutableStateOf((editingMenu?.lowStockThreshold ?: 5).toString())
     }
-    var photoBase64 by remember(editingMenu) { mutableStateOf(editingMenu?.effectivePhotoBase64.orEmpty()) }
+    var photoBase64 by remember(editingMenu) {
+        mutableStateOf(editingMenu?.effectivePhotoBase64.orEmpty().ifBlank { editingMenu?.thumbBase64.orEmpty() })
+    }
     var photoIsRawFallback by remember(editingMenu) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(editingMenu?.id, editingMenu?.updatedAtMillis) {
+        val menu = editingMenu ?: return@LaunchedEffect
+        val fullKey = "${menu.id}_medium_${menu.updatedAtMillis}"
+        val cached = com.example.util.MenuPhotoCache.getBase64(context, fullKey)
+        if (!cached.isNullOrBlank()) {
+            photoBase64 = cached
+            return@LaunchedEffect
+        }
+        if (menu.effectivePhotoBase64.isBlank() && onLoadFullPhoto != null) {
+            val fetched = onLoadFullPhoto(menu.id)
+            if (!fetched.isNullOrBlank()) {
+                com.example.util.MenuPhotoCache.putBase64(context, fullKey, fetched)
+                photoBase64 = fetched
+            }
+        }
+    }
     var isProcessingPhoto by remember { mutableStateOf(false) }
     var photoErrorMessage by remember(editingMenu) { mutableStateOf<String?>(null) }
     var photoErrorDetail by remember(editingMenu) { mutableStateOf<String?>(null) }

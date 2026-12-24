@@ -490,6 +490,70 @@ class WarungViewModel(
             initialValue = UiState.Loading
         )
 
+    /** Ringkasan harian O(1) dari `ringkasan_harian` untuk kartu Beranda. */
+    val todayDailySummaryState: StateFlow<com.example.model.DailySummaryRecord?> = combine(
+        accessStatus,
+        _selectedCabangId,
+        _todayDateKey
+    ) { status, cabangId, todayKey -> Triple(status, cabangId, todayKey) }
+        .flatMapLatest { (status, cabangId, todayKey) ->
+            if (status is AccessStatus.Authorized) {
+                val queryCabang = if (status.role == UserRole.STAF) {
+                    status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
+                } else cabangId.ifBlank { DEFAULT_CABANG_ID }
+                repository.observeDailySummary(status.role, queryCabang, todayKey)
+                    .catch { emit(null) }
+            } else {
+                flowOf(null)
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
+
+    /** Ringkasan harian 30 hari terakhir (maks 60 dok kecil) untuk geser hari Beranda. */
+    val recentDailySummariesState: StateFlow<Map<String, com.example.model.DailySummaryRecord>> = combine(
+        accessStatus,
+        _selectedCabangId,
+        _todayDateKey
+    ) { status, cabangId, todayKey -> Triple(status, cabangId, todayKey) }
+        .flatMapLatest { (status, cabangId, todayKey) ->
+            if (status is AccessStatus.Authorized && status.role != UserRole.STAF) {
+                val startKey = Formatters.shiftDateKey(todayKey, -30)
+                repository.observeRecentDailySummaries(status.role, cabangId.ifBlank { DEFAULT_CABANG_ID }, startKey)
+                    .catch { emit(emptyMap()) }
+            } else {
+                flowOf(emptyMap())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyMap()
+        )
+
+    /** Ringkasan bulanan O(1) dari `ringkasan_bulanan` untuk laporan. */
+    val selectedMonthlySummaryState: StateFlow<com.example.model.MonthlySummaryRecord?> = combine(
+        accessStatus,
+        _selectedCabangId,
+        _selectedMonthYear
+    ) { status, cabangId, (year, monthZero) -> Triple(status, cabangId, "%04d-%02d".format(year, monthZero + 1)) }
+        .flatMapLatest { (status, cabangId, monthKey) ->
+            if (status is AccessStatus.Authorized && status.role != UserRole.STAF) {
+                repository.observeMonthlySummary(status.role, cabangId.ifBlank { DEFAULT_CABANG_ID }, monthKey)
+                    .catch { emit(null) }
+            } else {
+                flowOf(null)
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
+
     val categoriesState: StateFlow<List<WarungCategory>> = accessStatus
         .flatMapLatest { status ->
             if (status is AccessStatus.Authorized) {

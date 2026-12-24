@@ -108,26 +108,13 @@ class PosViewModel(
             initialValue = emptyList()
         )
 
-    private val menuPhotosFlow: StateFlow<Map<String, String>> = accessStatusFlow
+    /**
+     * Daftar menu ringan — tidak lagi mengunduh seluruh koleksi `foto_menu` di awal.
+     * Thumbnail kecil (<= 200 px, < 20 KB) sudah menempel pada dokumen `menu`,
+     * sedangkan foto sedang (600 px) dimuat lazy lewat [loadMenuMediumPhoto].
+     */
+    val menusState: StateFlow<List<MenuItem>> = accessStatusFlow
         .flatMapLatest { status ->
-            if (status is AccessStatus.Authorized) {
-                posRepository.observeMenuPhotos()
-                    .catch { e ->
-                        Log.w(TAG, "Gagal memuat foto_menu", e)
-                        emit(emptyMap())
-                    }
-            } else {
-                flowOf(emptyMap())
-            }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = emptyMap()
-        )
-
-    val menusState: StateFlow<List<MenuItem>> = combine(
-        accessStatusFlow.flatMapLatest { status ->
             if (status is AccessStatus.Authorized) {
                 posRepository.observeMenus()
                     .catch { e ->
@@ -137,26 +124,15 @@ class PosViewModel(
             } else {
                 flowOf(emptyList())
             }
-        },
-        menuPhotosFlow
-    ) { menus, externalPhotos ->
-        if (externalPhotos.isEmpty()) {
-            menus
-        } else {
-            menus.map { item ->
-                val extFoto = externalPhotos[item.id]
-                if (item.effectivePhotoBase64.isBlank() && !extFoto.isNullOrBlank()) {
-                    item.copy(foto = extFoto)
-                } else {
-                    item
-                }
-            }
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = emptyList()
-    )
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
+    suspend fun loadMenuMediumPhoto(menuId: String): String? =
+        posRepository.fetchMenuMediumPhoto(menuId)
 
     val menuCabangOverridesState: StateFlow<Map<String, MenuCabangOverride>> = combine(
         accessStatusFlow,

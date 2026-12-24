@@ -1619,4 +1619,72 @@ test("Bon / Faktur (invoices, bon_counters, bon_bank) enforces role & branch iso
   await assertFails(stranger.collection("invoices").doc("inv_staf_1").get());
 });
 
+test("Daily and monthly summary rules scope Staf strictly to today and deny reports", async () => {
+  await seedUsers();
+  const past = new Date(Date.now() - 5000);
+  const today = jakartaToday();
+  const monthKey = today.slice(0, 7);
+  const ceo = ceoDb();
+  const owner = ownerDb();
+  const staf = stafDb();
+  const stranger = strangerDb();
 
+  const dailyDoc = (dateKey, extra = {}) => ({
+    warungId: "warung_nyanyak",
+    cabangId: "cabang_1",
+    dateKey,
+    monthKey: dateKey.slice(0, 7),
+    masukTunai: 500000,
+    keluarTunai: 100000,
+    masukQris: 0,
+    keluarQris: 0,
+    masukTransfer: 0,
+    keluarTransfer: 0,
+    masukPlatform: 0,
+    keluarPlatform: 0,
+    totalMasuk: 500000,
+    totalKeluar: 100000,
+    laba: 400000,
+    txCount: 2,
+    updatedAtMillis: Date.now() - 100,
+    updatedAt: past,
+    ...extra,
+  });
+
+  const monthlyDoc = (mKey, extra = {}) => ({
+    warungId: "warung_nyanyak",
+    cabangId: "cabang_1",
+    monthKey: mKey,
+    masukTunai: 500000,
+    keluarTunai: 100000,
+    masukQris: 0,
+    keluarQris: 0,
+    masukTransfer: 0,
+    keluarTransfer: 0,
+    masukPlatform: 0,
+    keluarPlatform: 0,
+    totalMasuk: 500000,
+    totalKeluar: 100000,
+    laba: 400000,
+    txCount: 2,
+    updatedAtMillis: Date.now() - 100,
+    updatedAt: past,
+    ...extra,
+  });
+
+  await assertSucceeds(ceo.collection("ringkasan_harian").doc(`cabang_1__2024-01-01`).set(dailyDoc("2024-01-01")));
+  await assertSucceeds(staf.collection("ringkasan_harian").doc(`cabang_1__${today}`).set(dailyDoc(today)));
+  await assertSucceeds(staf.collection("ringkasan_harian").doc(`cabang_1__${today}`).get());
+  await assertFails(staf.collection("ringkasan_harian").doc(`cabang_1__2024-01-01`).get());
+  await assertFails(staf.collection("ringkasan_harian").get());
+  await assertFails(staf.collection("ringkasan_harian").doc(`cabang_1__2024-01-01`).set(dailyDoc("2024-01-01")));
+  await assertSucceeds(owner.collection("ringkasan_harian").doc(`cabang_1__2024-01-01`).get());
+  await assertFails(stranger.collection("ringkasan_harian").doc(`cabang_1__${today}`).get());
+
+  await assertSucceeds(staf.collection("ringkasan_bulanan").doc(`cabang_1__${monthKey}`).set(monthlyDoc(monthKey)));
+  await assertFails(staf.collection("ringkasan_bulanan").doc(`cabang_1__2024-01`).set(monthlyDoc("2024-01")));
+  await assertFails(staf.collection("ringkasan_bulanan").doc(`cabang_1__${monthKey}`).get());
+  await assertFails(staf.collection("ringkasan_bulanan").get());
+  await assertSucceeds(owner.collection("ringkasan_bulanan").doc(`cabang_1__${monthKey}`).get());
+  await assertFails(stranger.collection("ringkasan_bulanan").doc(`cabang_1__${monthKey}`).get());
+});

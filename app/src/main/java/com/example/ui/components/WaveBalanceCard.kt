@@ -123,47 +123,50 @@ data class WaveCardColors(
 )
 
 @Composable
-fun rememberWaveCardColors(isDark: Boolean): WaveCardColors = remember(isDark) {
-    if (isDark) {
-        WaveCardColors(
-            isDark = true,
-            cardBg = NyanyakPalette.CardDark,
-            ink = NyanyakPalette.InkDark,
-            muted = NyanyakPalette.MutedBrownDark,
-            iconBg = NyanyakPalette.DarkIconBg,
-            divider = NyanyakPalette.DividerDark,
-            border = Color(0xFF3F332F),
-            incomeText = NyanyakPalette.LeafGreenDarkText,
-            expenseText = NyanyakPalette.KeluarDark,
-            negativeText = NyanyakPalette.NegativeDark,
-            accentGold = NyanyakPalette.SoftGold,
-            accentBrick = NyanyakPalette.Terracotta,
-            shadowElevation = 3.dp,
-            headerTop = NyanyakPalette.DarkHeaderMaroonTop,
-            headerMid = NyanyakPalette.DarkHeaderBrickMid,
-            headerBottom = NyanyakPalette.DarkHeaderGoldBottom,
-            screenBg = NyanyakPalette.DarkBackground
-        )
-    } else {
-        WaveCardColors(
-            isDark = false,
-            cardBg = NyanyakPalette.CardWhite,
-            ink = NyanyakPalette.InkLight,
-            muted = NyanyakPalette.MutedBrown,
-            iconBg = NyanyakPalette.CreamIconBg,
-            divider = NyanyakPalette.DividerWarm,
-            border = NyanyakPalette.DividerWarm.copy(alpha = 0.85f),
-            incomeText = NyanyakPalette.LeafGreen,
-            expenseText = NyanyakPalette.KeluarLight,
-            negativeText = NyanyakPalette.NegativeLight,
-            accentGold = NyanyakPalette.SoftGold,
-            accentBrick = NyanyakPalette.BrickRed,
-            shadowElevation = 6.dp,
-            headerTop = NyanyakPalette.HeaderMaroonTop,
-            headerMid = NyanyakPalette.HeaderBrickMid,
-            headerBottom = NyanyakPalette.HeaderGoldBottom,
-            screenBg = NyanyakPalette.CreamBackground
-        )
+fun rememberWaveCardColors(isDark: Boolean): WaveCardColors {
+    val lowPower = com.example.ui.theme.LocalLowPowerMode.current
+    return remember(isDark, lowPower) {
+        if (isDark) {
+            WaveCardColors(
+                isDark = true,
+                cardBg = NyanyakPalette.CardDark,
+                ink = NyanyakPalette.InkDark,
+                muted = NyanyakPalette.MutedBrownDark,
+                iconBg = NyanyakPalette.DarkIconBg,
+                divider = NyanyakPalette.DividerDark,
+                border = Color(0xFF3F332F),
+                incomeText = NyanyakPalette.LeafGreenDarkText,
+                expenseText = NyanyakPalette.KeluarDark,
+                negativeText = NyanyakPalette.NegativeDark,
+                accentGold = NyanyakPalette.SoftGold,
+                accentBrick = NyanyakPalette.Terracotta,
+                shadowElevation = if (lowPower) 0.dp else 3.dp,
+                headerTop = NyanyakPalette.DarkHeaderMaroonTop,
+                headerMid = NyanyakPalette.DarkHeaderBrickMid,
+                headerBottom = NyanyakPalette.DarkHeaderGoldBottom,
+                screenBg = NyanyakPalette.DarkBackground
+            )
+        } else {
+            WaveCardColors(
+                isDark = false,
+                cardBg = NyanyakPalette.CardWhite,
+                ink = NyanyakPalette.InkLight,
+                muted = NyanyakPalette.MutedBrown,
+                iconBg = NyanyakPalette.CreamIconBg,
+                divider = NyanyakPalette.DividerWarm,
+                border = NyanyakPalette.DividerWarm.copy(alpha = 0.85f),
+                incomeText = NyanyakPalette.LeafGreen,
+                expenseText = NyanyakPalette.KeluarLight,
+                negativeText = NyanyakPalette.NegativeLight,
+                accentGold = NyanyakPalette.SoftGold,
+                accentBrick = NyanyakPalette.BrickRed,
+                shadowElevation = if (lowPower) 0.dp else 6.dp,
+                headerTop = NyanyakPalette.HeaderMaroonTop,
+                headerMid = NyanyakPalette.HeaderBrickMid,
+                headerBottom = NyanyakPalette.HeaderGoldBottom,
+                screenBg = NyanyakPalette.CreamBackground
+            )
+        }
     }
 }
 
@@ -373,6 +376,7 @@ fun Modifier.pressScale(
     interactionSource: MutableInteractionSource,
     pressedScale: Float = 0.978f
 ): Modifier = composed {
+    if (com.example.ui.theme.LocalLowPowerMode.current) return@composed this
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
@@ -458,20 +462,29 @@ fun ThinEyeToggleButton(
             onClick = onToggle,
             modifier = modifier.semantics { contentDescription = contentDescriptionLabel }
         ) {
-            AnimatedContent(
-                targetState = isVisible,
-                transitionSpec = {
-                    (fadeIn(tween(160)) + scaleIn(initialScale = 0.85f, animationSpec = tween(160))) togetherWith
-                        (fadeOut(tween(130)) + scaleOut(targetScale = 0.85f, animationSpec = tween(130)))
-                },
-                label = "thin_eye_icon_anim"
-            ) { revealed ->
+            if (com.example.ui.theme.LocalLowPowerMode.current) {
                 Icon(
-                    imageVector = if (revealed) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                    imageVector = if (isVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
                     contentDescription = null,
                     tint = tint,
                     modifier = Modifier.size(21.dp)
                 )
+            } else {
+                AnimatedContent(
+                    targetState = isVisible,
+                    transitionSpec = {
+                        (fadeIn(tween(160)) + scaleIn(initialScale = 0.85f, animationSpec = tween(160))) togetherWith
+                            (fadeOut(tween(130)) + scaleOut(targetScale = 0.85f, animationSpec = tween(130)))
+                    },
+                    label = "thin_eye_icon_anim"
+                ) { revealed ->
+                    Icon(
+                        imageVector = if (revealed) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
             }
         }
         if (showCountdown && isVisible && countdownSeconds > 0) {

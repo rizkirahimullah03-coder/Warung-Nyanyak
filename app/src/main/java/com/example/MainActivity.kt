@@ -224,15 +224,34 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs = remember { getSharedPreferences("kas_warung_prefs", Context.MODE_PRIVATE) }
             var darkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
+            val deviceProfile = remember { com.example.util.PerformanceModeManager.inspectDevice(this) }
+            var lowPowerMode by remember {
+                mutableStateOf(
+                    com.example.util.PerformanceModeManager.isLowPowerModeEnabled(this, deviceProfile)
+                )
+            }
+            val lowPowerAutoNote = remember(deviceProfile, lowPowerMode) {
+                if (deviceProfile.recommendLowPowerMode) {
+                    "Aktif otomatis untuk perangkat ringan / animasi sistem dimatikan"
+                } else {
+                    "Matikan animasi & bayangan agar lebih ringan di HP kelas menengah ke bawah"
+                }
+            }
 
-            KasWarungTheme(darkTheme = darkMode) {
+            KasWarungTheme(darkTheme = darkMode, lowPowerMode = lowPowerMode) {
                 AppNavigation(
                     darkMode = darkMode,
+                    lowPowerMode = lowPowerMode,
+                    lowPowerAutoNote = lowPowerAutoNote,
                     pendingPushTarget = pendingPushTarget,
                     onConsumePushTarget = { pendingPushTarget = null },
                     onDarkModeChanged = { enabled ->
                         darkMode = enabled
                         prefs.edit().putBoolean("dark_mode", enabled).apply()
+                    },
+                    onLowPowerModeChanged = { enabled ->
+                        lowPowerMode = enabled
+                        com.example.util.PerformanceModeManager.setLowPowerMode(this, enabled)
                     }
                 )
             }
@@ -257,9 +276,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppNavigation(
     darkMode: Boolean,
+    lowPowerMode: Boolean = false,
+    lowPowerAutoNote: String = "",
     pendingPushTarget: PushLaunchTarget?,
     onConsumePushTarget: () -> Unit,
-    onDarkModeChanged: (Boolean) -> Unit
+    onDarkModeChanged: (Boolean) -> Unit,
+    onLowPowerModeChanged: (Boolean) -> Unit = {}
 ) {
     val auth = Firebase.auth
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
@@ -278,9 +300,12 @@ fun AppNavigation(
                 currentUserEmail = email,
                 currentUserName = displayName,
                 currentUserPhotoUrl = photoUrl,
+                lowPowerMode = lowPowerMode,
+                lowPowerAutoNote = lowPowerAutoNote,
                 pendingPushTarget = pendingPushTarget,
                 onConsumePushTarget = onConsumePushTarget,
-                onSyncDarkMode = onDarkModeChanged
+                onSyncDarkMode = onDarkModeChanged,
+                onLowPowerModeChanged = onLowPowerModeChanged
             )
         }
     }
@@ -293,9 +318,12 @@ private fun WarungAuthenticatedShell(
     currentUserEmail: String,
     currentUserName: String,
     currentUserPhotoUrl: String?,
+    lowPowerMode: Boolean = false,
+    lowPowerAutoNote: String = "",
     pendingPushTarget: PushLaunchTarget?,
     onConsumePushTarget: () -> Unit,
-    onSyncDarkMode: (Boolean) -> Unit
+    onSyncDarkMode: (Boolean) -> Unit,
+    onLowPowerModeChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1043,12 +1071,13 @@ private fun WarungAuthenticatedShell(
                         ) {
                             when (val txState = transactionsState) {
                                 UiState.Loading -> {
-                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                                            Spacer(modifier = Modifier.height(12.dp))
-                                            Text("Memuat catatan kas...", style = MaterialTheme.typography.titleMedium)
-                                        }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(16.dp),
+                                        contentAlignment = Alignment.TopCenter
+                                    ) {
+                                        com.example.ui.components.BerandaCardsSkeleton()
                                     }
                                 }
 
@@ -1462,6 +1491,7 @@ private fun WarungAuthenticatedShell(
                                                 selectedTab = kelolaSubTab,
                                                 onSelectTab = { kelolaSubTab = it },
                                                 onToggleDarkMode = viewModel::toggleDarkMode,
+                                                onLoadFullMenuPhoto = posViewModel::loadMenuMediumPhoto,
                                                 onOpenAccountManager = { showAccessSheet = true },
                                                 todayTunaiInOut = todayTunaiInOut,
                                                 cashClosings = cashClosings,
@@ -1718,6 +1748,9 @@ private fun WarungAuthenticatedShell(
                     darkMode = darkMode,
                     isSaving = isSaving,
                     onToggleDarkMode = viewModel::toggleDarkMode,
+                    lowPowerMode = lowPowerMode,
+                    lowPowerAutoNote = lowPowerAutoNote,
+                    onToggleLowPowerMode = onLowPowerModeChanged,
                     onSaveUserRole = viewModel::saveUserRole,
                     onRemoveUser = viewModel::removeUser,
                     onSignOut = {

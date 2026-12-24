@@ -137,6 +137,7 @@ fun MenuProdukScreen(
         stockQty: Int,
         lowStockThreshold: Int
     ) -> Unit)? = null,
+    onLoadFullPhoto: (suspend (String) -> String?)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -195,6 +196,13 @@ fun MenuProdukScreen(
     val lowStockCount = remember(menus) {
         menus.count { it.isLowStock || (it.trackStock && it.stockQty <= 0) }
     }
+    var visibleMenuCount by remember(searchQuery, selectedCategory, selectedPreset, sortOption) {
+        androidx.compose.runtime.mutableIntStateOf(30)
+    }
+    val pageMenus = remember(filteredMenus, visibleMenuCount) {
+        filteredMenus.take(visibleMenuCount)
+    }
+    val remainingMenus = (filteredMenus.size - pageMenus.size).coerceAtLeast(0)
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -407,7 +415,7 @@ fun MenuProdukScreen(
                     }
                 }
             } else {
-                items(filteredMenus, key = { it.id }) { menu ->
+                items(pageMenus, key = { it.id }) { menu ->
                     MenuProdukCard(
                         menu = menu,
                         soldQty = soldQtyByMenuId[menu.id] ?: 0,
@@ -423,6 +431,19 @@ fun MenuProdukScreen(
                         onToggleFavorite = { onToggleFavorite(menu) },
                         onToggleBestSeller = { onToggleBestSeller(menu) }
                     )
+                }
+                if (remainingMenus > 0) {
+                    item(key = "load_more_menus") {
+                        OutlinedButton(
+                            onClick = { visibleMenuCount += 30 },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("load_more_menus_button")
+                        ) {
+                            Text("Muat Lebih Banyak ($remainingMenus lagi)", fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
@@ -457,6 +478,7 @@ fun MenuProdukScreen(
             saveError = saveError,
             onClearSaveError = onClearSaveError,
             onAddCategory = onAddCategory,
+            onLoadFullPhoto = onLoadFullPhoto,
             onDismiss = {
                 onClearSaveError()
                 showMenuForm = false
@@ -543,8 +565,11 @@ private fun MenuProdukCard(
     onToggleBestSeller: () -> Unit
 ) {
     val palette = LocalWarungColors.current
-    val decodedPhoto = remember(menu.effectivePhotoBase64) {
-        ReceiptImageHelper.decodeBase64ToImageBitmap(menu.effectivePhotoBase64)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val thumbSource = menu.listThumbBase64
+    val decodedPhoto = remember(menu.id, menu.updatedAtMillis, thumbSource) {
+        val cacheKey = "${menu.id}_thumb_${menu.updatedAtMillis}"
+        com.example.util.MenuPhotoCache.loadBitmapFromKey(context, cacheKey, thumbSource)
     }
     val isDrinkCategory = menu.category.equals("Minuman", ignoreCase = true)
     val variants = remember(menu.variantsJson) { menu.parseVariantGroups() }

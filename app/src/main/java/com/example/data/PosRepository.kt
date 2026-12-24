@@ -57,6 +57,7 @@ interface PosGateway {
     fun observeMenuCategories(): Flow<List<MenuCategory>>
     fun observeMenus(): Flow<List<MenuItem>>
     fun observeMenuPhotos(): Flow<Map<String, String>> = flowOf(emptyMap())
+    suspend fun fetchMenuMediumPhoto(menuId: String): String? = null
     fun observeMenuCosts(role: UserRole): Flow<Map<String, Long>>
     fun observeMenuCabangOverrides(
         role: UserRole,
@@ -327,6 +328,25 @@ class PosRepository(
                 }
                 .catch { emit(emptyMap()) }
         )
+    }
+
+    /**
+     * Muat foto ukuran sedang (600 px) satu menu secara lazy hanya saat detail/edit dibuka.
+     */
+    override suspend fun fetchMenuMediumPhoto(menuId: String): String? {
+        if (menuId.isBlank()) return null
+        return try {
+            requireUserId()
+            val doc = db.collection("foto_menu").document(menuId).get().await()
+            val data = doc.getString("dataBase64").orEmpty()
+            if (data.isBlank()) return null
+            val mime = doc.getString("mimeType").orEmpty().ifBlank { "image/jpeg" }
+            if (mime == "image/jpeg" || data.startsWith("data:")) data else "data:$mime;base64,$data"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     }
 
     override fun observeMenuCosts(role: UserRole): Flow<Map<String, Long>> {
@@ -639,7 +659,15 @@ class PosRepository(
             val safeStock = stockQty.coerceAtLeast(0)
             val safeThreshold = lowStockThreshold.coerceAtLeast(0)
 
+            // Hasilkan thumbnail ringan <= 200 px, < 20 KB untuk daftar menu & Kasir
+            val thumbBase64 = if (cleanBase64.isNotBlank()) {
+                com.example.util.ReceiptImageHelper.createThumbnailFromBase64(rawPhotoInput)?.base64.orEmpty()
+            } else {
+                ""
+            }
+            val storeCompactThumbOnly = thumbBase64.isNotBlank() && thumbBase64.length <= 30_000
             val shouldTryInline = cleanBase64.isNotBlank() &&
+                !storeCompactThumbOnly &&
                 detectedMime == "image/jpeg" &&
                 cleanBase64.length <= 155_000
 
@@ -648,7 +676,7 @@ class PosRepository(
             var photoSaved = true
             var photoErrorDetail: String? = null
 
-            fun buildPayload(inlineFoto: String): HashMap<String, Any> = hashMapOf<String, Any>(
+            fun buildPayload(inlineFoto: String, thumbFoto: String): HashMap<String, Any> = hashMapOf<String, Any>(
                 "warungId" to WARUNG_ID,
                 "name" to cleanedName,
                 "category" to cleanedCat,
@@ -660,6 +688,7 @@ class PosRepository(
                 "stockQty" to safeStock,
                 "lowStockThreshold" to safeThreshold,
                 "foto" to inlineFoto,
+                "thumbBase64" to thumbFoto,
                 "photoBase64" to "",
                 "variantsJson" to variantsJson.ifBlank { "[]" },
                 "updatedAtMillis" to now,
@@ -670,13 +699,13 @@ class PosRepository(
                 }
             }
 
-            // 1. Coba simpan dokumen menu (inline jika <= 155 KB JPEG)
+            // 1. Simpan dokumen menu dengan thumbnail ringan (<20 KB) agar daftar menu & Kasir cepat
             if (shouldTryInline) {
                 try {
                     if (existingId.isNullOrBlank()) {
-                        awaitCommitOrOfflineQueued(menuRef.set(buildPayload(cleanBase64)))
+                        awaitCommitOrOfflineQueued(menuRef.set(buildPayload(cleanBase64, thumbBase64)))
                     } else {
-                        awaitCommitOrOfflineQueued(menuRef.update(buildPayload(cleanBase64)))
+                        awaitCommitOrOfflineQueued(menuRef.update(buildPayload(cleanBase64, thumbBase64)))
                     }
                     storedInline = true
                 } catch (e: CancellationException) {
@@ -685,22 +714,21 @@ class PosRepository(
                     val detail = com.example.util.ReceiptImageHelper.describeThrowable(e)
                     android.util.Log.e("PosRepository", "Simpan menu dengan foto inline gagal, coba tanpa foto + foto_menu: $detail", e)
                     photoErrorDetail = detail
-                    // Fallback: simpan menu tanpa foto dulu, lalu coba simpan ke koleksi terpisah foto_menu
                     if (existingId.isNullOrBlank()) {
-                        awaitCommitOrOfflineQueued(menuRef.set(buildPayload("")))
+                        awaitCommitOrOfflineQueued(menuRef.set(buildPayload("", thumbBase64)))
                     } else {
-                        awaitCommitOrOfflineQueued(menuRef.update(buildPayload("")))
+                        awaitCommitOrOfflineQueued(menuRef.update(buildPayload("", thumbBase64)))
                     }
                 }
             } else {
                 if (existingId.isNullOrBlank()) {
-                    awaitCommitOrOfflineQueued(menuRef.set(buildPayload("")))
+                    awaitCommitOrOfflineQueued(menuRef.set(buildPayload("", thumbBase64)))
                 } else {
-                    awaitCommitOrOfflineQueued(menuRef.update(buildPayload("")))
+                    awaitCommitOrOfflineQueued(menuRef.update(buildPayload("", thumbBase64)))
                 }
             }
 
-            // 2. Jika ada foto tapi belum tersimpan inline -> simpan ke koleksi terpisah foto_menu/{menuId}
+            // 2. Simpan foto sedang (600 px) ke koleksi terpisah foto_menu/{menuId} (dimuat lazy saat detail dibuka)
             if (cleanBase64.isNotBlank() && !storedInline) {
                 if (cleanBase64.length > 740_000 || approxBytes > 524_288) {
                     photoSaved = false
@@ -732,8 +760,8 @@ class PosRepository(
                         android.util.Log.e("PosRepository", "Gagal menyimpan ke koleksi foto_menu/$menuId: $photoErrorDetail", e)
                     }
                 }
-            } else if (cleanBase64.isBlank() || storedInline) {
-                // Bersihkan dokumen foto_menu lama bila foto dihapus atau sudah tersimpan inline
+            } else if (cleanBase64.isBlank()) {
+                // Bersihkan dokumen foto_menu lama bila foto dihapus
                 try {
                     awaitCommitOrOfflineQueued(db.collection("foto_menu").document(menuId).delete())
                 } catch (_: Exception) {

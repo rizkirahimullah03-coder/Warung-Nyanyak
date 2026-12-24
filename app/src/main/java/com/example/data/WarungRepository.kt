@@ -8,6 +8,7 @@ import com.example.model.Cabang
 import com.example.model.CashClosingRecord
 import com.example.model.DEFAULT_CABANG_ID
 import com.example.model.DEFAULT_CABANG_NAME
+import com.example.model.DailySummaryRecord
 import com.example.model.DebtKind
 import com.example.model.DebtPaymentEntry
 import com.example.model.DebtRecord
@@ -23,8 +24,11 @@ import com.example.model.NotificationKind
 import com.example.model.NotificationPreferences
 import com.example.model.NotificationTargetKind
 import com.example.model.PaymentMethod
+import com.example.model.MonthlySummaryRecord
 import com.example.model.SECOND_CABANG_ID
 import com.example.model.SECOND_CABANG_NAME
+import com.example.model.SummaryDelta
+import com.example.model.SummaryDeltaCalculator
 import com.example.model.TransactionType
 import com.example.model.TransferItemKind
 import com.example.model.UserRole
@@ -46,6 +50,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
@@ -69,6 +74,9 @@ class WarungRepository(
     constructor(context: Context) : this(createOfflineReadyFirestore(context))
 
     companion object {
+        const val TRANSACTIONS_PAGE_SIZE = 30L
+        const val DEFAULT_RECENT_TX_LIMIT = 180L
+
         fun createOfflineReadyFirestore(context: Context): FirebaseFirestore {
             val db = FirebaseFirestore.getInstance(
                 context.applicationContext.getString(R.string.firestore_database_id)
@@ -559,10 +567,17 @@ class WarungRepository(
         )
     }
 
+    data class TransactionPage(
+        val items: List<WarungTransaction>,
+        val lastSnapshot: DocumentSnapshot?,
+        val hasMore: Boolean
+    )
+
     fun observeTransactions(
         role: UserRole,
         todayKey: String,
-        cabangId: String = DEFAULT_CABANG_ID
+        cabangId: String = DEFAULT_CABANG_ID,
+        limit: Long = DEFAULT_RECENT_TX_LIMIT
     ): Flow<List<WarungTransaction>> = flow {
         val uid = requireUserId()
         val path = "transactions"
@@ -574,11 +589,19 @@ class WarungRepository(
                     .whereEqualTo("dateKey", todayKey)
                     .whereEqualTo("deletedAtMillis", 0L)
                     .whereEqualTo("entryKind", EntryKind.OPERASIONAL.value)
+                    .limit(limit.coerceAtLeast(30L))
             }
             cabangId != ALL_CABANG_ID -> {
-                baseCol.whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+                baseCol
+                    .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+                    .orderBy("transactionAtMillis", Query.Direction.DESCENDING)
+                    .limit(limit.coerceAtLeast(30L))
             }
-            else -> baseCol
+            else -> {
+                baseCol
+                    .orderBy("transactionAtMillis", Query.Direction.DESCENDING)
+                    .limit(limit.coerceAtLeast(30L))
+            }
         }
 
         emitAll(
@@ -597,6 +620,224 @@ class WarungRepository(
                     unwrapAndThrowFirestore(error, uid, OperationType.LIST, path)
                 }
         )
+    }
+
+    /**
+     * Ambil halaman transaksi secara bertahap (pagination 30 transaksi/halaman) untuk Riwayat.
+     */
+    suspend fun fetchTransactionsPage(
+        role: UserRole,
+        cabangId: String,
+        todayKey: String,
+        dateKeyFilter: String? = null,
+        pageSize: Long = TRANSACTIONS_PAGE_SIZE,
+        lastSnapshot: DocumentSnapshot? = null
+    ): Result<TransactionPage> = try {
+        requireUserId()
+        val baseCol = db.collection("transactions")
+        var query: Query = when {
+            role == UserRole.STAF -> baseCol
+                .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+                .whereEqualTo("dateKey", todayKey)
+                .whereEqualTo("deletedAtMillis", 0L)
+                .whereEqualTo("entryKind", EntryKind.OPERASIONAL.value)
+            cabangId != ALL_CABANG_ID && !dateKeyFilter.isNullOrBlank() -> baseCol
+                .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+                .whereEqualTo("dateKey", dateKeyFilter)
+                .orderBy("transactionAtMillis", Query.Direction.DESCENDING)
+            cabangId != ALL_CABANG_ID -> baseCol
+                .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+                .orderBy("transactionAtMillis", Query.Direction.DESCENDING)
+            !dateKeyFilter.isNullOrBlank() -> baseCol
+                .whereEqualTo("dateKey", dateKeyFilter)
+                .orderBy("transactionAtMillis", Query.Direction.DESCENDING)
+            else -> baseCol.orderBy("transactionAtMillis", Query.Direction.DESCENDING)
+        }
+        if (lastSnapshot != null) {
+            query = query.startAfter(lastSnapshot)
+        }
+        val snap = query.limit(pageSize + 1L).get().await()
+        val docs = snap.documents
+        val hasMore = docs.size > pageSize
+        val pageDocs = if (hasMore) docs.take(pageSize.toInt()) else docs
+        val items = pageDocs.mapNotNull { doc ->
+            doc.toObject(WarungTransaction::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        }.sortedWith(
+            compareByDescending<WarungTransaction> { it.dateKey }
+                .thenByDescending { it.transactionAtMillis }
+        )
+        Result.success(TransactionPage(items = items, lastSnapshot = pageDocs.lastOrNull(), hasMore = hasMore))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    /**
+     * Pantau 1 dokumen `ringkasan_harian` (O(1)) untuk kartu Beranda.
+     */
+    fun observeDailySummary(
+        role: UserRole,
+        cabangId: String,
+        dateKey: String
+    ): Flow<DailySummaryRecord?> = flow {
+        requireUserId()
+        if (cabangId == ALL_CABANG_ID) {
+            if (role == UserRole.STAF) {
+                emit(null)
+                return@flow
+            }
+            emitAll(
+                db.collection("ringkasan_harian")
+                    .whereEqualTo("dateKey", dateKey)
+                    .snapshots()
+                    .map { snap ->
+                        val records = snap.toObjects(
+                            DailySummaryRecord::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                        if (records.isEmpty()) null else SummaryDeltaCalculator.mergeDailySummaries(records, dateKey)
+                    }
+                    .catch { emit(null) }
+            )
+            return@flow
+        }
+        val docId = DailySummaryRecord.docId(cabangId, dateKey)
+        emitAll(
+            db.collection("ringkasan_harian")
+                .document(docId)
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) null
+                    else snap.toObject(
+                        DailySummaryRecord::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { emit(null) }
+        )
+    }
+
+    /**
+     * Pantau ringkasan harian beberapa hari terakhir (maks 31 dokumen kecil) untuk geser hari Beranda.
+     */
+    fun observeRecentDailySummaries(
+        role: UserRole,
+        cabangId: String,
+        startDateKey: String
+    ): Flow<Map<String, DailySummaryRecord>> = flow {
+        requireUserId()
+        if (role == UserRole.STAF) {
+            emit(emptyMap())
+            return@flow
+        }
+        val query = if (cabangId == ALL_CABANG_ID) {
+            db.collection("ringkasan_harian")
+                .whereGreaterThanOrEqualTo("dateKey", startDateKey)
+                .limit(120L)
+        } else {
+            db.collection("ringkasan_harian")
+                .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+                .whereGreaterThanOrEqualTo("dateKey", startDateKey)
+                .limit(60L)
+        }
+        emitAll(
+            query.snapshots()
+                .map { snap ->
+                    val records = snap.toObjects(
+                        DailySummaryRecord::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                    if (cabangId == ALL_CABANG_ID) {
+                        records.groupBy { it.dateKey }.mapValues { (dk, list) ->
+                            SummaryDeltaCalculator.mergeDailySummaries(list, dk)
+                        }
+                    } else {
+                        records.associateBy { it.dateKey }
+                    }
+                }
+                .catch { emit(emptyMap()) }
+        )
+    }
+
+    /**
+     * Pantau 1 dokumen `ringkasan_bulanan` (O(1)) untuk halaman Laporan CEO/Owner.
+     */
+    fun observeMonthlySummary(
+        role: UserRole,
+        cabangId: String,
+        monthKey: String
+    ): Flow<MonthlySummaryRecord?> = flow {
+        requireUserId()
+        if (role == UserRole.STAF) {
+            emit(null)
+            return@flow
+        }
+        if (cabangId == ALL_CABANG_ID) {
+            emitAll(
+                db.collection("ringkasan_bulanan")
+                    .whereEqualTo("monthKey", monthKey)
+                    .snapshots()
+                    .map { snap ->
+                        val items = snap.toObjects(
+                            MonthlySummaryRecord::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                        if (items.isEmpty()) null else items.reduce { a, b ->
+                            a.copy(
+                                cabangId = ALL_CABANG_ID,
+                                masukTunai = a.masukTunai + b.masukTunai,
+                                keluarTunai = a.keluarTunai + b.keluarTunai,
+                                masukQris = a.masukQris + b.masukQris,
+                                keluarQris = a.keluarQris + b.keluarQris,
+                                masukTransfer = a.masukTransfer + b.masukTransfer,
+                                keluarTransfer = a.keluarTransfer + b.keluarTransfer,
+                                masukPlatform = a.masukPlatform + b.masukPlatform,
+                                keluarPlatform = a.keluarPlatform + b.keluarPlatform,
+                                totalMasuk = a.totalMasuk + b.totalMasuk,
+                                totalKeluar = a.totalKeluar + b.totalKeluar,
+                                laba = a.laba + b.laba,
+                                txCount = a.txCount + b.txCount
+                            )
+                        }
+                    }
+                    .catch { emit(null) }
+            )
+            return@flow
+        }
+        val docId = MonthlySummaryRecord.docId(cabangId, monthKey)
+        emitAll(
+            db.collection("ringkasan_bulanan")
+                .document(docId)
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) null
+                    else snap.toObject(
+                        MonthlySummaryRecord::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { emit(null) }
+        )
+    }
+
+    private fun applySummaryDeltaBestEffort(
+        cabangId: String,
+        dateKey: String,
+        delta: SummaryDelta
+    ) {
+        if (delta.isZero || dateKey.length < 7) return
+        val safeCabang = cabangId.ifBlank { DEFAULT_CABANG_ID }
+        val monthKey = DailySummaryRecord.monthKeyOf(dateKey)
+        val now = System.currentTimeMillis()
+        try {
+            val dailyRef = db.collection("ringkasan_harian").document(DailySummaryRecord.docId(safeCabang, dateKey))
+            dailyRef.set(delta.toDailyFirestoreUpdates(safeCabang, dateKey, now), SetOptions.merge())
+            val monthlyRef = db.collection("ringkasan_bulanan").document(MonthlySummaryRecord.docId(safeCabang, monthKey))
+            monthlyRef.set(delta.toMonthlyFirestoreUpdates(safeCabang, monthKey, now), SetOptions.merge())
+        } catch (_: Exception) {
+            // Best-effort aggregate sync (tidak menghambat pencatatan transaksi offline)
+        }
     }
 
     fun observeCashClosings(
@@ -1450,6 +1691,17 @@ class WarungRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             docRef.set(payload).await()
+            applySummaryDeltaBestEffort(
+                cabangId = safeCabangId,
+                dateKey = dateKey,
+                delta = SummaryDeltaCalculator.deltaFor(
+                    entryKind = entryKind,
+                    type = type,
+                    paymentMethod = paymentMethod,
+                    amount = amount,
+                    sign = 1L
+                )
+            )
 
             val detailPlat = if (cleanPlat.isNotBlank()) " [$cleanPlat]" else ""
             val staffModeSuffix = if (viaStaffMode) " (via Mode Staf)" else ""
@@ -1558,6 +1810,14 @@ class WarungRepository(
 
             val docRef = db.collection("transactions").document(transactionId)
             docPath = docRef.path
+            val previousTx = try {
+                docRef.get().await().toObject(
+                    WarungTransaction::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            } catch (_: Exception) {
+                null
+            }
 
             docRef.update(
                 mapOf(
@@ -1581,6 +1841,24 @@ class WarungRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            if (previousTx != null && !previousTx.softDeleted) {
+                applySummaryDeltaBestEffort(
+                    cabangId = previousTx.effectiveCabangId,
+                    dateKey = previousTx.dateKey,
+                    delta = SummaryDeltaCalculator.deltaForTransaction(previousTx, sign = -1L)
+                )
+            }
+            applySummaryDeltaBestEffort(
+                cabangId = previousTx?.effectiveCabangId ?: safeCabangId,
+                dateKey = dateKey,
+                delta = SummaryDeltaCalculator.deltaFor(
+                    entryKind = previousTx?.entryKindEnum ?: EntryKind.OPERASIONAL,
+                    type = type,
+                    paymentMethod = paymentMethod,
+                    amount = amount,
+                    sign = 1L
+                )
+            )
             logActivity(
                 "UBAH_TRANSAKSI",
                 "Ubah ${type.label} $category menjadi ${Formatters.formatRupiah(amount)}",
@@ -1632,7 +1910,16 @@ class WarungRepository(
             require(transactionId.isNotBlank()) { "ID transaksi tidak valid." }
             val now = System.currentTimeMillis()
             val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
-            db.collection("transactions").document(transactionId)
+            val docRef = db.collection("transactions").document(transactionId)
+            val prevTx = try {
+                docRef.get().await().toObject(
+                    WarungTransaction::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            } catch (_: Exception) {
+                null
+            }
+            docRef
                 .update(
                     mapOf(
                         "deletedAtMillis" to now,
@@ -1645,6 +1932,13 @@ class WarungRepository(
                     )
                 )
                 .await()
+            if (prevTx != null && !prevTx.softDeleted) {
+                applySummaryDeltaBestEffort(
+                    cabangId = prevTx.effectiveCabangId,
+                    dateKey = prevTx.dateKey,
+                    delta = SummaryDeltaCalculator.deltaForTransaction(prevTx, sign = -1L)
+                )
+            }
             logActivity("HAPUS_TRANSAKSI", "Hapus sementara: $summary", actorRole, cabangId = safeCabangId, cabangName = cabangName)
             if (emitNotification) {
                 val timeDot = Formatters.formatTimeDotFromMillis(now)
@@ -1689,7 +1983,16 @@ class WarungRepository(
             require(transactionId.isNotBlank()) { "ID transaksi tidak valid." }
             val now = System.currentTimeMillis()
             val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
-            db.collection("transactions").document(transactionId)
+            val docRef = db.collection("transactions").document(transactionId)
+            val prevTx = try {
+                docRef.get().await().toObject(
+                    WarungTransaction::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            } catch (_: Exception) {
+                null
+            }
+            docRef
                 .update(
                     mapOf(
                         "deletedAtMillis" to 0L,
@@ -1702,6 +2005,19 @@ class WarungRepository(
                     )
                 )
                 .await()
+            if (prevTx != null && prevTx.softDeleted) {
+                applySummaryDeltaBestEffort(
+                    cabangId = prevTx.effectiveCabangId,
+                    dateKey = prevTx.dateKey,
+                    delta = SummaryDeltaCalculator.deltaFor(
+                        entryKind = prevTx.entryKindEnum,
+                        type = prevTx.transactionType,
+                        paymentMethod = prevTx.paymentMethodEnum,
+                        amount = prevTx.amount,
+                        sign = 1L
+                    )
+                )
+            }
             logActivity("PULIHKAN_TRANSAKSI", "Pulihkan: $summary", actorRole, cabangId = safeCabangId, cabangName = cabangName)
             val timeDot = Formatters.formatTimeDotFromMillis(now)
             val bracketInfo = if (paymentMethod.isNotBlank()) "($paymentMethod) " else ""

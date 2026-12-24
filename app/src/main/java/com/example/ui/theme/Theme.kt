@@ -139,9 +139,12 @@ fun secondaryOutlinedBorder(enabled: Boolean = true): BorderStroke = BorderStrok
     color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
 )
 
+val LocalLowPowerMode = staticCompositionLocalOf { false }
+
 @Composable
 fun KasWarungTheme(
     darkTheme: Boolean = false,
+    lowPowerMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkWarmColorScheme else LightWarmColorScheme
@@ -195,7 +198,10 @@ fun KasWarungTheme(
         )
     }
 
-    CompositionLocalProvider(LocalWarungColors provides semanticColors) {
+    CompositionLocalProvider(
+        LocalWarungColors provides semanticColors,
+        LocalLowPowerMode provides lowPowerMode
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = WarungTypography,

@@ -132,6 +132,9 @@ fun BonFakturScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf(BonFilterStatus.SEMUA) }
+    val visibleInvoiceLimit = remember(searchQuery, statusFilter) {
+        androidx.compose.runtime.mutableIntStateOf(30)
+    }
 
     LaunchedEffect(Unit) {
         onRefreshNumber()
@@ -356,7 +359,9 @@ fun BonFakturScreen(
                     }
                 }
             } else {
-                items(filteredInvoices, key = { it.id }) { inv ->
+                val pageInvoices = filteredInvoices.take(visibleInvoiceLimit.intValue)
+                val remaining = (filteredInvoices.size - pageInvoices.size).coerceAtLeast(0)
+                items(pageInvoices, key = { it.id }) { inv ->
                     InvoiceListCard(
                         invoice = inv,
                         onPreview = { previewTarget = inv to false },
@@ -386,6 +391,19 @@ fun BonFakturScreen(
                         },
                         onDelete = { deleteTarget = inv }
                     )
+                }
+                if (remaining > 0) {
+                    item(key = "load_more_invoices") {
+                        OutlinedButton(
+                            onClick = { visibleInvoiceLimit.intValue += 30 },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("load_more_invoices_button")
+                        ) {
+                            Text("Muat Lebih Banyak ($remaining lagi)", fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
             item { Spacer(modifier = Modifier.height(16.dp)) }

@@ -271,6 +271,7 @@ service cloud.firestore {
              d.trackStock is bool && d.stockQty is int && d.stockQty >= 0 &&
              d.lowStockThreshold is int && d.lowStockThreshold >= 0 &&
              (!('foto' in d) || (d.foto is string && d.foto.size() <= 160000)) &&
+             (!('thumbBase64' in d) || (d.thumbBase64 is string && d.thumbBase64.size() <= 32000)) &&
              (!('photoBase64' in d) || (d.photoBase64 is string && d.photoBase64.size() <= 250000)) &&
              d.variantsJson is string && d.variantsJson.size() <= 20000;
     }
@@ -446,6 +447,33 @@ service cloud.firestore {
              d.createdByName is string && d.createdByName.size() <= 80 &&
              d.createdByRole in ['CEO', 'OWNER', 'STAF'] &&
              d.createdAtMillis is int && d.createdAtMillis > 0 &&
+             d.updatedAtMillis is int && d.updatedAtMillis > 0;
+    }
+
+    function isValidDailySummary(d) {
+      return d.warungId == 'warung_nyanyak' &&
+             isValidCabangId(d.cabangId) &&
+             data_date_ok(d.dateKey) &&
+             d.monthKey is string && d.monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
+             d.masukTunai is int && d.keluarTunai is int &&
+             d.masukQris is int && d.keluarQris is int &&
+             d.masukTransfer is int && d.keluarTransfer is int &&
+             d.masukPlatform is int && d.keluarPlatform is int &&
+             d.totalMasuk is int && d.totalKeluar is int &&
+             d.laba is int && d.txCount is int &&
+             d.updatedAtMillis is int && d.updatedAtMillis > 0;
+    }
+
+    function isValidMonthlySummary(d) {
+      return d.warungId == 'warung_nyanyak' &&
+             isValidCabangId(d.cabangId) &&
+             d.monthKey is string && d.monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
+             d.masukTunai is int && d.keluarTunai is int &&
+             d.masukQris is int && d.keluarQris is int &&
+             d.masukTransfer is int && d.keluarTransfer is int &&
+             d.masukPlatform is int && d.keluarPlatform is int &&
+             d.totalMasuk is int && d.totalKeluar is int &&
+             d.laba is int && d.txCount is int &&
              d.updatedAtMillis is int && d.updatedAtMillis > 0;
     }
 
@@ -916,6 +944,48 @@ service cloud.firestore {
                        incoming().lastSeq == existing().lastSeq + 1 &&
                        incoming().updatedAt is timestamp;
       allow delete: if false;
+    }
+
+    match /ringkasan_harian/{summaryId} {
+      allow get: if isValidId(summaryId) && (
+                    (resource == null && activeRole() in ['CEO', 'OWNER', 'STAF']) ||
+                    hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing())) ||
+                    (hasRoleAndCabang(['STAF'], docCabang(existing())) &&
+                     isJakartaToday(existing().dateKey))
+                  );
+      allow list: if hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing()));
+      allow create, update: if isValidId(summaryId) &&
+                               isValidDailySummary(incoming()) &&
+                               summaryId == (incoming().cabangId + '__' + incoming().dateKey) &&
+                               incoming().updatedAt is timestamp &&
+                               (
+                                 hasRoleAndCabang(['CEO', 'OWNER'], incoming().cabangId) ||
+                                 (hasRoleAndCabang(['STAF'], incoming().cabangId) &&
+                                  isJakartaToday(incoming().dateKey))
+                               );
+      allow delete: if activeRole() == 'CEO' && isValidId(summaryId);
+    }
+
+    match /ringkasan_bulanan/{summaryId} {
+      allow get: if isValidId(summaryId) && (
+                    (resource == null && activeRole() in ['CEO', 'OWNER']) ||
+                    hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing()))
+                  );
+      allow list: if hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing()));
+      allow create, update: if isValidId(summaryId) &&
+                               isValidMonthlySummary(incoming()) &&
+                               summaryId == (incoming().cabangId + '__' + incoming().monthKey) &&
+                               incoming().updatedAt is timestamp &&
+                               (
+                                 hasRoleAndCabang(['CEO', 'OWNER'], incoming().cabangId) ||
+                                 (hasRoleAndCabang(['STAF'], incoming().cabangId) &&
+                                  incoming().monthKey == (
+                                    string((request.time + duration.value(7, 'h')).year()) + '-' +
+                                    ((request.time + duration.value(7, 'h')).month() < 10 ? '0' : '') +
+                                    string((request.time + duration.value(7, 'h')).month())
+                                  ))
+                               );
+      allow delete: if activeRole() == 'CEO' && isValidId(summaryId);
     }
   }
 }

@@ -34,6 +34,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -481,13 +482,20 @@ fun RiwayatScreen(
                 )
             }
         } else {
+            var visibleCount by remember(searchQuery, typeFilter, paymentFilter, categoryFilter, dateFilter) {
+                androidx.compose.runtime.mutableIntStateOf(30)
+            }
+            val pageItems = remember(transactions, visibleCount) {
+                transactions.take(visibleCount)
+            }
+            val remainingCount = (transactions.size - pageItems.size).coerceAtLeast(0)
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(
-                    items = transactions,
+                    items = pageItems,
                     key = { it.id },
                     contentType = { "transaction_row" }
                 ) { tx ->
@@ -505,6 +513,22 @@ fun RiwayatScreen(
                         onRestore = { onRestoreTransaction(tx) },
                         onDeletePermanent = { pendingPermanentDelete = tx }
                     )
+                }
+                if (remainingCount > 0) {
+                    item(key = "load_more_transactions") {
+                        OutlinedButton(
+                            onClick = { visibleCount += 30 },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("load_more_transactions_button")
+                        ) {
+                            Text(
+                                text = "Muat Lebih Banyak ($remainingCount lagi)",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
         }

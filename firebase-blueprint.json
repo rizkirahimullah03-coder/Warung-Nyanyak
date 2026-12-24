@@ -230,6 +230,7 @@
         "stockQty": { "type": "integer" },
         "lowStockThreshold": { "type": "integer" },
         "photoBase64": { "type": "string" },
+        "thumbBase64": { "type": "string" },
         "variantsJson": { "type": "string" },
         "updatedAtMillis": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -358,6 +359,57 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["warungId", "cabangId", "year", "lastSeq", "updatedAt"]
+    },
+    "DailySummary": {
+      "title": "DailySummary",
+      "description": "Ringkasan harian pemasukan, pengeluaran, dan laba per dompet per cabang untuk pembacaan cepat Beranda.",
+      "type": "object",
+      "properties": {
+        "warungId": { "type": "string" },
+        "cabangId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "masukTunai": { "type": "integer" },
+        "keluarTunai": { "type": "integer" },
+        "masukQris": { "type": "integer" },
+        "keluarQris": { "type": "integer" },
+        "masukTransfer": { "type": "integer" },
+        "keluarTransfer": { "type": "integer" },
+        "masukPlatform": { "type": "integer" },
+        "keluarPlatform": { "type": "integer" },
+        "totalMasuk": { "type": "integer" },
+        "totalKeluar": { "type": "integer" },
+        "laba": { "type": "integer" },
+        "txCount": { "type": "integer" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warungId", "cabangId", "dateKey", "monthKey", "masukTunai", "keluarTunai", "masukQris", "keluarQris", "masukTransfer", "keluarTransfer", "masukPlatform", "keluarPlatform", "totalMasuk", "totalKeluar", "laba", "txCount", "updatedAtMillis", "updatedAt"]
+    },
+    "MonthlySummary": {
+      "title": "MonthlySummary",
+      "description": "Ringkasan bulanan pemasukan, pengeluaran, dan laba per dompet per cabang untuk laporan.",
+      "type": "object",
+      "properties": {
+        "warungId": { "type": "string" },
+        "cabangId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "masukTunai": { "type": "integer" },
+        "keluarTunai": { "type": "integer" },
+        "masukQris": { "type": "integer" },
+        "keluarQris": { "type": "integer" },
+        "masukTransfer": { "type": "integer" },
+        "keluarTransfer": { "type": "integer" },
+        "masukPlatform": { "type": "integer" },
+        "keluarPlatform": { "type": "integer" },
+        "totalMasuk": { "type": "integer" },
+        "totalKeluar": { "type": "integer" },
+        "laba": { "type": "integer" },
+        "txCount": { "type": "integer" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warungId", "cabangId", "monthKey", "masukTunai", "keluarTunai", "masukQris", "keluarQris", "masukTransfer", "keluarTransfer", "masukPlatform", "keluarPlatform", "totalMasuk", "totalKeluar", "laba", "txCount", "updatedAtMillis", "updatedAt"]
     }
   },
   "firestore": {
@@ -428,6 +480,14 @@
     "/warung_settings/{docId}": {
       "schema": { "$ref": "#/entities/InvoiceBankSettings" },
       "description": "Pengaturan QRIS, modal awal laci, dan rekening bank Bon per cabang."
+    },
+    "/ringkasan_harian/{summaryId}": {
+      "schema": { "$ref": "#/entities/DailySummary" },
+      "description": "Ringkasan harian per cabang & tanggal. Staf hanya dapat membaca/memperbarui hari ini."
+    },
+    "/ringkasan_bulanan/{summaryId}": {
+      "schema": { "$ref": "#/entities/MonthlySummary" },
+      "description": "Ringkasan bulanan per cabang untuk laporan CEO & Owner."
     }
   }
 }

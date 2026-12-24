@@ -244,6 +244,7 @@ fun KelolaScreen(
     onSaveBonBankSettings: (bankName: String, accountNumber: String, accountOwner: String, onSuccess: () -> Unit) -> Unit = { _, _, _, _ -> },
     onRefreshBonNumber: () -> Unit = {},
     onBonFeedback: (String) -> Unit = {},
+    onLoadFullMenuPhoto: (suspend (String) -> String?)? = null,
     selectedCabang: com.example.model.Cabang? = null,
     modifier: Modifier = Modifier
 ) {
@@ -464,7 +465,8 @@ fun KelolaScreen(
                 onDeleteMenu = onDeleteMenu,
                 branchName = branchName,
                 menuCabangOverrides = menuCabangOverrides,
-                onSaveBranchOverride = onSaveBranchOverride
+                onSaveBranchOverride = onSaveBranchOverride,
+                onLoadFullPhoto = onLoadFullMenuPhoto
             )
 
             KelolaSubTab.KASBON -> KasbonSection(

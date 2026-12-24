@@ -56,6 +56,19 @@ enum class ImageCompressionProfile(
     ),
 
     /**
+     * Thumbnail Menu (Daftar Menu & Kasir): sisi terpanjang maks 200 px, hasil akhir < 20 KB JPEG.
+     */
+    MENU_THUMB(
+        maxSide = 200,
+        startQuality = 70,
+        qualitySteps = listOf(70, 60, 50, 40, 30, 20),
+        minQuality = 18,
+        maxRawBytes = 19 * 1024,
+        maxBase64Chars = 26 * 1024,
+        maxOriginalBytes = 15L * 1024L * 1024L
+    ),
+
+    /**
      * Bukti Makol & Foto Nota: sisi terpanjang maks 1280 px, JPEG kualitas 0.70, hasil akhir < 400 KB
      * (Base64 < 545 KB agar dokumen koleksi "lampiran" tetap di bawah 700 KB).
      */
@@ -520,12 +533,16 @@ object ReceiptImageHelper {
             source.recycle()
         }
 
-        val targetSides = buildList {
-            add(profile.maxSide)
-            add((profile.maxSide * 0.8f).toInt().coerceAtLeast(320))
-            add((profile.maxSide * 0.64f).toInt().coerceAtLeast(280))
-            add(240)
-            add(180)
+        val targetSides = if (profile == ImageCompressionProfile.MENU_THUMB) {
+            listOf(profile.maxSide, 160, 128, 96)
+        } else {
+            buildList {
+                add(profile.maxSide)
+                add((profile.maxSide * 0.8f).toInt().coerceAtLeast(320))
+                add((profile.maxSide * 0.64f).toInt().coerceAtLeast(280))
+                add(240)
+                add(180)
+            }
         }.distinct().filter { it <= maxOf(current.width, current.height) || it == profile.maxSide }
 
         var bestResult: CompressedImageResult? = null
@@ -689,6 +706,27 @@ object ReceiptImageHelper {
             }
             decoded
         } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Membuat thumbnail JPEG ringan (maks 200 px, < 20 KB) dari foto Base64/data URL yang ada.
+     */
+    fun createThumbnailFromBase64(base64OrDataUrl: String): CompressedImageResult? {
+        if (base64OrDataUrl.isBlank()) return null
+        return try {
+            val cleaned = base64OrDataUrl.substringAfter("base64,", base64OrDataUrl).trim()
+            val bytes = Base64.decode(cleaned, Base64.DEFAULT)
+            val bitmap = decodeWithByteArray(bytes, ImageCompressionProfile.MENU_THUMB.maxSide) ?: return null
+            compressBitmapToProfile(
+                source = bitmap,
+                exifOrientation = ExifInterface.ORIENTATION_NORMAL,
+                profile = ImageCompressionProfile.MENU_THUMB,
+                recycleSource = true
+            )
+        } catch (e: Throwable) {
+            Log.w(TAG, "Gagal membuat thumbnail menu: ${describeThrowable(e)}")
             null
         }
     }
