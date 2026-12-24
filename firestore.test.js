@@ -1569,9 +1569,19 @@ test("Bon / Faktur (invoices, bon_counters, bon_bank) enforces role & branch iso
     updatedAt: past,
   };
   await assertSucceeds(ceo.collection("warung_settings").doc("bon_bank_cabang_1").set(bankDoc));
+  await assertSucceeds(ceo.collection("warung_settings").doc("bon_bank_cabang_1").set({
+    ...bankDoc,
+    ownerSignatureBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    ownerSignatureLabel: "Raita Juwita Putri",
+  }));
+  await assertFails(ceo.collection("warung_settings").doc("bon_bank_cabang_1").set({
+    ...bankDoc,
+    ownerSignatureBase64: "a".repeat(160001),
+  }));
   await assertSucceeds(staf.collection("warung_settings").doc("bon_bank_cabang_1").get());
   await assertFails(staf.collection("warung_settings").doc("bon_bank_cabang_1").set({
     ...bankDoc,
+    ownerSignatureBase64: "abc",
     updatedByEmail: STAF_EMAIL,
   }));
   await assertFails(stranger.collection("warung_settings").doc("bon_bank_cabang_1").get());

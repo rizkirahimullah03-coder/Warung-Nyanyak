@@ -92,18 +92,27 @@ class InvoiceViewModel(
         bankName: String,
         accountNumber: String,
         accountOwner: String,
+        ownerSignatureBase64: String = "",
+        ownerSignatureLabel: String = "",
         onSuccess: () -> Unit = {}
     ) {
         val effective = if (cabangId.isBlank() || cabangId == ALL_CABANG_ID) DEFAULT_CABANG_ID else cabangId
         viewModelScope.launch {
             _isSaving.value = true
-            val res = repository.saveBankSettings(effective, bankName, accountNumber, accountOwner)
+            val res = repository.saveBankSettings(
+                cabangId = effective,
+                bankName = bankName,
+                accountNumber = accountNumber,
+                accountOwner = accountOwner,
+                ownerSignatureBase64 = ownerSignatureBase64,
+                ownerSignatureLabel = ownerSignatureLabel
+            )
             _isSaving.value = false
             res.onSuccess {
-                _actionMessage.value = "Pengaturan rekening Bon disimpan."
+                _actionMessage.value = "Pengaturan rekening & TTD Bon disimpan."
                 onSuccess()
             }.onFailure { err ->
-                _actionMessage.value = err.message ?: "Gagal menyimpan rekening Bon."
+                _actionMessage.value = err.message ?: "Gagal menyimpan pengaturan Bon."
             }
         }
     }

@@ -1,7 +1,11 @@
 package com.example
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.InvoiceFinancePlanner
 import com.example.model.BonBiasaSize
@@ -32,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -236,5 +241,77 @@ class BonFakturTest {
         assertEquals("ord_po_1", prefilled.sourceOrderId)
         assertEquals(1, prefilled.parseItems().size)
         assertTrue(prefilled.parseItems().first().name.contains("Tumpeng Mini"))
+    }
+
+    private fun createSampleSignatureBase64(): String {
+        val sig = Bitmap.createBitmap(200, 80, Bitmap.Config.ARGB_8888)
+        val c = Canvas(sig)
+        c.drawColor(Color.WHITE)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(18, 52, 140) // dark blue ink to also verify grayscale conversion on Nota
+            strokeWidth = 6f
+            style = Paint.Style.STROKE
+        }
+        c.drawLine(20f, 55f, 90f, 20f, p)
+        c.drawLine(90f, 20f, 140f, 60f, p)
+        c.drawLine(140f, 60f, 180f, 30f, p)
+        val out = java.io.ByteArrayOutputStream()
+        sig.compress(Bitmap.CompressFormat.PNG, 100, out)
+        sig.recycle()
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun ownerSignatureRendersOnNotaGrayscaleAndBonBiasa() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val inv = sampleThreeItemInvoice()
+        val cabang = Cabang(id = "cabang_1", nama = "Cabang 1")
+        val bankWithoutSig = InvoiceBankSettings.defaults("cabang_1")
+        val bankWithSig = bankWithoutSig.copy(
+            ownerSignatureBase64 = createSampleSignatureBase64(),
+            ownerSignatureLabel = "Raita Juwita"
+        )
+        assertTrue(bankWithSig.hasOwnerSignature)
+        assertFalse(bankWithoutSig.hasOwnerSignature)
+
+        // Model A: Nota Warung Nyanyak stays strictly grayscale and differs when signature is present
+        val notaNoSig = InvoiceRenderer.renderBitmap(
+            ctx, inv, bankWithoutSig, InvoiceModelType.NOTA_WARUNG_NYANYAK, NotaPageLayout.A4_TWO_UP, BonBiasaSize.A5, cabang, scale = 1f
+        )
+        val notaWithSig = InvoiceRenderer.renderBitmap(
+            ctx, inv, bankWithSig, InvoiceModelType.NOTA_WARUNG_NYANYAK, NotaPageLayout.A4_TWO_UP, BonBiasaSize.A5, cabang, scale = 1f
+        )
+        var diffPixelsNota = 0
+        for (y in 0 until notaWithSig.height step 6) {
+            for (x in 0 until notaWithSig.width step 6) {
+                val px = notaWithSig.getPixel(x, y)
+                val r = Color.red(px)
+                val g = Color.green(px)
+                val b = Color.blue(px)
+                assertTrue("Nota dengan TTD biru tetap harus hitam putih", kotlin.math.abs(r - g) <= 2 && kotlin.math.abs(g - b) <= 2)
+                if (px != notaNoSig.getPixel(x, y)) diffPixelsNota++
+            }
+        }
+        assertTrue("TTD harus terlihat pada Nota Warung Nyanyak (diff=$diffPixelsNota)", diffPixelsNota > 20)
+        notaNoSig.recycle()
+        notaWithSig.recycle()
+
+        // Model B: Bon Biasa A5 renders signature cleanly in footer area
+        val biasaNoSig = InvoiceRenderer.renderBitmap(
+            ctx, inv, bankWithoutSig, InvoiceModelType.BON_BIASA, NotaPageLayout.A4_TWO_UP, BonBiasaSize.A5, cabang, scale = 1f
+        )
+        val biasaWithSig = InvoiceRenderer.renderBitmap(
+            ctx, inv, bankWithSig, InvoiceModelType.BON_BIASA, NotaPageLayout.A4_TWO_UP, BonBiasaSize.A5, cabang, scale = 1f
+        )
+        var diffPixelsBiasa = 0
+        for (y in 320 until biasaWithSig.height step 4) {
+            for (x in (biasaWithSig.width / 2) until biasaWithSig.width step 4) {
+                if (biasaWithSig.getPixel(x, y) != biasaNoSig.getPixel(x, y)) diffPixelsBiasa++
+            }
+        }
+        assertTrue("TTD harus terlihat pada Bon Biasa A5 (diff=$diffPixelsBiasa)", diffPixelsBiasa > 20)
+        biasaNoSig.recycle()
+        biasaWithSig.recycle()
     }
 }

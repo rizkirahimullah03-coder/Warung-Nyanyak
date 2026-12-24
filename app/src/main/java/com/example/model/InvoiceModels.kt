@@ -98,11 +98,16 @@ data class InvoiceBankSettings(
     val bankName: String = DEFAULT_BANK_NAME,
     val accountNumber: String = DEFAULT_ACCOUNT_NUMBER,
     val accountOwner: String = DEFAULT_ACCOUNT_OWNER,
+    val ownerSignatureBase64: String = "",
+    val ownerSignatureLabel: String = "",
     val updatedByEmail: String = "",
     val updatedByName: String = "",
     val updatedAtMillis: Long = 0L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    val hasOwnerSignature: Boolean
+        get() = ownerSignatureBase64.isNotBlank()
+
     companion object {
         const val DEFAULT_BANK_NAME = "Bank Syariah Indonesia"
         const val DEFAULT_ACCOUNT_NUMBER = "7363489251"

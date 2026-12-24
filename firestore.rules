@@ -408,6 +408,8 @@ service cloud.firestore {
              d.bankName is string && d.bankName.size() >= 1 && d.bankName.size() <= 80 &&
              d.accountNumber is string && d.accountNumber.size() >= 1 && d.accountNumber.size() <= 50 &&
              d.accountOwner is string && d.accountOwner.size() >= 1 && d.accountOwner.size() <= 100 &&
+             (!('ownerSignatureBase64' in d) || (d.ownerSignatureBase64 is string && d.ownerSignatureBase64.size() <= 160000)) &&
+             (!('ownerSignatureLabel' in d) || (d.ownerSignatureLabel is string && d.ownerSignatureLabel.size() <= 80)) &&
              d.updatedByEmail is string &&
              (!('updatedByName' in d) || (d.updatedByName is string && d.updatedByName.size() <= 80)) &&
              d.updatedAtMillis is int && d.updatedAtMillis > 0;

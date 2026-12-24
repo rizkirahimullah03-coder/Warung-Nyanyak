@@ -1649,12 +1649,14 @@ private fun WarungAuthenticatedShell(
                                                 onDeleteBon = { inv ->
                                                     invoiceViewModel.deleteInvoice(inv)
                                                 },
-                                                onSaveBonBankSettings = { bankName, accNum, accOwner, onSuccess ->
+                                                onSaveBonBankSettings = { bankName, accNum, accOwner, sigBase64, sigLabel, onSuccess ->
                                                     invoiceViewModel.saveBankSettings(
                                                         cabangId = selectedCabangId,
                                                         bankName = bankName,
                                                         accountNumber = accNum,
                                                         accountOwner = accOwner,
+                                                        ownerSignatureBase64 = sigBase64,
+                                                        ownerSignatureLabel = sigLabel,
                                                         onSuccess = onSuccess
                                                     )
                                                 },
@@ -1812,7 +1814,7 @@ private fun WarungAuthenticatedShell(
                             showBonBankDialog = true
                         }
                     } else null,
-                    bonBankSummary = "${bonBankSettings.bankName} • ${bonBankSettings.accountNumber} • a/n ${bonBankSettings.accountOwner}",
+                    bonBankSummary = "${bonBankSettings.bankName} • ${bonBankSettings.accountNumber} • a/n ${bonBankSettings.accountOwner} • ${if (bonBankSettings.hasOwnerSignature) "TTD siap" else "Belum ada TTD"}",
                     cabangList = cabangList,
                     onOpenCabangManager = if (realRole == UserRole.CEO) {
                         {
@@ -2295,12 +2297,14 @@ private fun WarungAuthenticatedShell(
                     branchLabel = selectedCabangLabel,
                     current = bonBankSettings,
                     isSaving = bonIsSaving,
-                    onSave = { bankName, accNum, accOwner ->
+                    onSave = { bankName, accNum, accOwner, sigBase64, sigLabel ->
                         invoiceViewModel.saveBankSettings(
                             cabangId = selectedCabangId,
                             bankName = bankName,
                             accountNumber = accNum,
                             accountOwner = accOwner,
+                            ownerSignatureBase64 = sigBase64,
+                            ownerSignatureLabel = sigLabel,
                             onSuccess = { showBonBankDialog = false }
                         )
                     },

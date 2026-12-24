@@ -611,7 +611,7 @@ fun AccessManagerSheet(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Bon / Faktur (Rekening)", style = MaterialTheme.typography.titleSmall)
+                                Text("Bon / Faktur (Rekening & TTD)", style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     text = bonBankSummary.ifBlank { "Bank Syariah Indonesia • 7363489251 • a/n RAITA JUWITA PUTRI" },
                                     style = MaterialTheme.typography.labelSmall,
@@ -629,7 +629,7 @@ fun AccessManagerSheet(
                                 .heightIn(min = 48.dp)
                                 .testTag("settings_open_bon_bank_button")
                         ) {
-                            Text("Atur Rekening di Bon")
+                            Text("Atur Rekening & TTD Bon")
                         }
                     }
                 }

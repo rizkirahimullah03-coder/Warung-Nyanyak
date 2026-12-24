@@ -193,10 +193,16 @@ class InvoiceRepository(
         cabangId: String,
         bankName: String,
         accountNumber: String,
-        accountOwner: String
+        accountOwner: String,
+        ownerSignatureBase64: String = "",
+        ownerSignatureLabel: String = ""
     ): Result<Unit> {
         val effectiveCabang = cabangId.ifBlank { DEFAULT_CABANG_ID }
         val docId = InvoiceBankSettings.docIdForCabang(effectiveCabang)
+        val cleanSig = ownerSignatureBase64.trim()
+        if (cleanSig.length > 160_000) {
+            return Result.failure(Exception("Ukuran tanda tangan terlalu besar. Pilih gambar lain."))
+        }
         return try {
             val email = requireEmail()
             val payload = hashMapOf<String, Any?>(
@@ -205,6 +211,8 @@ class InvoiceRepository(
                 "bankName" to bankName.trim().take(80),
                 "accountNumber" to accountNumber.trim().take(50),
                 "accountOwner" to accountOwner.trim().take(100),
+                "ownerSignatureBase64" to cleanSig,
+                "ownerSignatureLabel" to ownerSignatureLabel.trim().take(80),
                 "updatedByEmail" to email,
                 "updatedByName" to currentName(),
                 "updatedAtMillis" to System.currentTimeMillis(),

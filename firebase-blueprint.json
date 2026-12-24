@@ -340,6 +340,8 @@
         "bankName": { "type": "string" },
         "accountNumber": { "type": "string" },
         "accountOwner": { "type": "string" },
+        "ownerSignatureBase64": { "type": "string" },
+        "ownerSignatureLabel": { "type": "string" },
         "updatedByEmail": { "type": "string" },
         "updatedByName": { "type": "string" },
         "updatedAtMillis": { "type": "integer" },

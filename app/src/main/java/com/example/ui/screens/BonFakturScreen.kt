@@ -112,7 +112,14 @@ fun BonFakturScreen(
     ) -> Unit,
     onMarkSettled: (InvoiceRecord, PaymentMethod) -> Unit,
     onDeleteInvoice: (InvoiceRecord) -> Unit,
-    onSaveBankSettings: (bankName: String, accountNumber: String, accountOwner: String, onSuccess: () -> Unit) -> Unit,
+    onSaveBankSettings: (
+        bankName: String,
+        accountNumber: String,
+        accountOwner: String,
+        ownerSignatureBase64: String,
+        ownerSignatureLabel: String,
+        onSuccess: () -> Unit
+    ) -> Unit,
     onRefreshNumber: () -> Unit,
     onFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -219,7 +226,7 @@ fun BonFakturScreen(
                     ) {
                         Icon(Icons.Outlined.AccountBalance, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Rekening Bon", maxLines = 1)
+                        Text("Rekening & TTD", maxLines = 1)
                     }
                 }
             }
@@ -426,8 +433,8 @@ fun BonFakturScreen(
             branchLabel = branchLabel,
             current = bankSettings,
             isSaving = isSaving,
-            onSave = { name, num, owner ->
-                onSaveBankSettings(name, num, owner) { showBankDialog = false }
+            onSave = { name, num, owner, sigBase64, sigLabel ->
+                onSaveBankSettings(name, num, owner, sigBase64, sigLabel) { showBankDialog = false }
             },
             onDismiss = { showBankDialog = false }
         )

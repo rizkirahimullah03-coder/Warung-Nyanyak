@@ -241,7 +241,14 @@ fun KelolaScreen(
     ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
     onMarkBonSettled: (com.example.model.InvoiceRecord, PaymentMethod) -> Unit = { _, _ -> },
     onDeleteBon: (com.example.model.InvoiceRecord) -> Unit = {},
-    onSaveBonBankSettings: (bankName: String, accountNumber: String, accountOwner: String, onSuccess: () -> Unit) -> Unit = { _, _, _, _ -> },
+    onSaveBonBankSettings: (
+        bankName: String,
+        accountNumber: String,
+        accountOwner: String,
+        ownerSignatureBase64: String,
+        ownerSignatureLabel: String,
+        onSuccess: () -> Unit
+    ) -> Unit = { _, _, _, _, _, _ -> },
     onRefreshBonNumber: () -> Unit = {},
     onBonFeedback: (String) -> Unit = {},
     onLoadFullMenuPhoto: (suspend (String) -> String?)? = null,

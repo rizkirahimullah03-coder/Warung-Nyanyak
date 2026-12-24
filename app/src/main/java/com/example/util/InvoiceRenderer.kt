@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
@@ -12,6 +13,7 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.util.Base64
 import android.graphics.pdf.PdfDocument
 import android.os.Build
 import android.os.Bundle
@@ -58,6 +60,44 @@ object InvoiceRenderer {
 
     private val grayscaleFilter by lazy {
         ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+    }
+
+    // Converts photographed signatures to crisp black-on-white grayscale (no gray paper tint)
+    private val signatureGrayscaleFilter by lazy {
+        val gray = ColorMatrix().apply { setSaturation(0f) }
+        val contrast = ColorMatrix(
+            floatArrayOf(
+                1.25f, 0f, 0f, 0f, -15f,
+                0f, 1.25f, 0f, 0f, -15f,
+                0f, 0f, 1.25f, 0f, -15f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        gray.postConcat(contrast)
+        ColorMatrixColorFilter(gray)
+    }
+
+    private fun decodeOwnerSignatureBitmap(bank: InvoiceBankSettings): Bitmap? {
+        val raw = bank.ownerSignatureBase64.trim()
+        if (raw.isBlank()) return null
+        return try {
+            val cleaned = raw.substringAfter("base64,", raw).trim()
+            val bytes = Base64.decode(cleaned, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun drawAspectFitBitmap(canvas: Canvas, bitmap: Bitmap, target: RectF, paint: Paint) {
+        val bw = bitmap.width.toFloat().coerceAtLeast(1f)
+        val bh = bitmap.height.toFloat().coerceAtLeast(1f)
+        val scale = minOf(target.width() / bw, target.height() / bh)
+        val dw = bw * scale
+        val dh = bh * scale
+        val left = target.left + (target.width() - dw) / 2f
+        val top = target.top + (target.height() - dh) / 2f
+        canvas.drawBitmap(bitmap, null, RectF(left, top, left + dw, top + dh), paint)
     }
 
     private fun exportsDir(context: Context): File =
@@ -537,7 +577,14 @@ object InvoiceRenderer {
         val rowCount = max(6, items.size)
         val tableTop = orderRowY + 14f
         val headerH = 22f
-        val availForFooter = if (invoice.showBankBox) 142f else 66f
+        val signatureBitmap = decodeOwnerSignatureBitmap(bank)
+        val hasSignature = signatureBitmap != null
+        val availForFooter = when {
+            invoice.showBankBox && hasSignature -> 160f
+            invoice.showBankBox -> 142f
+            hasSignature -> 94f
+            else -> 66f
+        }
         val remainingForRows = (bounds.bottom - tableTop - headerH - availForFooter).coerceAtLeast(rowCount * 22f)
         val rowH = (remainingForRows / rowCount).coerceIn(22f, 34f)
         val tableBottom = tableTop + headerH + rowH * rowCount
@@ -617,15 +664,58 @@ object InvoiceRenderer {
         canvas.drawText("Tanda Terima,", signX, footY + 14f, labelPaint)
         canvas.drawLine(signX, footY + 48f, signX + 106f, footY + 48f, thinLine)
 
-        // Optional note tiny line
+        // Optional owner signature (Hormat Kami) right below Total Rp. box
+        if (signatureBitmap != null) {
+            val sigCx = (x3 + x5) / 2f
+            val sigTop = footY + 33f
+            val sigSmallPaint = Paint(labelPaint).apply {
+                textSize = 7.5f
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("Hormat Kami,", sigCx, sigTop + 6f, sigSmallPaint)
+            val sigPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = signatureGrayscaleFilter
+            }
+            drawAspectFitBitmap(
+                canvas = canvas,
+                bitmap = signatureBitmap,
+                target = RectF(x3 + 4f, sigTop + 8f, x5 - 4f, sigTop + 37f),
+                paint = sigPaint
+            )
+            canvas.drawLine(x3 + 6f, sigTop + 39f, x5 - 6f, sigTop + 39f, thinLine)
+            val ownerLabel = bank.ownerSignatureLabel.ifBlank { bank.accountOwner }
+            if (ownerLabel.isNotBlank()) {
+                val ownerPaint = Paint(labelBold).apply {
+                    textSize = 7.2f
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText(
+                    ellipsize(ownerLabel, ownerPaint, (x5 - x3) - 6f),
+                    sigCx,
+                    sigTop + 48f,
+                    ownerPaint
+                )
+            }
+        }
+
+        // Optional note tiny line (shifted safely clear of signature block)
         if (!isBlankTemplate && invoice.note.isNotBlank()) {
             val notePaint = Paint(labelPaint).apply { textSize = 8f }
-            canvas.drawText(
-                ellipsize("Cat: ${invoice.note}", notePaint, innerW - 120f),
-                x2,
-                footY + 42f,
-                notePaint
-            )
+            if (hasSignature) {
+                canvas.drawText(
+                    ellipsize("Cat: ${invoice.note}", notePaint, (x3 - signX - 8f).coerceAtLeast(60f)),
+                    signX,
+                    footY + 62f,
+                    notePaint
+                )
+            } else {
+                canvas.drawText(
+                    ellipsize("Cat: ${invoice.note}", notePaint, innerW - 120f),
+                    x2,
+                    footY + 42f,
+                    notePaint
+                )
+            }
         }
 
         // Bank box centered at bottom (strictly B&W)
@@ -633,7 +723,8 @@ object InvoiceRenderer {
             val boxW = (innerW * 0.72f).coerceAtMost(240f)
             val boxH = 56f
             val boxL = left + (width - boxW) / 2f
-            val boxT = (footY + 60f).coerceAtMost(bounds.bottom - boxH - 8f)
+            val minBoxOffset = if (hasSignature) 88f else 60f
+            val boxT = (footY + minBoxOffset).coerceAtMost(bounds.bottom - boxH - 8f)
             val boxR = boxL + boxW
             val boxB = boxT + boxH
             canvas.drawRoundRect(RectF(boxL, boxT, boxR, boxB), 4f, 4f, blackLine)
@@ -846,6 +937,45 @@ object InvoiceRenderer {
             canvas.drawRoundRect(boxRect, 8f, 8f, borderPaint)
             canvas.drawText(bank.bankName, margin + 12f, y + 17f, boldP)
             canvas.drawText("No. Rek: ${bank.accountNumber}  •  a/n ${bank.accountOwner}", margin + 12f, y + 34f, textP)
+            y += 48f
+        }
+
+        decodeOwnerSignatureBitmap(bank)?.let { sigBmp ->
+            val sigW = if (isA4) 156f else 134f
+            val sigR = pageW - margin
+            val sigL = sigR - sigW
+            val sigCx = (sigL + sigR) / 2f
+            val sigTop = (y + 18f).coerceAtMost(pageH - 96f)
+            val sigTitlePaint = Paint(mutedP).apply {
+                textAlign = Paint.Align.CENTER
+                textSize = if (isA4) 9.5f else 8.5f
+            }
+            canvas.drawText("Hormat Kami,", sigCx, sigTop + 8f, sigTitlePaint)
+            val sigPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            drawAspectFitBitmap(
+                canvas = canvas,
+                bitmap = sigBmp,
+                target = RectF(sigL + 8f, sigTop + 12f, sigR - 8f, sigTop + 48f),
+                paint = sigPaint
+            )
+            val sigLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#756864")
+                strokeWidth = 0.8f
+            }
+            canvas.drawLine(sigL + 8f, sigTop + 50f, sigR - 8f, sigTop + 50f, sigLinePaint)
+            val ownerLabel = bank.ownerSignatureLabel.ifBlank { bank.accountOwner }
+            if (ownerLabel.isNotBlank()) {
+                val ownerPaint = Paint(boldP).apply {
+                    textAlign = Paint.Align.CENTER
+                    textSize = if (isA4) 9.2f else 8.2f
+                }
+                canvas.drawText(
+                    ellipsize(ownerLabel, ownerPaint, sigW - 10f),
+                    sigCx,
+                    sigTop + 61f,
+                    ownerPaint
+                )
+            }
         }
 
         val footY = pageH - 22f
