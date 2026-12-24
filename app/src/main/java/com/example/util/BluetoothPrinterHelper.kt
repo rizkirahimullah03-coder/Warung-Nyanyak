@@ -276,6 +276,74 @@ object BluetoothPrinterHelper {
         return printBytes(context, printer, payload)
     }
 
+    fun printBonDirect(
+        context: Context,
+        invoice: com.example.model.InvoiceRecord,
+        bank: com.example.model.InvoiceBankSettings,
+        cabang: Cabang? = null
+    ): Result<Unit> {
+        val printer = getSavedPrinter(context)
+            ?: return Result.failure(IllegalStateException("Printer belum terhubung"))
+        val settings = PrinterSettingsManager.load(context).copy(paperWidthMm = 80)
+        val payload = buildBonEscPos(context, invoice, bank, settings, cabang)
+        return printBytes(context, printer, payload)
+    }
+
+    fun buildBonEscPos(
+        context: Context,
+        invoice: com.example.model.InvoiceRecord,
+        bank: com.example.model.InvoiceBankSettings,
+        settings: PrinterSettings = PrinterSettingsManager.load(context).copy(paperWidthMm = 80),
+        cabang: Cabang? = null
+    ): ByteArray {
+        val buf = EscPosBuilder(settings.charWidth)
+        buf.init()
+        buf.appendLogo(context, is80mm = true)
+        buf.appendBranchHeader(cabang, settings, fallbackBranchName = invoice.cabangName)
+        buf.divider()
+        buf.centerBold("BON / FAKTUR")
+        buf.pair("No. Bon", invoice.invoiceNumber)
+        buf.pair("Tanggal", Formatters.formatDateIndonesian(invoice.dateKey))
+        buf.pair("Kepada", invoice.customerName)
+        if (invoice.customerAddress.isNotBlank()) buf.left("Alamat: ${invoice.customerAddress}")
+        buf.pairBold("Status", invoice.statusEnum.label)
+        if (invoice.isSettled && invoice.paymentMethod.isNotBlank()) {
+            buf.pair("Metode", invoice.paymentMethod)
+        } else if (invoice.dueDateKey.isNotBlank()) {
+            buf.pair("Jatuh Tempo", Formatters.formatDateIndonesian(invoice.dueDateKey))
+        }
+        buf.divider()
+        invoice.parseItems().forEach { item ->
+            buf.left(item.name)
+            buf.pair(
+                "  ${item.safeQty} x ${Formatters.formatRupiah(item.safeUnitPrice, withPrefix = false)}",
+                Formatters.formatRupiah(item.lineTotal)
+            )
+        }
+        buf.divider()
+        buf.pair("Subtotal", Formatters.formatRupiah(invoice.subtotal))
+        if (invoice.discountAmount > 0L) {
+            buf.pair("Diskon", "-${Formatters.formatRupiah(invoice.discountAmount)}")
+        }
+        buf.pairBold("TOTAL", Formatters.formatRupiah(invoice.totalAmount))
+        if (invoice.note.isNotBlank()) {
+            buf.divider()
+            buf.left("Ket: ${invoice.note}")
+        }
+        if (invoice.showBankBox) {
+            buf.divider()
+            buf.centerBold(bank.bankName.ifBlank { com.example.model.InvoiceBankSettings.DEFAULT_BANK_NAME })
+            buf.centerBold("No. Rek: ${bank.accountNumber.ifBlank { com.example.model.InvoiceBankSettings.DEFAULT_ACCOUNT_NUMBER }}")
+            buf.center("a/n ${bank.accountOwner.ifBlank { com.example.model.InvoiceBankSettings.DEFAULT_ACCOUNT_OWNER }}")
+        }
+        buf.divider()
+        buf.center("Cetak: ${nowDisplay()}")
+        buf.center("Terima kasih!")
+        buf.feed(3)
+        if (settings.autoCut) buf.cutPaper()
+        return buf.toByteArray()
+    }
+
     @SuppressLint("MissingPermission")
     private fun openPrinterSocket(device: BluetoothDevice): BluetoothSocket {
         val primary = try {

@@ -80,6 +80,7 @@ import com.example.util.Formatters
 
 enum class KelolaSubTab(val label: String) {
     TUTUP_KAS("Tutup Kas"),
+    BON_FAKTUR("Bon / Faktur"),
     UANG_LACI("Uang Laci"),
     MENU_PRODUK("Menu Produk"),
     KASBON("Kasbon & Utang"),
@@ -216,12 +217,40 @@ fun KelolaScreen(
     interBranchTransfers: List<InterBranchTransfer> = emptyList(),
     onOpenInterBranchTransfer: (() -> Unit)? = null,
     onSettleInterBranchTransfer: ((InterBranchTransfer) -> Unit)? = null,
+    bonInvoices: List<com.example.model.InvoiceRecord> = emptyList(),
+    bonBankSettings: com.example.model.InvoiceBankSettings = com.example.model.InvoiceBankSettings.defaults(),
+    bonSuggestedNumber: String = "",
+    bonPrefillDraft: com.example.model.InvoiceRecord? = null,
+    onConsumeBonPrefillDraft: () -> Unit = {},
+    bonIsSaving: Boolean = false,
+    onSaveBon: (
+        existing: com.example.model.InvoiceRecord?,
+        invoiceNumber: String,
+        dateKey: String,
+        customerName: String,
+        customerAddress: String,
+        items: List<com.example.model.InvoiceItem>,
+        discountAmount: Long,
+        note: String,
+        showBankBox: Boolean,
+        status: com.example.model.InvoiceStatus,
+        paymentMethod: PaymentMethod,
+        dueDateKey: String,
+        sourceOrderId: String,
+        onSaved: (com.example.model.InvoiceRecord) -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+    onMarkBonSettled: (com.example.model.InvoiceRecord, PaymentMethod) -> Unit = { _, _ -> },
+    onDeleteBon: (com.example.model.InvoiceRecord) -> Unit = {},
+    onSaveBonBankSettings: (bankName: String, accountNumber: String, accountOwner: String, onSuccess: () -> Unit) -> Unit = { _, _, _, _ -> },
+    onRefreshBonNumber: () -> Unit = {},
+    onBonFeedback: (String) -> Unit = {},
+    selectedCabang: com.example.model.Cabang? = null,
     modifier: Modifier = Modifier
 ) {
     val allowedTabs = remember(userRole) {
         KelolaSubTab.entries.filter { tab ->
             when (tab) {
-                KelolaSubTab.TUTUP_KAS -> true
+                KelolaSubTab.TUTUP_KAS, KelolaSubTab.BON_FAKTUR -> true
                 KelolaSubTab.UANG_LACI, KelolaSubTab.KASBON, KelolaSubTab.PINDAH_PRIBADI -> userRole.canManageDebtsAndTransfers
                 KelolaSubTab.MENU_PRODUK, KelolaSubTab.KATEGORI -> userRole.canManageCategoriesAndPlatforms
                 KelolaSubTab.LOG_AKTIVITAS -> userRole.canViewActivityLogs
@@ -374,6 +403,27 @@ fun KelolaScreen(
                 onAddToDrawer = if (userRole.canManageDebtsAndTransfers) onAddToDrawer else null,
                 onTakeFromDrawer = if (userRole.canManageDebtsAndTransfers) onTakeFromDrawer else null,
                 branchName = branchName
+            )
+
+            KelolaSubTab.BON_FAKTUR -> BonFakturScreen(
+                userRole = userRole,
+                isStaffModeActive = isStaffModeActive,
+                branchLabel = branchName,
+                cabang = selectedCabang,
+                invoices = bonInvoices,
+                debts = debts,
+                menus = menus,
+                bankSettings = bonBankSettings,
+                suggestedInvoiceNumber = bonSuggestedNumber,
+                pendingPrefillDraft = bonPrefillDraft,
+                onConsumePrefillDraft = onConsumeBonPrefillDraft,
+                isSaving = bonIsSaving,
+                onSaveInvoice = onSaveBon,
+                onMarkSettled = onMarkBonSettled,
+                onDeleteInvoice = onDeleteBon,
+                onSaveBankSettings = onSaveBonBankSettings,
+                onRefreshNumber = onRefreshBonNumber,
+                onFeedback = onBonFeedback
             )
 
             KelolaSubTab.UANG_LACI -> UangLaciSection(

@@ -128,6 +128,7 @@ import com.example.auth.StaffBiometricHelper
 import com.example.auth.StaffModeManager
 import com.example.auth.authStateFlow
 import com.example.auth.signOut
+import com.example.data.InvoiceRepository
 import com.example.data.PosRepository
 import com.example.data.WarungRepository
 import com.example.messaging.NotificationHelper
@@ -144,7 +145,9 @@ import com.example.model.UiState
 import com.example.model.UserRole
 import com.example.model.WarungNotification
 import com.example.model.WarungTransaction
+import com.example.model.InvoiceRecord
 import com.example.ui.components.AccessManagerSheet
+import com.example.ui.components.BonBankSettingsDialog
 import com.example.ui.components.CabangManagerDialog
 import com.example.ui.components.DrawerInitialModalDialog
 import com.example.ui.components.DrawerMovementDialog
@@ -189,6 +192,7 @@ import com.example.util.PrinterSettingsManager
 import com.example.util.ReceiptImageHelper
 import com.example.viewmodel.BranchAnalytics
 import com.example.viewmodel.HistoryTypeFilter
+import com.example.viewmodel.InvoiceViewModel
 import com.example.viewmodel.PosAnalytics
 import com.example.viewmodel.PosViewModel
 import com.example.viewmodel.WarungViewModel
@@ -334,6 +338,24 @@ private fun WarungAuthenticatedShell(
         }
     )
 
+    val invoiceViewModel: InvoiceViewModel = viewModel(
+        key = "bon_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY tidak ditemukan"
+                }
+                val db = WarungRepository.createOfflineReadyFirestore(app)
+                InvoiceViewModel(
+                    repository = InvoiceRepository(db),
+                    accessStatusFlow = viewModel.accessStatus,
+                    selectedCabangIdFlow = viewModel.selectedCabangId,
+                    selectedCabangNameFlow = viewModel.selectedCabangLabel
+                )
+            }
+        }
+    )
+
     // Otomatis sembunyikan saldo ketika aplikasi ditutup atau masuk background
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -386,6 +408,12 @@ private fun WarungAuthenticatedShell(
     val salesOrders by posViewModel.salesOrdersState.collectAsStateWithLifecycle()
     val cartItems by posViewModel.cartItems.collectAsStateWithLifecycle()
     val editingDraftOrder by posViewModel.editingDraftOrder.collectAsStateWithLifecycle()
+
+    val bonInvoices by invoiceViewModel.invoices.collectAsStateWithLifecycle()
+    val bonBankSettings by invoiceViewModel.bankSettings.collectAsStateWithLifecycle()
+    val bonSuggestedNumber by invoiceViewModel.suggestedNumber.collectAsStateWithLifecycle()
+    val bonIsSaving by invoiceViewModel.isSaving.collectAsStateWithLifecycle()
+    val bonActionMessage by invoiceViewModel.actionMessage.collectAsStateWithLifecycle()
 
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val typeFilter by viewModel.typeFilter.collectAsStateWithLifecycle()
@@ -506,6 +534,8 @@ private fun WarungAuthenticatedShell(
             var justPaidOrder by remember { mutableStateOf<SalesOrder?>(null) }
             var isKasirFullscreen by remember { mutableStateOf(false) }
             var showPrinterSettingsDialog by remember { mutableStateOf(false) }
+            var showBonBankDialog by remember { mutableStateOf(false) }
+            var pendingBonPrefillDraft by remember { mutableStateOf<InvoiceRecord?>(null) }
             var showDrawerInitialDialog by remember { mutableStateOf(false) }
             var activeDrawerMovementKind by remember { mutableStateOf<DrawerMovementKind?>(null) }
             var unprintedOrderBanner by remember { mutableStateOf<SalesOrder?>(null) }
@@ -599,6 +629,12 @@ private fun WarungAuthenticatedShell(
                 val msg = posActionMessage ?: return@LaunchedEffect
                 snackbarHostState.showSnackbar(msg)
                 posViewModel.clearMessage()
+            }
+
+            LaunchedEffect(bonActionMessage) {
+                val msg = bonActionMessage ?: return@LaunchedEffect
+                snackbarHostState.showSnackbar(msg)
+                invoiceViewModel.clearMessage()
             }
 
             val navigateTo: (String) -> Unit = { route ->
@@ -1174,7 +1210,7 @@ private fun WarungAuthenticatedShell(
                                                 onSeeAllHistory = { navigateTo(ROUTE_TRANSAKSI) },
                                                 onOpenKasir = { navigateTo(ROUTE_KASIR) },
                                                 onOpenKelolaTab = { sub ->
-                                                    kelolaSubTab = if (isStaffModeActive) KelolaSubTab.TUTUP_KAS else sub
+                                                    kelolaSubTab = if (isStaffModeActive && sub != KelolaSubTab.BON_FAKTUR) KelolaSubTab.TUTUP_KAS else sub
                                                     navigateTo(ROUTE_LAINNYA)
                                                 },
                                                 uangLaciBalance = uangLaciBalance,
@@ -1550,7 +1586,55 @@ private fun WarungAuthenticatedShell(
                                                 onOpenInterBranchTransfer = { showTransferCabangDialog = true },
                                                 onSettleInterBranchTransfer = if (!isStaffModeActive && (realRole == UserRole.CEO || realRole == UserRole.OWNER)) {
                                                     viewModel::settleInterBranchTransfer
-                                                } else null
+                                                } else null,
+                                                bonInvoices = if (isStaffModeActive) emptyList() else bonInvoices,
+                                                bonBankSettings = bonBankSettings,
+                                                bonSuggestedNumber = bonSuggestedNumber,
+                                                bonPrefillDraft = pendingBonPrefillDraft,
+                                                onConsumeBonPrefillDraft = { pendingBonPrefillDraft = null },
+                                                bonIsSaving = bonIsSaving,
+                                                onSaveBon = { existing, invNum, dKey, cust, addr, items, disc, note, showBank, st, pm, due, srcOrder, onSaved ->
+                                                    invoiceViewModel.saveInvoice(
+                                                        existing = existing,
+                                                        invoiceNumber = invNum,
+                                                        dateKey = dKey,
+                                                        customerName = cust,
+                                                        customerAddress = addr,
+                                                        items = items,
+                                                        discountAmount = disc,
+                                                        note = note,
+                                                        showBankBox = showBank,
+                                                        status = st,
+                                                        paymentMethod = pm,
+                                                        dueDateKey = due,
+                                                        sourceOrderId = srcOrder,
+                                                        actorRole = role,
+                                                        viaStaffMode = isStaffModeActive,
+                                                        onSaved = onSaved
+                                                    )
+                                                },
+                                                onMarkBonSettled = { inv, pm ->
+                                                    invoiceViewModel.markSettled(inv, pm, role)
+                                                },
+                                                onDeleteBon = { inv ->
+                                                    invoiceViewModel.deleteInvoice(inv)
+                                                },
+                                                onSaveBonBankSettings = { bankName, accNum, accOwner, onSuccess ->
+                                                    invoiceViewModel.saveBankSettings(
+                                                        cabangId = selectedCabangId,
+                                                        bankName = bankName,
+                                                        accountNumber = accNum,
+                                                        accountOwner = accOwner,
+                                                        onSuccess = onSuccess
+                                                    )
+                                                },
+                                                onRefreshBonNumber = {
+                                                    invoiceViewModel.refreshNextInvoiceNumber(currentTodayKey)
+                                                },
+                                                onBonFeedback = { msg ->
+                                                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                                                },
+                                                selectedCabang = selectedCabang
                                             )
                                         }
                                     }
@@ -1689,6 +1773,13 @@ private fun WarungAuthenticatedShell(
                         showAccessSheet = false
                         showPrinterSettingsDialog = true
                     },
+                    onOpenBonBankSettings = if (realRole == UserRole.CEO || realRole == UserRole.OWNER) {
+                        {
+                            showAccessSheet = false
+                            showBonBankDialog = true
+                        }
+                    } else null,
+                    bonBankSummary = "${bonBankSettings.bankName} • ${bonBankSettings.accountNumber} • a/n ${bonBankSettings.accountOwner}",
                     cabangList = cabangList,
                     onOpenCabangManager = if (realRole == UserRole.CEO) {
                         {
@@ -1938,6 +2029,22 @@ private fun WarungAuthenticatedShell(
                     onViewOrderLampiran = { order ->
                         viewingOrderLampiran = order
                     },
+                    onCreateBonFromOrder = { order ->
+                        showKasirOrdersSheet = false
+                        scope.launch {
+                            val nextNum = invoiceViewModel.getNextInvoiceNumberNow(
+                                cabangId = order.effectiveCabangId,
+                                dateKey = order.dateKey.ifBlank { currentTodayKey }
+                            )
+                            pendingBonPrefillDraft = InvoiceRecord.fromSalesOrder(
+                                order = order,
+                                nextInvoiceNumber = nextNum,
+                                cabangNameFallback = selectedCabangLabel
+                            )
+                            kelolaSubTab = KelolaSubTab.BON_FAKTUR
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                    },
                     onDismiss = { showKasirOrdersSheet = false }
                 )
             }
@@ -2147,6 +2254,24 @@ private fun WarungAuthenticatedShell(
             if (showPrinterSettingsDialog) {
                 PrinterSettingsDialog(
                     onDismiss = { showPrinterSettingsDialog = false }
+                )
+            }
+
+            if (showBonBankDialog && !isStaffModeActive && (realRole == UserRole.CEO || realRole == UserRole.OWNER)) {
+                BonBankSettingsDialog(
+                    branchLabel = selectedCabangLabel,
+                    current = bonBankSettings,
+                    isSaving = bonIsSaving,
+                    onSave = { bankName, accNum, accOwner ->
+                        invoiceViewModel.saveBankSettings(
+                            cabangId = selectedCabangId,
+                            bankName = bankName,
+                            accountNumber = accNum,
+                            accountOwner = accOwner,
+                            onSuccess = { showBonBankDialog = false }
+                        )
+                    },
+                    onDismiss = { showBonBankDialog = false }
                 )
             }
 

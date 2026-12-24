@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +71,7 @@ fun KasirOrdersSheet(
     onPrintOrder: (SalesOrder) -> Unit,
     onCancelOrReturnOrder: (order: SalesOrder, status: OrderStatus, reason: String) -> Unit,
     onViewOrderLampiran: ((SalesOrder) -> Unit)? = null,
+    onCreateBonFromOrder: ((SalesOrder) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val palette = LocalWarungColors.current
@@ -278,15 +280,34 @@ fun KasirOrdersSheet(
                                 ) {
                                     when (order.orderStatusEnum) {
                                         OrderStatus.DRAFT -> {
-                                            Button(
-                                                onClick = { onResumeDraft(order) },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .heightIn(min = 48.dp)
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Lanjutkan di Kasir")
+                                                Button(
+                                                    onClick = { onResumeDraft(order) },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = 48.dp)
+                                                ) {
+                                                    Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text("Lanjutkan")
+                                                }
+                                                if (onCreateBonFromOrder != null) {
+                                                    OutlinedButton(
+                                                        onClick = { onCreateBonFromOrder(order) },
+                                                        colors = secondaryOutlinedColors(),
+                                                        border = secondaryOutlinedBorder(),
+                                                        modifier = Modifier
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("jadikan_bon_draft_${order.id}")
+                                                    ) {
+                                                        Icon(Icons.Outlined.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text("Jadikan Bon")
+                                                    }
+                                                }
                                             }
                                         }
                                         OrderStatus.PAID -> {
@@ -333,6 +354,21 @@ fun KasirOrdersSheet(
                                             }
                                         }
                                         else -> Unit
+                                    }
+                                }
+                                if (onCreateBonFromOrder != null && order.orderStatusEnum == OrderStatus.PAID) {
+                                    OutlinedButton(
+                                        onClick = { onCreateBonFromOrder(order) },
+                                        colors = secondaryOutlinedColors(),
+                                        border = secondaryOutlinedBorder(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("jadikan_bon_paid_${order.id}")
+                                    ) {
+                                        Icon(Icons.Outlined.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Jadikan Bon / Faktur")
                                     }
                                 }
                             }

@@ -1519,4 +1519,104 @@ test("Multi-Cabang: Staf Cabang 2 cannot read/write Cabang 1, single-branch Owne
   );
 });
 
+test("Bon / Faktur (invoices, bon_counters, bon_bank) enforces role & branch isolation", async () => {
+  const { ceo, owner, staf, stranger } = await setupRoles();
+  const today = jakartaTodayKey();
+  const past = new Date(Date.now() - 5000);
+
+  const makeInv = (cabangId, uid, email, role, extra = {}) => ({
+    warungId: "warung_nyanyak",
+    cabangId,
+    cabangName: cabangId === "cabang_1" ? "Cabang 1" : "Cabang 2",
+    invoiceNumber: "WN-C1-2026-0001",
+    dateKey: today,
+    customerName: "Bu Ani",
+    customerAddress: "Jl. Mawar No. 5",
+    itemsJson: JSON.stringify([{ name: "Nasi Uduk", qty: 2, unitPrice: 15000 }]),
+    subtotal: 30000,
+    discountAmount: 0,
+    totalAmount: 30000,
+    note: "",
+    showBankBox: true,
+    status: "BELUM_LUNAS",
+    paymentMethod: "",
+    dueDateKey: "",
+    linkedDebtId: "",
+    linkedTransactionId: "",
+    sourceOrderId: "",
+    settledAtMillis: 0,
+    viaStaffMode: false,
+    createdByUid: uid,
+    createdByEmail: email,
+    createdByName: role,
+    createdByRole: role,
+    createdAtMillis: Date.now() - 500,
+    updatedAtMillis: Date.now() - 500,
+    createdAt: past,
+    updatedAt: past,
+    ...extra,
+  });
+
+  const bankDoc = {
+    warungId: "warung_nyanyak",
+    cabangId: "cabang_1",
+    bankName: "Bank Syariah Indonesia",
+    accountNumber: "7363489251",
+    accountOwner: "RAITA JUWITA PUTRI",
+    updatedByEmail: CEO_EMAIL,
+    updatedByName: "Rizki CEO",
+    updatedAtMillis: Date.now() - 500,
+    updatedAt: past,
+  };
+  await assertSucceeds(ceo.collection("warung_settings").doc("bon_bank_cabang_1").set(bankDoc));
+  await assertSucceeds(staf.collection("warung_settings").doc("bon_bank_cabang_1").get());
+  await assertFails(staf.collection("warung_settings").doc("bon_bank_cabang_1").set({
+    ...bankDoc,
+    updatedByEmail: STAF_EMAIL,
+  }));
+  await assertFails(stranger.collection("warung_settings").doc("bon_bank_cabang_1").get());
+
+  await assertSucceeds(staf.collection("bon_counters").doc("cabang_1_2026").set({
+    warungId: "warung_nyanyak",
+    cabangId: "cabang_1",
+    year: 2026,
+    lastSeq: 1,
+    updatedAt: past,
+  }));
+  await assertFails(staf.collection("bon_counters").doc("cabang_1_2026").update({
+    lastSeq: 5,
+    updatedAt: past,
+  }));
+  await assertSucceeds(owner.collection("bon_counters").doc("cabang_1_2026").update({
+    lastSeq: 2,
+    updatedAt: past,
+  }));
+  await assertFails(staf.collection("bon_counters").get());
+
+  await assertSucceeds(
+    staf.collection("invoices").doc("inv_staf_1").set(makeInv("cabang_1", STAF_UID, STAF_EMAIL, "STAF"))
+  );
+  await assertFails(staf.collection("invoices").doc("inv_staf_1").get());
+  await assertFails(staf.collection("invoices").get());
+  await assertFails(staf.collection("invoices").doc("inv_staf_1").update({ note: "hack", updatedAt: past }));
+  await assertFails(staf.collection("invoices").doc("inv_staf_1").delete());
+  await assertFails(
+    staf.collection("invoices").doc("inv_staf_old").set(
+      makeInv("cabang_1", STAF_UID, STAF_EMAIL, "STAF", { dateKey: "2024-01-01" })
+    )
+  );
+
+  await assertSucceeds(owner.collection("invoices").doc("inv_staf_1").get());
+  await assertSucceeds(owner.collection("invoices").doc("inv_staf_1").update({
+    status: "LUNAS",
+    paymentMethod: "Transfer",
+    linkedTransactionId: "tx_bon_1",
+    settledAtMillis: Date.now(),
+    updatedAtMillis: Date.now(),
+    updatedAt: past,
+  }));
+  await assertSucceeds(owner.collection("invoices").doc("inv_staf_1").delete());
+  await assertFails(stranger.collection("invoices").doc("inv_staf_1").get());
+});
+
 

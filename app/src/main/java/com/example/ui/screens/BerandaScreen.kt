@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CreditScore
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LockClock
@@ -704,6 +705,12 @@ fun BerandaScreen(
                         modifier = Modifier.weight(1f)
                     )
                     QuickShortcutButton(
+                        label = "Buat Bon",
+                        icon = Icons.Outlined.Description,
+                        onClick = { onOpenKelolaTab(KelolaSubTab.BON_FAKTUR) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickShortcutButton(
                         label = "Tutup Kas",
                         icon = Icons.Outlined.LockClock,
                         onClick = { onOpenKelolaTab(KelolaSubTab.TUTUP_KAS) },
@@ -720,6 +727,12 @@ fun BerandaScreen(
                             label = "Kasir",
                             icon = Icons.Outlined.PointOfSale,
                             onClick = onOpenKasir,
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickShortcutButton(
+                            label = "Buat Bon",
+                            icon = Icons.Outlined.Description,
+                            onClick = { onOpenKelolaTab(KelolaSubTab.BON_FAKTUR) },
                             modifier = Modifier.weight(1f)
                         )
                         QuickShortcutButton(

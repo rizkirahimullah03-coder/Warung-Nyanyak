@@ -291,6 +291,73 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["warungId", "receiptNumber", "status", "orderType", "itemsJson", "subtotal", "discountAmount", "finalTotal", "paidAmount", "paymentMethod", "cashierUid", "cashierEmail", "cashierName", "dateKey", "orderAtMillis", "createdAt", "updatedAt"]
+    },
+    "InvoiceRecord": {
+      "title": "InvoiceRecord",
+      "description": "Bon / Faktur Warung Nyanyak per cabang dengan status Lunas atau Belum Lunas.",
+      "type": "object",
+      "properties": {
+        "warungId": { "type": "string" },
+        "cabangId": { "type": "string" },
+        "cabangName": { "type": "string" },
+        "invoiceNumber": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerAddress": { "type": "string" },
+        "itemsJson": { "type": "string" },
+        "subtotal": { "type": "integer" },
+        "discountAmount": { "type": "integer" },
+        "totalAmount": { "type": "integer" },
+        "note": { "type": "string" },
+        "showBankBox": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["BELUM_LUNAS", "LUNAS"] },
+        "paymentMethod": { "type": "string" },
+        "dueDateKey": { "type": "string" },
+        "linkedDebtId": { "type": "string" },
+        "linkedTransactionId": { "type": "string" },
+        "sourceOrderId": { "type": "string" },
+        "settledAtMillis": { "type": "integer" },
+        "viaStaffMode": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdByEmail": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "createdByRole": { "type": "string", "enum": ["CEO", "OWNER", "STAF"] },
+        "createdAtMillis": { "type": "integer" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warungId", "cabangId", "invoiceNumber", "dateKey", "customerName", "itemsJson", "subtotal", "discountAmount", "totalAmount", "showBankBox", "status", "createdByUid", "createdByEmail", "createdByName", "createdByRole", "createdAtMillis", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "InvoiceBankSettings": {
+      "title": "InvoiceBankSettings",
+      "description": "Pengaturan rekening bank yang tampil di Bon per cabang.",
+      "type": "object",
+      "properties": {
+        "warungId": { "type": "string" },
+        "cabangId": { "type": "string" },
+        "bankName": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "accountOwner": { "type": "string" },
+        "updatedByEmail": { "type": "string" },
+        "updatedByName": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warungId", "cabangId", "bankName", "accountNumber", "accountOwner", "updatedByEmail", "updatedAtMillis", "updatedAt"]
+    },
+    "InvoiceCounter": {
+      "title": "InvoiceCounter",
+      "description": "Nomor urut otomatis Bon / Faktur per cabang per tahun.",
+      "type": "object",
+      "properties": {
+        "warungId": { "type": "string" },
+        "cabangId": { "type": "string" },
+        "year": { "type": "integer" },
+        "lastSeq": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warungId", "cabangId", "year", "lastSeq", "updatedAt"]
     }
   },
   "firestore": {
@@ -349,6 +416,18 @@
     "/sales_orders/{orderId}": {
       "schema": { "$ref": "#/entities/SalesOrder" },
       "description": "Transaksi pesanan kasir, draft, dan riwayat penjualan."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/InvoiceRecord" },
+      "description": "Bon / Faktur Warung Nyanyak per cabang. Staf hanya dapat membuat baru, CEO/Owner mengelola penuh."
+    },
+    "/bon_counters/{counterId}": {
+      "schema": { "$ref": "#/entities/InvoiceCounter" },
+      "description": "Nomor urut otomatis Bon / Faktur per cabang per tahun."
+    },
+    "/warung_settings/{docId}": {
+      "schema": { "$ref": "#/entities/InvoiceBankSettings" },
+      "description": "Pengaturan QRIS, modal awal laci, dan rekening bank Bon per cabang."
     }
   }
 }

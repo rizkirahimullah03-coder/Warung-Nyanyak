@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Badge
@@ -133,6 +134,8 @@ fun AccessManagerSheet(
     orderSuccessMusicEnabled: Boolean = true,
     onToggleOrderSuccessMusic: ((Boolean) -> Unit)? = null,
     onOpenPrinterSettings: (() -> Unit)? = null,
+    onOpenBonBankSettings: (() -> Unit)? = null,
+    bonBankSummary: String = "",
     cabangList: List<Cabang> = emptyList(),
     onOpenCabangManager: (() -> Unit)? = null,
     onSaveUserRoleWithBranches: ((email: String, displayName: String, role: UserRole, active: Boolean, cabangIds: List<String>) -> Unit)? = null,
@@ -547,6 +550,52 @@ fun AccessManagerSheet(
                             Icon(Icons.Outlined.Print, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Pengaturan Printer")
+                        }
+                    }
+                }
+            }
+
+            if (onOpenBonBankSettings != null && (currentRole == UserRole.CEO || currentRole == UserRole.OWNER)) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountBalance,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Bon / Faktur (Rekening)", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = bonBankSummary.ifBlank { "Bank Syariah Indonesia • 7363489251 • a/n RAITA JUWITA PUTRI" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onOpenBonBankSettings,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = secondaryOutlinedColors(),
+                            border = secondaryOutlinedBorder(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_open_bon_bank_button")
+                        ) {
+                            Text("Atur Rekening di Bon")
                         }
                     }
                 }
