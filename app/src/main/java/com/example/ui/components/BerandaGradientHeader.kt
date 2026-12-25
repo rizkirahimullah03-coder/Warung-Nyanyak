@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.DropdownMenu
@@ -71,7 +72,8 @@ data class BerandaHeaderState(
     val isStaffModeActive: Boolean,
     val onExitAction: () -> Unit,
     val exitContentDescription: String,
-    val exitTestTag: String
+    val exitTestTag: String,
+    val onOpenDrawer: (() -> Unit)? = null
 )
 
 /**
@@ -85,6 +87,7 @@ fun BerandaGradientHeaderContent(
     modifier: Modifier = Modifier
 ) {
     var showBranchMenu by remember { mutableStateOf(false) }
+    val onHeaderFg = MaterialTheme.colorScheme.onPrimary
 
     Column(
         modifier = modifier
@@ -93,7 +96,7 @@ fun BerandaGradientHeaderContent(
             .padding(top = 10.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // BARIS ATAS: logo Warung Nyanyak asli di lencana putih + "Warung Nyanyak" (kiri), lonceng + keluar (kanan)
+        // BARIS ATAS: menu samping (HP), logo Warung Nyanyak + "Warung Nyanyak" (kiri), lonceng + keluar (kanan)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -101,14 +104,27 @@ fun BerandaGradientHeaderContent(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
+                if (state.onOpenDrawer != null) {
+                    IconButton(
+                        onClick = state.onOpenDrawer,
+                        modifier = Modifier.testTag("open_side_drawer_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Menu,
+                            contentDescription = "Buka menu samping",
+                            tint = onHeaderFg,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = PutihBersih,
                     shadowElevation = 2.dp,
-                    border = BorderStroke(1.dp, NyanyakPalette.SoftGold.copy(alpha = 0.7f)),
+                    border = BorderStroke(1.dp, com.example.ui.theme.LocalWarungColors.current.goldAccent.copy(alpha = 0.7f)),
                     modifier = Modifier
                         .size(38.dp)
                         .testTag("topbar_warung_logo")
@@ -130,7 +146,7 @@ fun BerandaGradientHeaderContent(
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold
                     ),
-                    color = PutihBersih,
+                    color = onHeaderFg,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -153,7 +169,7 @@ fun BerandaGradientHeaderContent(
                                 } else {
                                     "Notifikasi"
                                 },
-                                tint = PutihBersih,
+                                tint = onHeaderFg,
                                 modifier = Modifier.size(25.dp)
                             )
                             if (state.unreadNotificationCount > 0) {
@@ -177,7 +193,7 @@ fun BerandaGradientHeaderContent(
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.Logout,
                         contentDescription = state.exitContentDescription,
-                        tint = PutihBersih,
+                        tint = onHeaderFg,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -213,7 +229,7 @@ fun BerandaGradientHeaderContent(
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = PutihBersih,
+                            color = onHeaderFg,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -232,7 +248,7 @@ fun BerandaGradientHeaderContent(
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Medium
                             ),
-                            color = PutihBersih.copy(alpha = 0.86f),
+                            color = onHeaderFg.copy(alpha = 0.86f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -240,7 +256,7 @@ fun BerandaGradientHeaderContent(
                             Icon(
                                 imageVector = Icons.Outlined.KeyboardArrowDown,
                                 contentDescription = "Pilih cabang",
-                                tint = PutihBersih.copy(alpha = 0.86f),
+                                tint = onHeaderFg.copy(alpha = 0.86f),
                                 modifier = Modifier.size(16.dp)
                             )
                         }

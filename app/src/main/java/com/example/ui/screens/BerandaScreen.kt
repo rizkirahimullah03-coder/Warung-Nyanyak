@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.Cabang
+import com.example.model.DashboardKpiSummary
 import com.example.model.DrawerMovement
 import com.example.model.PaymentMethod
 import com.example.model.UserRole
@@ -133,6 +134,7 @@ fun BerandaScreen(
     onOpenWalletDayTransactions: ((String, PaymentMethod?) -> Unit)? = null,
     headerState: BerandaHeaderState? = null,
     todayDateKey: String = Formatters.todayDateKey(),
+    dashboardKpi: DashboardKpiSummary? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -628,6 +630,58 @@ fun BerandaScreen(
             }
         }
 
+        // Ringkasan KPI Dasbor khusus CEO & Owner
+        if (!isStaf && dashboardKpi != null) {
+            item(key = "beranda_kpi_grid") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        KpiMetricCard(
+                            label = "Pesanan Hari Ini",
+                            value = "${dashboardKpi.ordersTodayCount}",
+                            subtitle = "Transaksi lunas",
+                            icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                            testTag = "kpi_orders_today_card",
+                            modifier = Modifier.weight(1f)
+                        )
+                        KpiMetricCard(
+                            label = "Rata-rata Order",
+                            value = if (balancesVisible) Formatters.formatRupiah(dashboardKpi.averageOrderValue) else MASKED_RUPIAH,
+                            subtitle = "Per transaksi kasir",
+                            icon = Icons.Outlined.Payments,
+                            onClick = onToggleBalances,
+                            testTag = "kpi_avg_order_card",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        KpiMetricCard(
+                            label = "Menu Terlaris",
+                            value = dashboardKpi.bestSellerName.ifBlank { "-" },
+                            subtitle = if (dashboardKpi.bestSellerQty > 0) "${dashboardKpi.bestSellerQty} terjual hari ini" else "Belum ada penjualan",
+                            icon = Icons.Outlined.RestaurantMenu,
+                            testTag = "kpi_top_menu_card",
+                            modifier = Modifier.weight(1f)
+                        )
+                        KpiMetricCard(
+                            label = "Terjadwal Hari Ini",
+                            value = "${dashboardKpi.scheduledTodayCount}",
+                            subtitle = "Pesanan aktif",
+                            icon = Icons.Outlined.EventNote,
+                            onClick = { onOpenKelolaTab(KelolaSubTab.PESANAN_TERJADWAL) },
+                            testTag = "kpi_scheduled_today_card",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
         // Dua Tombol Besar + Pemasukan (Hijau Daun) & - Pengeluaran (Merah Bata)
         item {
             Row(
@@ -869,6 +923,73 @@ fun BerandaScreen(
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun KpiMetricCard(
+    label: String,
+    value: String,
+    subtitle: String,
+    icon: ImageVector,
+    testTag: String,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val baseModifier = if (onClick != null) {
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    } else {
+        modifier
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shadowElevation = 1.dp,
+        modifier = baseModifier.testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

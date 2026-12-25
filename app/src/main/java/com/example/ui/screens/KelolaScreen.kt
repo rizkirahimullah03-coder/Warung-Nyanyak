@@ -71,6 +71,13 @@ import com.example.model.TransactionType
 import com.example.model.UserRole
 import com.example.model.WarungCategory
 import com.example.model.WarungTransaction
+import com.example.model.AppThemeSettings
+import com.example.model.CustomerRecord
+import com.example.model.DiscountMode
+import com.example.model.DiscountPromo
+import com.example.model.ReturnRecord
+import com.example.model.StockItem
+import com.example.model.SupplierRecord
 import com.example.ui.components.RoleBadgePill
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
@@ -84,10 +91,16 @@ enum class KelolaSubTab(val label: String) {
     BON_FAKTUR("Bon / Faktur"),
     UANG_LACI("Uang Laci"),
     MENU_PRODUK("Menu Produk"),
+    PELANGGAN("Pelanggan"),
+    SUPPLIER("Supplier"),
+    STOK("Stok (Gudang)"),
+    RETUR("Retur"),
+    DISKON("Diskon"),
     KASBON("Kasbon & Utang"),
     PINDAH_PRIBADI("Pindah & Cairkan"),
     KATEGORI("Kategori & Platform"),
-    LOG_AKTIVITAS("Log Aktivitas")
+    LOG_AKTIVITAS("Log Aktivitas"),
+    PENGATURAN("Pengaturan")
 }
 
 @Composable
@@ -271,6 +284,32 @@ fun KelolaScreen(
     onUpdateScheduledOrderStatus: (com.example.model.ScheduledOrder, com.example.model.ScheduledOrderStatus, PaymentMethod) -> Unit = { _, _, _ -> },
     onCreateBonFromScheduledOrder: (com.example.model.ScheduledOrder) -> Unit = {},
     onScheduledFeedback: (String) -> Unit = {},
+    themeSettings: AppThemeSettings = AppThemeSettings.defaults(),
+    cabangId: String = "",
+    lowPowerMode: Boolean = false,
+    lowPowerAutoNote: String = "",
+    opsIsSaving: Boolean = false,
+    onToggleLowPowerMode: (Boolean) -> Unit = {},
+    onSaveThemeSettings: (AppThemeSettings) -> Unit = {},
+    onResetThemeColors: (Boolean) -> Unit = {},
+    onLoadSampleData: () -> Unit = {},
+    onDownloadBackupJson: () -> Unit = {},
+    onWipeAllData: () -> Unit = {},
+    customers: List<CustomerRecord> = emptyList(),
+    onSaveCustomer: (CustomerRecord?, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    onDeleteCustomer: (String) -> Unit = {},
+    suppliers: List<SupplierRecord> = emptyList(),
+    onSaveSupplier: (SupplierRecord?, String, String, String, Long, String) -> Unit = { _, _, _, _, _, _ -> },
+    onDeleteSupplier: (String) -> Unit = {},
+    stockItems: List<StockItem> = emptyList(),
+    onSaveStockItem: (StockItem?, String, String, Int, Int, String) -> Unit = { _, _, _, _, _, _ -> },
+    onAdjustStockQty: (StockItem, Int) -> Unit = { _, _ -> },
+    onDeleteStockItem: (String) -> Unit = {},
+    returns: List<ReturnRecord> = emptyList(),
+    onRecordReturn: (String, Int, Long, PaymentMethod, String) -> Unit = { _, _, _, _, _ -> },
+    discounts: List<DiscountPromo> = emptyList(),
+    onSaveDiscount: (DiscountPromo?, String, DiscountMode, Long, String, String, String, Boolean) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onDeleteDiscount: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val allowedTabs = remember(userRole) {
@@ -278,7 +317,14 @@ fun KelolaScreen(
             when (tab) {
                 KelolaSubTab.TUTUP_KAS, KelolaSubTab.PESANAN_TERJADWAL, KelolaSubTab.BON_FAKTUR, KelolaSubTab.UANG_LACI -> true
                 KelolaSubTab.KASBON, KelolaSubTab.PINDAH_PRIBADI -> userRole.canManageDebtsAndTransfers
-                KelolaSubTab.MENU_PRODUK, KelolaSubTab.KATEGORI -> userRole.canManageCategoriesAndPlatforms
+                KelolaSubTab.MENU_PRODUK,
+                KelolaSubTab.PELANGGAN,
+                KelolaSubTab.SUPPLIER,
+                KelolaSubTab.STOK,
+                KelolaSubTab.RETUR,
+                KelolaSubTab.DISKON,
+                KelolaSubTab.KATEGORI,
+                KelolaSubTab.PENGATURAN -> userRole.canManageCategoriesAndPlatforms
                 KelolaSubTab.LOG_AKTIVITAS -> userRole.canViewActivityLogs
             }
         }
@@ -318,7 +364,7 @@ fun KelolaScreen(
                             },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = PutihBersih
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                             ),
                             modifier = Modifier.testTag("kelola_tab_${tab.name.lowercase()}")
                         )
@@ -550,7 +596,53 @@ fun KelolaScreen(
                 onUpdatePlatform = onUpdatePlatform
             )
 
+            KelolaSubTab.PELANGGAN -> PelangganSection(
+                customers = customers,
+                invoices = bonInvoices,
+                onSave = onSaveCustomer,
+                onDelete = onDeleteCustomer
+            )
+
+            KelolaSubTab.SUPPLIER -> SupplierSection(
+                suppliers = suppliers,
+                onSave = onSaveSupplier,
+                onDelete = onDeleteSupplier
+            )
+
+            KelolaSubTab.STOK -> StokGudangSection(
+                stockItems = stockItems,
+                onSave = onSaveStockItem,
+                onAdjustQty = onAdjustStockQty,
+                onDelete = onDeleteStockItem
+            )
+
+            KelolaSubTab.RETUR -> ReturBarangSection(
+                returns = returns,
+                onCreateReturn = onRecordReturn
+            )
+
+            KelolaSubTab.DISKON -> DiskonPromoSection(
+                discounts = discounts,
+                onSave = onSaveDiscount,
+                onDelete = onDeleteDiscount
+            )
+
             KelolaSubTab.LOG_AKTIVITAS -> ActivityLogsSection(logs = activityLogs)
+
+            KelolaSubTab.PENGATURAN -> PengaturanSection(
+                userRole = userRole,
+                cabangId = cabangId,
+                currentTheme = themeSettings,
+                lowPowerMode = lowPowerMode,
+                lowPowerNote = lowPowerAutoNote,
+                isSaving = opsIsSaving,
+                onSaveTheme = onSaveThemeSettings,
+                onResetTheme = onResetThemeColors,
+                onToggleLowPowerMode = onToggleLowPowerMode,
+                onLoadSampleData = onLoadSampleData,
+                onDownloadBackup = onDownloadBackupJson,
+                onWipeAllData = onWipeAllData
+            )
         }
     }
 }

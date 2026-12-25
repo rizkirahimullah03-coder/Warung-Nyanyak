@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Group
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PointOfSale
@@ -64,9 +66,13 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.PermanentNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -222,11 +228,20 @@ import com.example.ui.screens.AntrianMakolContent
 import com.example.util.configureAppCheck
 import com.example.viewmodel.MakolQueueViewModel
 import com.example.viewmodel.MakolScreenshotScanState
+import com.example.data.OperationsRepository
 import com.example.data.ScheduledOrderRepository
+import com.example.model.AppThemeSettings
+import com.example.model.DashboardKpiSummary
 import com.example.model.ScheduledOrder
 import com.example.model.ScheduledOrderCalculations
 import com.example.model.ScheduledOrderStatus
+import com.example.model.ThemeColorMath
+import com.example.model.ThemeMode
 import com.example.ui.components.ScheduledOrderFormSheet
+import com.example.ui.components.WarungSideDrawerContent
+import com.example.util.ReportExporter
+import com.example.util.ThemeSettingsManager
+import com.example.viewmodel.OperationsViewModel
 import com.example.viewmodel.ScheduledOrderViewModel
 
 private const val ROUTE_BERANDA = "beranda"
@@ -270,18 +285,46 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            KasWarungTheme(darkTheme = darkMode, lowPowerMode = lowPowerMode) {
+            var themeSettings by remember { mutableStateOf(ThemeSettingsManager.loadCached(this)) }
+            val systemDark = isSystemInDarkTheme()
+            val effectiveDarkMode = remember(themeSettings.mode, darkMode, systemDark) {
+                when (themeSettings.themeModeEnum) {
+                    ThemeMode.TERANG -> false
+                    ThemeMode.GELAP -> true
+                    ThemeMode.OTOMATIS -> systemDark
+                }
+            }
+
+            KasWarungTheme(
+                darkTheme = effectiveDarkMode,
+                lowPowerMode = lowPowerMode,
+                themeSettings = themeSettings
+            ) {
                 AppNavigation(
-                    darkMode = darkMode,
+                    darkMode = effectiveDarkMode,
                     lowPowerMode = lowPowerMode,
                     lowPowerAutoNote = lowPowerAutoNote,
                     pendingPushTarget = pendingPushTarget,
                     onConsumePushTarget = { pendingPushTarget = null },
                     pendingSharedMakolUris = pendingSharedMakolUris,
                     onConsumeSharedMakolUris = { pendingSharedMakolUris = emptyList() },
+                    onThemeSettingsChanged = { updated ->
+                        themeSettings = updated
+                        val explicitDark = when (updated.themeModeEnum) {
+                            ThemeMode.TERANG -> false
+                            ThemeMode.GELAP -> true
+                            ThemeMode.OTOMATIS -> systemDark
+                        }
+                        darkMode = explicitDark
+                        prefs.edit().putBoolean("dark_mode", explicitDark).apply()
+                    },
                     onDarkModeChanged = { enabled ->
                         darkMode = enabled
                         prefs.edit().putBoolean("dark_mode", enabled).apply()
+                        val syncedMode = if (enabled) ThemeMode.GELAP.value else ThemeMode.TERANG.value
+                        val updated = themeSettings.copy(mode = syncedMode)
+                        themeSettings = updated
+                        ThemeSettingsManager.saveCached(this, updated)
                     },
                     onLowPowerModeChanged = { enabled ->
                         lowPowerMode = enabled
@@ -343,6 +386,7 @@ fun AppNavigation(
     onConsumePushTarget: () -> Unit,
     pendingSharedMakolUris: List<Uri> = emptyList(),
     onConsumeSharedMakolUris: () -> Unit = {},
+    onThemeSettingsChanged: (AppThemeSettings) -> Unit = {},
     onDarkModeChanged: (Boolean) -> Unit,
     onLowPowerModeChanged: (Boolean) -> Unit = {}
 ) {
@@ -363,12 +407,14 @@ fun AppNavigation(
                 currentUserEmail = email,
                 currentUserName = displayName,
                 currentUserPhotoUrl = photoUrl,
+                effectiveDarkMode = darkMode,
                 lowPowerMode = lowPowerMode,
                 lowPowerAutoNote = lowPowerAutoNote,
                 pendingPushTarget = pendingPushTarget,
                 onConsumePushTarget = onConsumePushTarget,
                 pendingSharedMakolUris = pendingSharedMakolUris,
                 onConsumeSharedMakolUris = onConsumeSharedMakolUris,
+                onThemeSettingsChanged = onThemeSettingsChanged,
                 onSyncDarkMode = onDarkModeChanged,
                 onLowPowerModeChanged = onLowPowerModeChanged
             )
@@ -383,12 +429,14 @@ private fun WarungAuthenticatedShell(
     currentUserEmail: String,
     currentUserName: String,
     currentUserPhotoUrl: String?,
+    effectiveDarkMode: Boolean = false,
     lowPowerMode: Boolean = false,
     lowPowerAutoNote: String = "",
     pendingPushTarget: PushLaunchTarget?,
     onConsumePushTarget: () -> Unit,
     pendingSharedMakolUris: List<Uri> = emptyList(),
     onConsumeSharedMakolUris: () -> Unit = {},
+    onThemeSettingsChanged: (AppThemeSettings) -> Unit = {},
     onSyncDarkMode: (Boolean) -> Unit,
     onLowPowerModeChanged: (Boolean) -> Unit = {}
 ) {
@@ -482,6 +530,22 @@ private fun WarungAuthenticatedShell(
         }
     )
 
+    val opsViewModel: OperationsViewModel = viewModel(
+        key = "ops_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY tidak ditemukan"
+                }
+                val db = WarungRepository.createOfflineReadyFirestore(app)
+                OperationsViewModel(
+                    repository = OperationsRepository(db, Firebase.auth),
+                    appContext = app
+                )
+            }
+        }
+    )
+
     // Otomatis sembunyikan saldo ketika aplikasi ditutup atau masuk background
     // dan tandai status foreground untuk banner notifikasi dalam aplikasi
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -557,6 +621,19 @@ private fun WarungAuthenticatedShell(
     val scheduledOrders by scheduledOrderViewModel.orders.collectAsStateWithLifecycle()
     val scheduledIsSaving by scheduledOrderViewModel.isSaving.collectAsStateWithLifecycle()
     val scheduledErrorMessage by scheduledOrderViewModel.errorMessage.collectAsStateWithLifecycle()
+
+    val opsThemeSettings by opsViewModel.themeSettings.collectAsStateWithLifecycle()
+    val opsCustomers by opsViewModel.customers.collectAsStateWithLifecycle()
+    val opsSuppliers by opsViewModel.suppliers.collectAsStateWithLifecycle()
+    val opsStockItems by opsViewModel.stockItems.collectAsStateWithLifecycle()
+    val opsReturns by opsViewModel.returns.collectAsStateWithLifecycle()
+    val opsDiscounts by opsViewModel.discounts.collectAsStateWithLifecycle()
+    val opsIsSaving by opsViewModel.isSaving.collectAsStateWithLifecycle()
+    val opsMessage by opsViewModel.message.collectAsStateWithLifecycle()
+
+    LaunchedEffect(opsThemeSettings) {
+        onThemeSettingsChanged(opsThemeSettings)
+    }
 
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val typeFilter by viewModel.typeFilter.collectAsStateWithLifecycle()
@@ -845,6 +922,33 @@ private fun WarungAuthenticatedShell(
                 makolViewModel.clearError()
             }
 
+            LaunchedEffect(selectedCabangId) {
+                opsViewModel.bindThemeScope(selectedCabangId)
+                opsViewModel.bindDiscountsForKasir(selectedCabangId)
+            }
+
+            LaunchedEffect(currentRoute, kelolaSubTab, selectedCabangId, role) {
+                if (currentRoute == ROUTE_LAINNYA) {
+                    val lazyKey = when (kelolaSubTab) {
+                        KelolaSubTab.PELANGGAN -> "PELANGGAN"
+                        KelolaSubTab.SUPPLIER -> "SUPPLIER"
+                        KelolaSubTab.STOK -> "STOK"
+                        KelolaSubTab.RETUR -> "RETUR"
+                        KelolaSubTab.DISKON -> "DISKON"
+                        else -> ""
+                    }
+                    if (lazyKey.isNotEmpty()) {
+                        opsViewModel.bindLazyModule(lazyKey, selectedCabangId, role)
+                    }
+                }
+            }
+
+            LaunchedEffect(opsMessage) {
+                val msg = opsMessage ?: return@LaunchedEffect
+                snackbarHostState.showSnackbar(msg)
+                opsViewModel.clearMessage()
+            }
+
             LaunchedEffect(makolScanState) {
                 when (val s = makolScanState) {
                     is MakolScreenshotScanState.Ready -> {
@@ -884,6 +988,87 @@ private fun WarungAuthenticatedShell(
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWideScreen = maxWidth >= 600.dp
+                val isDrawerPermanent = maxWidth >= 840.dp
+                val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+                val openDrawerAction: (() -> Unit)? = if (!isDrawerPermanent) {
+                    { scope.launch { drawerState.open() } }
+                } else null
+
+                val activeDrawerMenuId = remember(currentRoute, kelolaSubTab) {
+                    when (currentRoute) {
+                        ROUTE_BERANDA -> "dasbor"
+                        ROUTE_KASIR -> "kasir"
+                        ROUTE_MAKOL -> "makol"
+                        ROUTE_LAPORAN -> "laporan"
+                        ROUTE_LAINNYA -> when (kelolaSubTab) {
+                            KelolaSubTab.PESANAN_TERJADWAL -> "terjadwal"
+                            KelolaSubTab.TUTUP_KAS -> "closing"
+                            KelolaSubTab.MENU_PRODUK -> "menu_produk"
+                            KelolaSubTab.PELANGGAN -> "pelanggan"
+                            KelolaSubTab.SUPPLIER -> "supplier"
+                            KelolaSubTab.STOK -> "stok"
+                            KelolaSubTab.RETUR -> "retur"
+                            KelolaSubTab.DISKON -> "diskon"
+                            KelolaSubTab.BON_FAKTUR -> "bon"
+                            KelolaSubTab.PENGATURAN -> "pengaturan"
+                            else -> "closing"
+                        }
+                        else -> "dasbor"
+                    }
+                }
+
+                val handleDrawerSelect: (String) -> Unit = { menuId ->
+                    if (!isDrawerPermanent) {
+                        scope.launch { drawerState.close() }
+                    }
+                    when (menuId) {
+                        "dasbor" -> navigateTo(ROUTE_BERANDA)
+                        "kasir" -> navigateTo(ROUTE_KASIR)
+                        "makol" -> navigateTo(ROUTE_MAKOL)
+                        "terjadwal" -> {
+                            kelolaSubTab = KelolaSubTab.PESANAN_TERJADWAL
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                        "closing" -> {
+                            kelolaSubTab = KelolaSubTab.TUTUP_KAS
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                        "menu_produk" -> {
+                            kelolaSubTab = KelolaSubTab.MENU_PRODUK
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                        "pelanggan" -> {
+                            kelolaSubTab = KelolaSubTab.PELANGGAN
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                        "supplier" -> {
+                            kelolaSubTab = KelolaSubTab.SUPPLIER
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                        "stok" -> {
+                            kelolaSubTab = KelolaSubTab.STOK
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                        "retur" -> {
+                            kelolaSubTab = KelolaSubTab.RETUR
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                        "diskon" -> {
+                            kelolaSubTab = KelolaSubTab.DISKON
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                        "bon" -> {
+                            kelolaSubTab = KelolaSubTab.BON_FAKTUR
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                        "laporan" -> navigateTo(ROUTE_LAPORAN)
+                        "pengguna" -> showAccessSheet = true
+                        "pengaturan" -> {
+                            kelolaSubTab = KelolaSubTab.PENGATURAN
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                    }
+                }
 
                 val navItems = remember(role, isStaffModeActive) {
                     buildList {
@@ -901,7 +1086,8 @@ private fun WarungAuthenticatedShell(
                 val hideShellBars = isKasirFullscreen && currentRoute == ROUTE_KASIR
                 val isBerandaRoute = currentRoute == ROUTE_BERANDA
                 val isKasirRoute = currentRoute == ROUTE_KASIR || currentRoute == ROUTE_MAKOL
-                val berandaWaveColors = rememberWaveCardColors(darkMode)
+                val berandaWaveColors = rememberWaveCardColors(effectiveDarkMode)
+                val onPrimaryHeaderFg = MaterialTheme.colorScheme.onPrimary
                 val assignedBranchIds = status.currentUser.assignedCabangIds()
                 val switchableBranches = remember(cabangList, realRole, assignedBranchIds) {
                     when (realRole) {
@@ -915,11 +1101,11 @@ private fun WarungAuthenticatedShell(
                 )
 
                 val view = LocalView.current
+                val primaryColorForStatusBar = MaterialTheme.colorScheme.primary
                 SideEffect {
                     val window = (context.findActivity())?.window ?: return@SideEffect
                     val controller = WindowCompat.getInsetsController(window, view)
-                    // Status bar icons stay white over the maroon header gradient & TopAppBar
-                    controller.isAppearanceLightStatusBars = false
+                    controller.isAppearanceLightStatusBars = ThemeColorMath.relativeLuminance(primaryColorForStatusBar) > 0.5
                 }
 
                 val berandaHeaderState = BerandaHeaderState(
@@ -954,9 +1140,31 @@ private fun WarungAuthenticatedShell(
                         "header_exit_staff_mode_button"
                     } else {
                         "open_access_sheet_button"
-                    }
+                    },
+                    onOpenDrawer = openDrawerAction
                 )
 
+                val drawerContentBlock: @Composable () -> Unit = {
+                    WarungSideDrawerContent(
+                        userRole = role,
+                        branchLabel = selectedCabangLabel,
+                        activeMenuId = activeDrawerMenuId,
+                        makolActiveCount = makolActiveCount,
+                        onSelectItem = handleDrawerSelect,
+                        onLogout = {
+                            if (!isDrawerPermanent) {
+                                scope.launch { drawerState.close() }
+                            }
+                            if (isStaffModeActive) {
+                                showStaffUnlockDialog = true
+                            } else {
+                                showAccessSheet = true
+                            }
+                        }
+                    )
+                }
+
+                val mainScaffoldContent: @Composable () -> Unit = {
                 Scaffold(
                     containerColor = if (isBerandaRoute || isKasirRoute) berandaWaveColors.screenBg else MaterialTheme.colorScheme.background,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -967,9 +1175,23 @@ private fun WarungAuthenticatedShell(
                             TopAppBar(
                                 colors = TopAppBarDefaults.topAppBarColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
-                                    titleContentColor = PutihBersih,
-                                    actionIconContentColor = PutihBersih
+                                    titleContentColor = onPrimaryHeaderFg,
+                                    navigationIconContentColor = onPrimaryHeaderFg,
+                                    actionIconContentColor = onPrimaryHeaderFg
                                 ),
+                                navigationIcon = {
+                                    if (openDrawerAction != null) {
+                                        IconButton(
+                                            onClick = openDrawerAction,
+                                            modifier = Modifier.testTag("topbar_open_drawer_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Menu,
+                                                contentDescription = "Buka menu samping"
+                                            )
+                                        }
+                                    }
+                                },
                                 title = {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1271,7 +1493,7 @@ private fun WarungAuthenticatedShell(
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        if (isWideScreen && !hideShellBars) {
+                        if (isWideScreen && !isDrawerPermanent && !hideShellBars) {
                             NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 navItems.forEach { (route, label, icons) ->
@@ -1450,6 +1672,10 @@ private fun WarungAuthenticatedShell(
                                         }
                                     ) {
                                         composable(ROUTE_BERANDA) {
+                                            val dashboardKpi = remember(currentTodayKey, salesOrders, scheduledOrders, menus, isStaffModeActive) {
+                                                if (isStaffModeActive || role == UserRole.STAF) null
+                                                else DashboardKpiSummary.compute(currentTodayKey, salesOrders, scheduledOrders, menus)
+                                            }
                                             BerandaScreen(
                                                 userRole = role,
                                                 summary = summary,
@@ -1486,7 +1712,8 @@ private fun WarungAuthenticatedShell(
                                                     kelolaSubTab = if (
                                                         isStaffModeActive &&
                                                         sub != KelolaSubTab.BON_FAKTUR &&
-                                                        sub != KelolaSubTab.UANG_LACI
+                                                        sub != KelolaSubTab.UANG_LACI &&
+                                                        sub != KelolaSubTab.PESANAN_TERJADWAL
                                                     ) KelolaSubTab.TUTUP_KAS else sub
                                                     navigateTo(ROUTE_LAINNYA)
                                                 },
@@ -1519,7 +1746,8 @@ private fun WarungAuthenticatedShell(
                                                     }
                                                 } else null,
                                                 headerState = berandaHeaderState,
-                                                todayDateKey = currentTodayKey
+                                                todayDateKey = currentTodayKey,
+                                                dashboardKpi = dashboardKpi
                                             )
                                         }
 
@@ -1677,6 +1905,7 @@ private fun WarungAuthenticatedShell(
                                                     branchName = selectedCabangLabel,
                                                     makolActiveQueueCount = makolActiveCount,
                                                     makolTabContent = { makolQueueComposable(true) },
+                                                    onOpenDrawer = openDrawerAction,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }
@@ -2145,6 +2374,88 @@ private fun WarungAuthenticatedShell(
                                                 },
                                                 onScheduledFeedback = { msg ->
                                                     scope.launch { snackbarHostState.showSnackbar(msg) }
+                                                },
+                                                themeSettings = opsThemeSettings,
+                                                cabangId = selectedCabangId,
+                                                lowPowerMode = lowPowerMode,
+                                                lowPowerAutoNote = lowPowerAutoNote,
+                                                opsIsSaving = opsIsSaving,
+                                                onToggleLowPowerMode = onLowPowerModeChanged,
+                                                onSaveThemeSettings = { newSettings ->
+                                                    opsViewModel.saveThemeSettings(newSettings)
+                                                },
+                                                onResetThemeColors = { applyAll ->
+                                                    opsViewModel.resetThemeColors(selectedCabangId, applyAll)
+                                                },
+                                                onLoadSampleData = {
+                                                    opsViewModel.loadSampleData(selectedCabangId)
+                                                },
+                                                onDownloadBackupJson = {
+                                                    scope.launch {
+                                                        try {
+                                                            val file = withContext(Dispatchers.IO) {
+                                                                ReportExporter.exportBackupJson(
+                                                                    context = context,
+                                                                    users = users,
+                                                                    platforms = platforms,
+                                                                    categories = categories,
+                                                                    transactions = allTransactions,
+                                                                    cashClosings = cashClosings,
+                                                                    debts = debts,
+                                                                    activityLogs = activityLogs
+                                                                )
+                                                            }
+                                                            viewModel.logBackupDownload()
+                                                            val intent = ReportExporter.buildShareIntent(
+                                                                context = context,
+                                                                file = file,
+                                                                mimeType = ReportExporter.MIME_JSON,
+                                                                subject = "Cadangan Kas Warung Nyanyak"
+                                                            )
+                                                            context.startActivity(intent)
+                                                            snackbarHostState.showSnackbar("Cadangan JSON siap disimpan/dibagikan.")
+                                                        } catch (e: Exception) {
+                                                            snackbarHostState.showSnackbar("Gagal membuat cadangan: ${e.message}")
+                                                        }
+                                                    }
+                                                },
+                                                onWipeAllData = {
+                                                    opsViewModel.wipeAllData()
+                                                },
+                                                customers = opsCustomers,
+                                                onSaveCustomer = { existing, name, phone, address, note ->
+                                                    opsViewModel.saveCustomer(existing, selectedCabangId, name, phone, address, note)
+                                                },
+                                                onDeleteCustomer = { id ->
+                                                    opsViewModel.deleteCustomer(id)
+                                                },
+                                                suppliers = opsSuppliers,
+                                                onSaveSupplier = { existing, name, contact, address, debtAmount, note ->
+                                                    opsViewModel.saveSupplier(existing, selectedCabangId, name, contact, address, debtAmount, note)
+                                                },
+                                                onDeleteSupplier = { id ->
+                                                    opsViewModel.deleteSupplier(id)
+                                                },
+                                                stockItems = opsStockItems,
+                                                onSaveStockItem = { existing, name, unit, qty, minQty, note ->
+                                                    opsViewModel.saveStockItem(existing, selectedCabangId, name, unit, qty, minQty, note)
+                                                },
+                                                onAdjustStockQty = { item, delta ->
+                                                    opsViewModel.adjustStockQty(item, delta)
+                                                },
+                                                onDeleteStockItem = { id ->
+                                                    opsViewModel.deleteStockItem(id)
+                                                },
+                                                returns = opsReturns,
+                                                onRecordReturn = { itemName, qty, refundAmount, wallet, reason ->
+                                                    opsViewModel.createReturn(selectedCabangId, itemName, qty, refundAmount, wallet, reason, role)
+                                                },
+                                                discounts = opsDiscounts,
+                                                onSaveDiscount = { existing, name, mode, value, startKey, endKey, targetMenu, active ->
+                                                    opsViewModel.saveDiscount(existing, selectedCabangId, name, mode, value, startKey, endKey, targetMenu, active)
+                                                },
+                                                onDeleteDiscount = { id ->
+                                                    opsViewModel.deleteDiscount(id)
                                                 }
                                             )
                                         }
@@ -2152,6 +2463,21 @@ private fun WarungAuthenticatedShell(
                                 }
                             }
                         }
+                    }
+                }
+                }
+
+                if (isDrawerPermanent && !hideShellBars) {
+                    PermanentNavigationDrawer(drawerContent = drawerContentBlock) {
+                        mainScaffoldContent()
+                    }
+                } else {
+                    ModalNavigationDrawer(
+                        drawerState = drawerState,
+                        gesturesEnabled = !hideShellBars,
+                        drawerContent = drawerContentBlock
+                    ) {
+                        mainScaffoldContent()
                     }
                 }
             }
@@ -2528,6 +2854,9 @@ private fun WarungAuthenticatedShell(
 
             if (showKasirCartSheet) {
                 val visiblePlatforms = remember(platforms) { viewModel.visiblePlatforms(platforms) }
+                val activeKasirDiscounts = remember(opsDiscounts, currentTodayKey) {
+                    opsDiscounts.filter { it.isActiveOn(currentTodayKey) }
+                }
                 KasirCartSheet(
                     userRole = role,
                     cartItems = cartItems,
@@ -2535,6 +2864,7 @@ private fun WarungAuthenticatedShell(
                     visiblePlatforms = visiblePlatforms,
                     isSaving = isPosSaving,
                     initialOrderType = selectedKasirOrderType,
+                    activeDiscounts = activeKasirDiscounts,
                     onUpdateQty = posViewModel::updateCartItemQty,
                     onSetQty = posViewModel::setCartItemQty,
                     onUpdateItemNote = posViewModel::updateCartItemNote,

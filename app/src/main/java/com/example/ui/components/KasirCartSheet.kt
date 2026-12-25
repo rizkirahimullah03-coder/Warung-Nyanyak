@@ -64,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.DiscountMode
+import com.example.model.DiscountPromo
 import com.example.model.FeeInputMode
 import com.example.model.OrderItemLine
 import com.example.model.OrderPaymentSplit
@@ -91,6 +92,7 @@ fun KasirCartSheet(
     visiblePlatforms: List<String>,
     isSaving: Boolean,
     initialOrderType: OrderType? = null,
+    activeDiscounts: List<DiscountPromo> = emptyList(),
     onUpdateQty: (cartKey: String, delta: Int) -> Unit,
     onSetQty: (cartKey: String, newQty: Int) -> Unit = { _, _ -> },
     onUpdateItemNote: (cartKey: String, note: String) -> Unit,
@@ -528,6 +530,29 @@ fun KasirCartSheet(
             // Diskon
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Diskon", style = MaterialTheme.typography.titleSmall)
+                if (activeDiscounts.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        activeDiscounts.forEach { promo ->
+                            val isPercent = promo.modeEnum == DiscountMode.PERSEN
+                            val isSelected = discountMode == promo.modeEnum && discountInput == promo.value.toString()
+                            val valueLabel = if (isPercent) "${promo.value}%" else Formatters.formatRupiah(promo.value)
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    discountMode = promo.modeEnum
+                                    discountInput = promo.value.toString()
+                                },
+                                label = { Text("${promo.name} ($valueLabel)") },
+                                modifier = Modifier.testTag("kasir_promo_chip_${promo.id}")
+                            )
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DiscountMode.entries.forEach { dm ->
                         FilterChip(

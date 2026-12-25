@@ -40,8 +40,11 @@ import com.example.model.WarungTransaction
 import com.example.model.WarungUser
 import com.example.util.CompressedImageResult
 import com.example.util.Formatters
+import com.example.model.SpreadsheetWebhookHelper
 import com.example.util.OrderSuccessSoundPlayer
 import com.example.util.QrisDynamicHelper
+import com.example.util.ThemeSettingsManager
+import kotlinx.coroutines.Dispatchers
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CancellationException
@@ -1556,6 +1559,25 @@ class WarungViewModel(
                 _isSaving.value = false
                 result.onSuccess { savedTx ->
                     _actionMessage.value = if (role == UserRole.STAF || viaStaffMode) "Tersimpan" else "${type.label} berhasil disimpan"
+                    val webhookUrl = ThemeSettingsManager.getCachedWebhookUrl(applicationContext)
+                    if (webhookUrl.isNotBlank()) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            SpreadsheetWebhookHelper.postTransactionBestEffort(
+                                webhookUrl = webhookUrl,
+                                cabangId = savedTx.effectiveCabangId,
+                                cabangName = effectiveWriteCabangName(),
+                                txId = savedTx.id,
+                                type = savedTx.type,
+                                category = savedTx.category,
+                                paymentMethod = savedTx.paymentMethod,
+                                amount = savedTx.amount,
+                                note = savedTx.note,
+                                dateKey = savedTx.dateKey,
+                                actorName = currentUserName.ifBlank { currentUserEmail },
+                                actorRole = role.label
+                            )
+                        }
+                    }
                     onSuccess(savedTx)
                 }.onFailure { err ->
                     _actionMessage.value = err.message ?: "Gagal menyimpan transaksi"

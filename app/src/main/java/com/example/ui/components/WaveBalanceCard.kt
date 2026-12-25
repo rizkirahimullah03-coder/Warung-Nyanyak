@@ -125,7 +125,11 @@ data class WaveCardColors(
 @Composable
 fun rememberWaveCardColors(isDark: Boolean): WaveCardColors {
     val lowPower = com.example.ui.theme.LocalLowPowerMode.current
-    return remember(isDark, lowPower) {
+    val primary = MaterialTheme.colorScheme.primary
+    val semantic = com.example.ui.theme.LocalWarungColors.current
+    val primaryDark = semantic.primaryDark
+    val accent = semantic.goldAccent
+    return remember(isDark, lowPower, primary, primaryDark, accent) {
         if (isDark) {
             WaveCardColors(
                 isDark = true,
@@ -138,12 +142,12 @@ fun rememberWaveCardColors(isDark: Boolean): WaveCardColors {
                 incomeText = NyanyakPalette.LeafGreenDarkText,
                 expenseText = NyanyakPalette.KeluarDark,
                 negativeText = NyanyakPalette.NegativeDark,
-                accentGold = NyanyakPalette.SoftGold,
-                accentBrick = NyanyakPalette.Terracotta,
+                accentGold = accent,
+                accentBrick = primary,
                 shadowElevation = if (lowPower) 0.dp else 3.dp,
-                headerTop = NyanyakPalette.DarkHeaderMaroonTop,
-                headerMid = NyanyakPalette.DarkHeaderBrickMid,
-                headerBottom = NyanyakPalette.DarkHeaderGoldBottom,
+                headerTop = com.example.model.ThemeColorMath.darken(primary, 0.55f),
+                headerMid = primaryDark,
+                headerBottom = com.example.model.ThemeColorMath.darken(accent, 0.35f),
                 screenBg = NyanyakPalette.DarkBackground
             )
         } else {
@@ -158,12 +162,12 @@ fun rememberWaveCardColors(isDark: Boolean): WaveCardColors {
                 incomeText = NyanyakPalette.LeafGreen,
                 expenseText = NyanyakPalette.KeluarLight,
                 negativeText = NyanyakPalette.NegativeLight,
-                accentGold = NyanyakPalette.SoftGold,
-                accentBrick = NyanyakPalette.BrickRed,
+                accentGold = accent,
+                accentBrick = primary,
                 shadowElevation = if (lowPower) 0.dp else 6.dp,
-                headerTop = NyanyakPalette.HeaderMaroonTop,
-                headerMid = NyanyakPalette.HeaderBrickMid,
-                headerBottom = NyanyakPalette.HeaderGoldBottom,
+                headerTop = primaryDark,
+                headerMid = primary,
+                headerBottom = accent,
                 screenBg = NyanyakPalette.CreamBackground
             )
         }
@@ -187,6 +191,11 @@ fun WaveRibbonDecoration(
     variant: WaveAccentVariant,
     modifier: Modifier = Modifier
 ) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val accentColor = com.example.ui.theme.LocalWarungColors.current.goldAccent
+    val midToneColor = remember(primaryColor, accentColor) {
+        com.example.model.ThemeColorMath.blend(primaryColor, accentColor, 0.35f)
+    }
     Spacer(
         modifier = modifier.drawWithCache {
             val w = size.width
@@ -205,9 +214,9 @@ fun WaveRibbonDecoration(
                     }
                     val baseBrush = Brush.linearGradient(
                         colors = listOf(
-                            NyanyakPalette.SoftGold.copy(alpha = 0.92f),
-                            NyanyakPalette.Terracotta.copy(alpha = 0.96f),
-                            NyanyakPalette.BrickRed
+                            accentColor.copy(alpha = 0.92f),
+                            midToneColor.copy(alpha = 0.96f),
+                            primaryColor
                         ),
                         start = Offset(w * 0.45f, 0f),
                         end = Offset(w, h * 0.75f)
@@ -220,8 +229,8 @@ fun WaveRibbonDecoration(
                     }
                     val midBrush = Brush.linearGradient(
                         colors = listOf(
-                            NyanyakPalette.BrickRed.copy(alpha = 0.92f),
-                            NyanyakPalette.Terracotta.copy(alpha = 0.88f)
+                            primaryColor.copy(alpha = 0.92f),
+                            midToneColor.copy(alpha = 0.88f)
                         ),
                         start = Offset(w * 0.55f, 0f),
                         end = Offset(w, h * 0.55f)
@@ -232,7 +241,7 @@ fun WaveRibbonDecoration(
                         lineTo(w, 0f)
                         close()
                     }
-                    val goldColor = NyanyakPalette.SoftGold.copy(alpha = 0.65f)
+                    val goldColor = accentColor.copy(alpha = 0.65f)
                     val ribbon1 = Path().apply {
                         moveTo(w * 0.48f, 0f)
                         cubicTo(w * 0.57f, h * 0.40f, w * 0.77f, h * 0.44f, w, h * 0.68f)
@@ -302,9 +311,9 @@ fun WaveRibbonDecoration(
                     }
                     val baseBrush = Brush.linearGradient(
                         colors = listOf(
-                            NyanyakPalette.SoftGold.copy(alpha = 0.80f),
-                            NyanyakPalette.Terracotta.copy(alpha = 0.86f),
-                            NyanyakPalette.BrickRed.copy(alpha = 0.92f)
+                            accentColor.copy(alpha = 0.80f),
+                            midToneColor.copy(alpha = 0.86f),
+                            primaryColor.copy(alpha = 0.92f)
                         ),
                         start = Offset(w * 0.56f, 0f),
                         end = Offset(w, waveH * 0.82f)
@@ -315,7 +324,7 @@ fun WaveRibbonDecoration(
                         lineTo(w, 0f)
                         close()
                     }
-                    val innerColor = NyanyakPalette.BrickRed.copy(alpha = 0.85f)
+                    val innerColor = primaryColor.copy(alpha = 0.85f)
                     val ribbon = Path().apply {
                         moveTo(w * 0.64f, 0f)
                         cubicTo(w * 0.71f, waveH * 0.41f, w * 0.86f, waveH * 0.44f, w, waveH * 0.68f)
