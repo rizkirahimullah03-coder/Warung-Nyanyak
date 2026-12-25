@@ -30,11 +30,18 @@ object NotificationHelper {
     private const val KEY_ENABLE_EDIT_DELETE = "enable_edit_delete"
     private const val KEY_ENABLE_DEBT_DUE = "enable_debt_due"
     private const val KEY_ENABLE_CASH_DIFF = "enable_cash_diff"
+    private const val KEY_ENABLE_SCHEDULED_ORDER = "enable_scheduled_order"
+    private const val KEY_SHOW_NOMINAL = "show_nominal_in_notif"
+    private const val KEY_DND_ENABLED = "dnd_enabled"
+    private const val KEY_DND_START = "dnd_start"
+    private const val KEY_DND_END = "dnd_end"
     private const val KEY_SOUND = "sound_enabled"
     private const val KEY_STAFF_MODE_ACTIVE = "staff_mode_active"
+    private const val KEY_ACTIVE_CABANG_ID = "active_cabang_id"
+    private const val KEY_ACTIVE_CABANG_NAME = "active_cabang_name"
     private const val KEY_SHOWN_IDS_PREFIX = "shown_notif_ids_"
     private const val KEY_BASELINE_SET_PREFIX = "shown_notif_baseline_"
-    private const val MAX_SHOWN_IDS = 200
+    private const val MAX_SHOWN_IDS = 250
     private const val LEGACY_CHANNEL_SOUND = "warung_alerts_sound"
     private const val LEGACY_CHANNEL_SILENT = "warung_alerts_silent"
     private const val MAX_ALERT_AGE_MILLIS = 24L * 60L * 60L * 1000L
@@ -43,12 +50,33 @@ object NotificationHelper {
 
     const val CHANNEL_SOUND = "warung_alerts_sound_v2"
     const val CHANNEL_SILENT = "warung_alerts_silent_v2"
+    const val CHANNEL_SCHEDULED_REMINDER = "warung_scheduled_reminders_v1"
     const val EXTRA_NOTIF_ID = "extra_notif_id"
     const val EXTRA_TARGET_KIND = "extra_target_kind"
     const val EXTRA_TARGET_ID = "extra_target_id"
 
-    fun syncPreferences(context: Context, role: UserRole, email: String, prefs: NotificationPreferences) {
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    data class InAppBannerEvent(
+        val notificationId: String,
+        val title: String,
+        val body: String,
+        val targetKind: String,
+        val targetId: String
+    )
+
+    @Volatile
+    var isAppInForeground: Boolean = false
+
+    val inAppBannerEvents = kotlinx.coroutines.flow.MutableSharedFlow<InAppBannerEvent>(extraBufferCapacity = 8)
+
+    fun syncPreferences(
+        context: Context,
+        role: UserRole,
+        email: String,
+        prefs: NotificationPreferences,
+        cabangId: String = "",
+        cabangName: String = ""
+    ) {
+        val editor = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_ROLE, role.value)
             .putString(KEY_EMAIL, email.trim().lowercase())
@@ -56,8 +84,36 @@ object NotificationHelper {
             .putBoolean(KEY_ENABLE_EDIT_DELETE, prefs.enableEditDeleteTx)
             .putBoolean(KEY_ENABLE_DEBT_DUE, prefs.enableDebtDue)
             .putBoolean(KEY_ENABLE_CASH_DIFF, prefs.enableCashClosingDiff)
+            .putBoolean(KEY_ENABLE_SCHEDULED_ORDER, prefs.enableScheduledOrder)
+            .putBoolean(KEY_SHOW_NOMINAL, prefs.showNominalInNotification)
+            .putBoolean(KEY_DND_ENABLED, prefs.dndEnabled)
+            .putString(KEY_DND_START, prefs.dndStart)
+            .putString(KEY_DND_END, prefs.dndEnd)
             .putBoolean(KEY_SOUND, prefs.soundEnabled)
-            .apply()
+        if (cabangId.isNotBlank()) editor.putString(KEY_ACTIVE_CABANG_ID, cabangId)
+        if (cabangName.isNotBlank()) editor.putString(KEY_ACTIVE_CABANG_NAME, cabangName)
+        editor.apply()
+    }
+
+    fun getStoredCabangId(context: Context): String =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE_CABANG_ID, "cabang_1").orEmpty().ifBlank { "cabang_1" }
+
+    fun getStoredCabangName(context: Context): String =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE_CABANG_NAME, "Cabang 1").orEmpty().ifBlank { "Cabang 1" }
+
+    fun isShowNominalEnabled(context: Context): Boolean =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SHOW_NOMINAL, false)
+
+    fun isCurrentlyInDnd(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val enabled = sp.getBoolean(KEY_DND_ENABLED, false)
+        if (!enabled) return false
+        val start = sp.getString(KEY_DND_START, "22:00") ?: "22:00"
+        val end = sp.getString(KEY_DND_END, "06:00") ?: "06:00"
+        return NotificationPreferences(dndEnabled = true, dndStart = start, dndEnd = end).isInDndWindow(nowMillis)
     }
 
     fun setStaffModeActive(context: Context, active: Boolean) {
@@ -117,6 +173,7 @@ object NotificationHelper {
                 sp.getBoolean(KEY_ENABLE_EDIT_DELETE, true)
             NotificationKind.DEBT_DUE -> sp.getBoolean(KEY_ENABLE_DEBT_DUE, true)
             NotificationKind.CASH_CLOSING_DIFF -> sp.getBoolean(KEY_ENABLE_CASH_DIFF, true)
+            NotificationKind.SCHEDULED_ORDER_REMINDER -> sp.getBoolean(KEY_ENABLE_SCHEDULED_ORDER, true)
         }
     }
 
@@ -202,8 +259,22 @@ object NotificationHelper {
             lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
         }
 
+        val scheduledChannel = NotificationChannel(
+            CHANNEL_SCHEDULED_REMINDER,
+            "Pengingat Pesanan Terjadwal",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Pengingat H-1 sore, pagi hari H, dan beberapa jam sebelum jam ambil/antar pesanan terjadwal."
+            setSound(soundUri, audioAttrs)
+            enableVibration(true)
+            vibrationPattern = VIBRATION_PATTERN
+            enableLights(true)
+            lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+        }
+
         manager.createNotificationChannel(soundChannel)
         manager.createNotificationChannel(silentChannel)
+        manager.createNotificationChannel(scheduledChannel)
     }
 
     private fun shownIdsKey(email: String): String {
@@ -233,6 +304,11 @@ object NotificationHelper {
             .apply()
     }
 
+    fun hasShownNotification(context: Context, email: String, notificationId: String): Boolean {
+        if (notificationId.isBlank()) return false
+        return readShownIds(context, email).contains(notificationId)
+    }
+
     fun markNotificationShown(context: Context, email: String, notificationId: String) {
         if (notificationId.isBlank()) return
         val ids = readShownIds(context, email)
@@ -257,14 +333,12 @@ object NotificationHelper {
         prefs: NotificationPreferences,
         nowMillis: Long = System.currentTimeMillis()
     ): Int {
-        if (role != UserRole.CEO && role != UserRole.OWNER) return 0
         val email = currentUserEmail.trim().lowercase()
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val hasBaseline = sp.getBoolean(baselineKey(email), false)
         val shownIds = readShownIds(context, email)
         val shownSet = shownIds.toHashSet()
 
-        // Kunjungan pertama pada perangkat: simpan ID lama agar tidak membanjiri layar dengan riwayat lama
         if (!hasBaseline) {
             notifications.forEach { notif ->
                 if (notif.id.isNotBlank() && shownSet.add(notif.id)) {
@@ -275,9 +349,12 @@ object NotificationHelper {
             return 0
         }
 
+        val isExec = role == UserRole.CEO || role == UserRole.OWNER
         val freshExternal = notifications
             .filter { notif ->
-                notif.id.isNotBlank() &&
+                val roleAllowed = if (isExec) true else notif.kindEnum == NotificationKind.SCHEDULED_ORDER_REMINDER
+                roleAllowed &&
+                    notif.id.isNotBlank() &&
                     !shownSet.contains(notif.id) &&
                     prefs.isEnabledFor(notif.kindEnum) &&
                     !notif.isReadBy(email) &&
@@ -288,7 +365,6 @@ object NotificationHelper {
 
         if (freshExternal.isEmpty()) return 0
 
-        // Catat semua ID sebagai sudah diproses agar tidak muncul berulang saat snapshot emit ulang
         freshExternal.forEach { notif ->
             if (shownSet.add(notif.id)) {
                 shownIds.add(notif.id)
@@ -296,25 +372,56 @@ object NotificationHelper {
         }
         writeShownIds(context, email, shownIds)
 
-        // Saat Mode Staf aktif, jangan munculkan banner atau bunyi pemberitahuan CEO/Owner
-        if (staffModeActive) return 0
-
-        var postedCount = 0
-        // Batasi maksimal 3 banner beruntun agar layar tidak penuh jika banyak transaksi masuk sekaligus
-        for (notif in freshExternal.takeLast(3)) {
-            val posted = showSystemNotification(
-                context = context,
-                notificationId = notif.id,
-                title = notif.title.ifBlank { notif.kindEnum.label },
-                maskedBody = notif.formattedBody(showNominal = false),
-                targetKind = notif.targetKind,
-                targetId = notif.targetId,
-                soundEnabledOverride = prefs.soundEnabled
-            )
-            if (posted) postedCount++
+        if (staffModeActive) {
+            val staffAllowed = freshExternal.filter { it.kindEnum == NotificationKind.SCHEDULED_ORDER_REMINDER }
+            if (staffAllowed.isEmpty()) return 0
         }
 
-        // Jika izin notifikasi Android belum aktif, tetap bunyikan nada in-app jika suara aktif
+        if (prefs.isInDndWindow(nowMillis)) return 0
+
+        val candidates = if (staffModeActive || !isExec) {
+            freshExternal.filter { it.kindEnum == NotificationKind.SCHEDULED_ORDER_REMINDER }
+        } else {
+            freshExternal
+        }
+
+        var postedCount = 0
+        for (notif in candidates.takeLast(3)) {
+            val titleText = notif.title.ifBlank {
+                if (notif.cabangName.isNotBlank()) "${notif.kindEnum.label} • ${notif.cabangName}"
+                else notif.kindEnum.label
+            }
+            val bodyText = notif.formattedBody(showNominal = prefs.showNominalInNotification)
+
+            if (isAppInForeground) {
+                inAppBannerEvents.tryEmit(
+                    InAppBannerEvent(
+                        notificationId = notif.id,
+                        title = titleText,
+                        body = bodyText,
+                        targetKind = notif.targetKind,
+                        targetId = notif.targetId
+                    )
+                )
+                if (prefs.soundEnabled) playInAppChime(context, soundEnabledOverride = true)
+                postedCount++
+            } else {
+                val posted = showSystemNotification(
+                    context = context,
+                    notificationId = notif.id,
+                    title = titleText,
+                    maskedBody = bodyText,
+                    targetKind = notif.targetKind,
+                    targetId = notif.targetId,
+                    soundEnabledOverride = prefs.soundEnabled,
+                    channelOverride = if (notif.kindEnum == NotificationKind.SCHEDULED_ORDER_REMINDER) {
+                        CHANNEL_SCHEDULED_REMINDER
+                    } else null
+                )
+                if (posted) postedCount++
+            }
+        }
+
         if (postedCount == 0 && prefs.soundEnabled) {
             playInAppChime(context, soundEnabledOverride = true)
         }
@@ -340,13 +447,14 @@ object NotificationHelper {
         maskedBody: String,
         targetKind: String,
         targetId: String,
-        soundEnabledOverride: Boolean? = null
+        soundEnabledOverride: Boolean? = null,
+        channelOverride: String? = null
     ): Boolean {
         if (!hasNotificationPermission(context)) return false
         ensureChannels(context)
 
         val soundOn = soundEnabledOverride ?: isSoundEnabled(context)
-        val channelId = if (soundOn) CHANNEL_SOUND else CHANNEL_SILENT
+        val channelId = channelOverride ?: if (soundOn) CHANNEL_SOUND else CHANNEL_SILENT
         val soundUri = if (soundOn) RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) else null
 
         val intent = Intent(context, MainActivity::class.java).apply {

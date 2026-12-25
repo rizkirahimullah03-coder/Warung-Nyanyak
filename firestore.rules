@@ -111,6 +111,16 @@ service cloud.firestore {
       );
     }
 
+    function isJakartaTomorrow(dateKey) {
+      return dateKey == (
+        string((request.time + duration.value(31, 'h')).year()) + '-' +
+        ((request.time + duration.value(31, 'h')).month() < 10 ? '0' : '') +
+        string((request.time + duration.value(31, 'h')).month()) + '-' +
+        ((request.time + duration.value(31, 'h')).day() < 10 ? '0' : '') +
+        string((request.time + duration.value(31, 'h')).day())
+      );
+    }
+
     function isValidUserDoc(data, emailId) {
       return emailId is string &&
              emailId.size() >= 5 &&
@@ -250,12 +260,12 @@ service cloud.firestore {
       return d.warungId == 'warung_nyanyak' &&
              (!('cabangId' in d) || isValidCabangId(d.cabangId)) &&
              (!('cabangName' in d) || (d.cabangName is string && d.cabangName.size() <= 60)) &&
-             d.kind in ['NEW_TX', 'EDIT_TX', 'DELETE_TX', 'RESTORE_TX', 'DEBT_DUE', 'CASH_CLOSING_DIFF'] &&
+             d.kind in ['NEW_TX', 'EDIT_TX', 'DELETE_TX', 'RESTORE_TX', 'DEBT_DUE', 'CASH_CLOSING_DIFF', 'SCHEDULED_ORDER_REMINDER'] &&
              d.title is string && d.title.size() <= 80 &&
-             d.prefixText is string && d.prefixText.size() <= 120 &&
+             d.prefixText is string && d.prefixText.size() <= 160 &&
              d.amount is int && d.amount >= 0 && d.amount <= 100000000000 &&
-             d.suffixText is string && d.suffixText.size() <= 160 &&
-             d.targetKind in ['TRANSACTION', 'DEBT', 'CASH_CLOSING'] &&
+             d.suffixText is string && d.suffixText.size() <= 200 &&
+             d.targetKind in ['TRANSACTION', 'DEBT', 'CASH_CLOSING', 'SCHEDULED_ORDER'] &&
              d.targetId is string && d.targetId.size() <= 128 &&
              d.actorEmail is string &&
              d.actorName is string &&
@@ -735,7 +745,9 @@ service cloud.firestore {
     }
 
     match /notifications/{notificationId} {
-      allow get, list: if hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing()));
+      allow get, list: if hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing())) ||
+                          (hasRoleAndCabang(['STAF'], docCabang(existing())) &&
+                           existing().kind == 'SCHEDULED_ORDER_REMINDER');
       allow create: if isValidId(notificationId) &&
                        isValidNotif(incoming()) &&
                        incoming().createdAt is timestamp &&
@@ -743,11 +755,13 @@ service cloud.firestore {
                        (
                          hasRoleAndCabang(['CEO', 'OWNER'], docCabang(incoming())) ||
                          (hasRoleAndCabang(['STAF'], docCabang(incoming())) &&
-                          incoming().kind in ['NEW_TX', 'CASH_CLOSING_DIFF'] &&
+                          incoming().kind in ['NEW_TX', 'CASH_CLOSING_DIFF', 'SCHEDULED_ORDER_REMINDER'] &&
                           incoming().actorEmail == userEmail() &&
                           incoming().actorRole == 'STAF')
                        );
-      allow update: if hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing())) &&
+      allow update: if (hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing())) ||
+                        (hasRoleAndCabang(['STAF'], docCabang(existing())) &&
+                         existing().kind == 'SCHEDULED_ORDER_REMINDER')) &&
                        isValidId(notificationId) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['readByEmails', 'cabangId', 'cabangName', 'updatedAt']) &&
                        incoming().readByEmails is list &&
@@ -756,14 +770,19 @@ service cloud.firestore {
     }
 
     match /notification_prefs/{userEmailId} {
-      allow get: if activeRole() in ['CEO', 'OWNER'] && userEmailId == userEmail();
-      allow create, update: if activeRole() in ['CEO', 'OWNER'] &&
+      allow get: if activeRole() in ['CEO', 'OWNER', 'STAF'] && userEmailId == userEmail();
+      allow create, update: if activeRole() in ['CEO', 'OWNER', 'STAF'] &&
                                userEmailId == userEmail() &&
                                incoming().email == userEmail() &&
                                incoming().enableNewTx is bool &&
                                incoming().enableEditDeleteTx is bool &&
                                incoming().enableDebtDue is bool &&
                                incoming().enableCashClosingDiff is bool &&
+                               (!('enableScheduledOrder' in incoming()) || incoming().enableScheduledOrder is bool) &&
+                               (!('showNominalInNotification' in incoming()) || incoming().showNominalInNotification is bool) &&
+                               (!('dndEnabled' in incoming()) || incoming().dndEnabled is bool) &&
+                               (!('dndStart' in incoming()) || (incoming().dndStart is string && incoming().dndStart.size() <= 8)) &&
+                               (!('dndEnd' in incoming()) || (incoming().dndEnd is string && incoming().dndEnd.size() <= 8)) &&
                                incoming().soundEnabled is bool &&
                                incoming().updatedAt is timestamp;
       allow list, delete: if false;
@@ -771,15 +790,19 @@ service cloud.firestore {
 
     match /fcm_tokens/{tokenId} {
       allow get, list: if activeRole() == 'CEO';
-      allow create, update: if activeRole() in ['CEO', 'OWNER'] &&
+      allow create, update: if activeRole() in ['CEO', 'OWNER', 'STAF'] &&
                                isValidId(tokenId) &&
                                incoming().warungId == 'warung_nyanyak' &&
                                incoming().email == userEmail() &&
                                incoming().role == activeRole() &&
+                               (!('userId' in incoming()) || incoming().userId == request.auth.uid) &&
+                               (!('cabangId' in incoming()) || isValidCabangId(incoming().cabangId)) &&
+                               (!('deviceName' in incoming()) || (incoming().deviceName is string && incoming().deviceName.size() <= 100)) &&
+                               (!('platform' in incoming()) || (incoming().platform is string && incoming().platform.size() <= 20)) &&
                                incoming().token is string &&
                                incoming().token.size() >= 10 &&
                                incoming().updatedAt is timestamp;
-      allow delete: if activeRole() in ['CEO', 'OWNER'] && existing().email == userEmail();
+      allow delete: if activeRole() in ['CEO', 'OWNER', 'STAF'] && existing().email == userEmail();
     }
 
     match /menu_categories/{catId} {
@@ -1123,6 +1146,81 @@ service cloud.firestore {
                          hasRoleAndCabang(['CEO', 'OWNER'], existing().cabangId) ||
                          (hasRoleAndCabang(['STAF'], existing().cabangId) &&
                           isJakartaToday(existing().dateKey))
+                       );
+
+      allow delete: if activeRole() == 'CEO' && isValidId(orderId);
+    }
+
+    function isValidScheduledOrder(d) {
+      return d.warungId == 'warung_nyanyak' &&
+             isValidCabangId(d.cabangId) &&
+             d.customerName is string && d.customerName.size() >= 1 && d.customerName.size() <= 80 &&
+             (!('customerPhone' in d) || (d.customerPhone is string && d.customerPhone.size() <= 30)) &&
+             data_date_ok(d.dateKey) &&
+             d.timeSlot is string && d.timeSlot.matches('^[0-9]{2}:[0-9]{2}$') &&
+             d.orderType in ['AMBIL', 'ANTAR'] &&
+             (!('deliveryAddress' in d) || (d.deliveryAddress is string && d.deliveryAddress.size() <= 240)) &&
+             (!('items' in d) || (d.items is list && d.items.size() <= 80)) &&
+             d.subtotal is int && d.subtotal >= 0 && d.subtotal <= 100000000000 &&
+             d.discountAmount is int && d.discountAmount >= 0 && d.discountAmount <= 100000000000 &&
+             d.totalAmount is int && d.totalAmount >= 0 && d.totalAmount <= 100000000000 &&
+             d.dpAmount is int && d.dpAmount >= 0 && d.dpAmount <= d.totalAmount &&
+             d.dpWallet in ['', 'Tunai', 'QRIS', 'Transfer', 'Saldo Platform'] &&
+             (!('dpTransactionId' in d) || (d.dpTransactionId is string && d.dpTransactionId.size() <= 128)) &&
+             (!('dpRecordedAtMillis' in d) || (d.dpRecordedAtMillis is int && d.dpRecordedAtMillis >= 0)) &&
+             (!('settlementAmount' in d) || (d.settlementAmount is int && d.settlementAmount >= 0)) &&
+             (!('settlementWallet' in d) || d.settlementWallet in ['', 'Tunai', 'QRIS', 'Transfer', 'Saldo Platform']) &&
+             (!('settlementTransactionId' in d) || (d.settlementTransactionId is string && d.settlementTransactionId.size() <= 128)) &&
+             (!('settledAtMillis' in d) || (d.settledAtMillis is int && d.settledAtMillis >= 0)) &&
+             (!('note' in d) || (d.note is string && d.note.size() <= 400)) &&
+             d.status in ['DIJADWALKAN', 'DIPROSES', 'SIAP', 'SELESAI', 'BATAL'] &&
+             (!('remindMorningH' in d) || d.remindMorningH is bool) &&
+             (!('remindMorningTime' in d) || (d.remindMorningTime is string && d.remindMorningTime.size() <= 8)) &&
+             (!('remindHMinusOne' in d) || d.remindHMinusOne is bool) &&
+             (!('remindHMinusOneTime' in d) || (d.remindHMinusOneTime is string && d.remindHMinusOneTime.size() <= 8)) &&
+             (!('remindBeforeHoursEnabled' in d) || d.remindBeforeHoursEnabled is bool) &&
+             (!('remindBeforeHours' in d) || (d.remindBeforeHours is int && d.remindBeforeHours >= 0 && d.remindBeforeHours <= 72)) &&
+             (!('sentReminderKeys' in d) || (d.sentReminderKeys is list && d.sentReminderKeys.size() <= 20)) &&
+             d.createdByUid is string &&
+             d.createdByEmail is string &&
+             d.createdByName is string && d.createdByName.size() <= 80 &&
+             d.createdByRole in ['CEO', 'OWNER', 'STAF'] &&
+             (!('updatedByEmail' in d) || (d.updatedByEmail is string && d.updatedByEmail.size() <= 120)) &&
+             (!('updatedByName' in d) || (d.updatedByName is string && d.updatedByName.size() <= 80)) &&
+             d.createdAtMillis is int && d.createdAtMillis > 0 &&
+             d.updatedAtMillis is int && d.updatedAtMillis > 0 &&
+             (!('viaStaffMode' in d) || d.viaStaffMode is bool);
+    }
+
+    match /pesanan_terjadwal/{orderId} {
+      allow get, list: if hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing())) ||
+                          (hasRoleAndCabang(['STAF'], docCabang(existing())) &&
+                           (isJakartaToday(existing().dateKey) || isJakartaTomorrow(existing().dateKey)));
+
+      allow create: if isValidId(orderId) &&
+                       isValidScheduledOrder(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().createdByEmail == userEmail() &&
+                       incoming().createdAt is timestamp &&
+                       incoming().updatedAt is timestamp &&
+                       (
+                         hasRoleAndCabang(['CEO', 'OWNER'], incoming().cabangId) ||
+                         (hasRoleAndCabang(['STAF'], incoming().cabangId) &&
+                          incoming().createdByRole == 'STAF')
+                       );
+
+      allow update: if isValidId(orderId) &&
+                       isValidScheduledOrder(incoming()) &&
+                       incoming().warungId == existing().warungId &&
+                       incoming().cabangId == existing().cabangId &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdByEmail == existing().createdByEmail &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       (
+                         hasRoleAndCabang(['CEO', 'OWNER'], existing().cabangId) ||
+                         (hasRoleAndCabang(['STAF'], existing().cabangId) &&
+                          (isJakartaToday(existing().dateKey) || isJakartaTomorrow(existing().dateKey)))
                        );
 
       allow delete: if activeRole() == 'CEO' && isValidId(orderId);

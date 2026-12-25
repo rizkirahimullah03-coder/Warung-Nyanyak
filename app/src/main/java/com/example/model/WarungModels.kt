@@ -556,7 +556,11 @@ enum class NotificationKind(val value: String, val label: String) {
     DELETE_TX("DELETE_TX", "Transaksi Dihapus"),
     RESTORE_TX("RESTORE_TX", "Transaksi Dipulihkan"),
     DEBT_DUE("DEBT_DUE", "Kasbon Jatuh Tempo"),
-    CASH_CLOSING_DIFF("CASH_CLOSING_DIFF", "Selisih Tutup Kas");
+    CASH_CLOSING_DIFF("CASH_CLOSING_DIFF", "Selisih Tutup Kas"),
+    SCHEDULED_ORDER_REMINDER("SCHEDULED_ORDER_REMINDER", "Pengingat Pesanan Terjadwal");
+
+    val isFinancial: Boolean
+        get() = this != SCHEDULED_ORDER_REMINDER
 
     companion object {
         fun fromRaw(raw: String): NotificationKind =
@@ -567,7 +571,8 @@ enum class NotificationKind(val value: String, val label: String) {
 enum class NotificationTargetKind(val value: String) {
     TRANSACTION("TRANSACTION"),
     DEBT("DEBT"),
-    CASH_CLOSING("CASH_CLOSING");
+    CASH_CLOSING("CASH_CLOSING"),
+    SCHEDULED_ORDER("SCHEDULED_ORDER");
 
     companion object {
         fun fromRaw(raw: String): NotificationTargetKind =
@@ -607,6 +612,11 @@ data class WarungNotification(
         readByEmails.any { it.equals(email.trim(), ignoreCase = true) }
 
     fun formattedBody(showNominal: Boolean): String {
+        if (kindEnum == NotificationKind.SCHEDULED_ORDER_REMINDER) {
+            return listOf(prefixText.trim(), suffixText.trim())
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+        }
         val nominalText = if (showNominal) {
             com.example.util.Formatters.formatRupiahNoSpace(amount)
         } else {
@@ -635,6 +645,11 @@ data class NotificationPreferences(
     val enableEditDeleteTx: Boolean = true,
     val enableDebtDue: Boolean = true,
     val enableCashClosingDiff: Boolean = true,
+    val enableScheduledOrder: Boolean = true,
+    val showNominalInNotification: Boolean = false,
+    val dndEnabled: Boolean = false,
+    val dndStart: String = "22:00",
+    val dndEnd: String = "06:00",
     val soundEnabled: Boolean = true,
     val updatedAtMillis: Long = 0L,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -644,6 +659,34 @@ data class NotificationPreferences(
         NotificationKind.EDIT_TX, NotificationKind.DELETE_TX, NotificationKind.RESTORE_TX -> enableEditDeleteTx
         NotificationKind.DEBT_DUE -> enableDebtDue
         NotificationKind.CASH_CLOSING_DIFF -> enableCashClosingDiff
+        NotificationKind.SCHEDULED_ORDER_REMINDER -> enableScheduledOrder
+    }
+
+    fun isInDndWindow(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (!dndEnabled) return false
+        val startMin = parseMinutesOfDay(dndStart) ?: return false
+        val endMin = parseMinutesOfDay(dndEnd) ?: return false
+        if (startMin == endMin) return false
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Jakarta")).apply {
+            timeInMillis = nowMillis
+        }
+        val currentMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        return if (startMin < endMin) {
+            currentMin in startMin until endMin
+        } else {
+            // Rentang lintas tengah malam (mis. 22:00 - 06:00)
+            currentMin >= startMin || currentMin < endMin
+        }
+    }
+
+    companion object {
+        fun parseMinutesOfDay(hhmm: String): Int? {
+            val match = Regex("^(\\d{1,2}):(\\d{2})$").find(hhmm.trim()) ?: return null
+            val h = match.groupValues[1].toIntOrNull() ?: return null
+            val m = match.groupValues[2].toIntOrNull() ?: return null
+            if (h !in 0..23 || m !in 0..59) return null
+            return h * 60 + m
+        }
     }
 }
 

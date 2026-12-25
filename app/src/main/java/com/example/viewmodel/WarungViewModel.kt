@@ -24,6 +24,7 @@ import com.example.model.FIRST_CEO_EMAIL
 import com.example.model.FeeInputMode
 import com.example.model.InterBranchTransfer
 import com.example.model.MakolPlatform
+import com.example.model.NotificationKind
 import com.example.model.NotificationPreferences
 import com.example.model.PaymentMethod
 import com.example.model.SalesOrder
@@ -361,30 +362,29 @@ class WarungViewModel(
     private fun syncFcmForRole(role: UserRole) {
         try {
             val messaging = FirebaseMessaging.getInstance()
+            NotificationHelper.ensureChannels(applicationContext)
             if (role == UserRole.CEO || role == UserRole.OWNER) {
-                NotificationHelper.ensureChannels(applicationContext)
                 messaging.subscribeToTopic(FCM_ALERTS_TOPIC)
-                messaging.token.addOnSuccessListener { token ->
-                    if (!token.isNullOrBlank()) {
-                        NotificationHelper.saveLastToken(applicationContext, token)
-                        viewModelScope.launch {
-                            repository.upsertFcmToken(token, role)
-                        }
-                    }
-                }
             } else {
+                // Staf tidak berlangganan topik notifikasi keuangan
                 messaging.unsubscribeFromTopic(FCM_ALERTS_TOPIC)
-                val existingToken = NotificationHelper.getLastToken(applicationContext)
-                NotificationHelper.clearSessionRole(applicationContext)
-                if (existingToken.isNotBlank()) {
+            }
+            val cabangId = _selectedCabangId.value.ifBlank { DEFAULT_CABANG_ID }
+            messaging.token.addOnSuccessListener { token ->
+                if (!token.isNullOrBlank()) {
+                    NotificationHelper.saveLastToken(applicationContext, token)
                     viewModelScope.launch {
-                        repository.deleteFcmToken(existingToken)
+                        repository.upsertFcmToken(token, role, cabangId)
                     }
                 }
             }
         } catch (_: Exception) {
             // FCM mungkin belum tersedia di lingkungan test/tanpa Play Services
         }
+    }
+
+    fun refreshFcmToken() {
+        syncFcmForRole(currentRole())
     }
 
     val cabangListState: StateFlow<List<Cabang>> = accessStatus
@@ -698,16 +698,22 @@ class WarungViewModel(
             initialValue = emptyList()
         )
 
-    val notificationPrefsState: StateFlow<NotificationPreferences> = accessStatus
-        .flatMapLatest { status ->
-            if (status is AccessStatus.Authorized && (status.role == UserRole.CEO || status.role == UserRole.OWNER)) {
+    val notificationPrefsState: StateFlow<NotificationPreferences> = combine(
+        accessStatus,
+        _selectedCabangId,
+        selectedCabangLabel
+    ) { status, cabangId, cabangName -> Triple(status, cabangId, cabangName) }
+        .flatMapLatest { (status, cabangId, cabangName) ->
+            if (status is AccessStatus.Authorized) {
                 repository.observeNotificationPrefs()
                     .onEach { notifPrefs ->
                         NotificationHelper.syncPreferences(
                             context = applicationContext,
                             role = status.role,
                             email = normalizedEmail,
-                            prefs = notifPrefs
+                            prefs = notifPrefs,
+                            cabangId = cabangId,
+                            cabangName = cabangName
                         )
                     }
                     .catch { error ->
@@ -715,9 +721,6 @@ class WarungViewModel(
                         emit(NotificationPreferences(id = normalizedEmail, email = normalizedEmail))
                     }
             } else {
-                if (status is AccessStatus.Authorized) {
-                    NotificationHelper.clearSessionRole(applicationContext)
-                }
                 flowOf(NotificationPreferences(id = normalizedEmail, email = normalizedEmail))
             }
         }
@@ -732,11 +735,10 @@ class WarungViewModel(
         _selectedCabangId
     ) { status, cabangId -> status to cabangId }
         .flatMapLatest { (status, cabangId) ->
-            if (status is AccessStatus.Authorized && (status.role == UserRole.CEO || status.role == UserRole.OWNER)) {
-                val notifScope = if (status.role == UserRole.CEO) {
-                    ALL_CABANG_ID
-                } else {
-                    cabangId.takeIf { it != ALL_CABANG_ID } ?: status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
+            if (status is AccessStatus.Authorized) {
+                val notifScope = when (status.role) {
+                    UserRole.CEO -> ALL_CABANG_ID
+                    else -> cabangId.takeIf { it != ALL_CABANG_ID } ?: status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
                 }
                 repository.observeNotifications(status.role, notifScope)
                     .catch { error ->
@@ -756,13 +758,18 @@ class WarungViewModel(
         _notificationBranchFilter
     ) { notifications, notifPrefs, status, staffMode, branchFilter ->
         val authStatus = status as? AccessStatus.Authorized
-        if (authStatus == null || (authStatus.role != UserRole.CEO && authStatus.role != UserRole.OWNER)) {
+        if (authStatus == null) {
             emptyList()
         } else {
-            val branchFiltered = if (authStatus.role == UserRole.CEO && branchFilter != ALL_CABANG_ID) {
-                notifications.filter { it.effectiveCabangId == branchFilter }
+            val roleScoped = if (authStatus.role == UserRole.STAF || staffMode) {
+                notifications.filter { it.kindEnum == NotificationKind.SCHEDULED_ORDER_REMINDER }
             } else {
                 notifications
+            }
+            val branchFiltered = if (authStatus.role == UserRole.CEO && !staffMode && branchFilter != ALL_CABANG_ID) {
+                roleScoped.filter { it.effectiveCabangId == branchFilter }
+            } else {
+                roleScoped
             }
             val filtered = branchFiltered.filter { notifPrefs.isEnabledFor(it.kindEnum) }
             NotificationHelper.dispatchIncomingAlerts(
@@ -770,7 +777,7 @@ class WarungViewModel(
                 role = authStatus.role,
                 currentUserEmail = normalizedEmail,
                 staffModeActive = staffMode,
-                notifications = notifications,
+                notifications = roleScoped,
                 prefs = notifPrefs
             )
             filtered
@@ -1649,10 +1656,25 @@ class WarungViewModel(
 
     fun updateNotificationPrefs(updated: NotificationPreferences) {
         val role = currentRole()
-        if (role != UserRole.CEO && role != UserRole.OWNER) return
-        NotificationHelper.syncPreferences(applicationContext, role, normalizedEmail, updated)
+        val sanitized = if (role == UserRole.STAF) {
+            updated.copy(
+                enableNewTx = false,
+                enableEditDeleteTx = false,
+                enableDebtDue = false,
+                enableCashClosingDiff = false,
+                showNominalInNotification = false
+            )
+        } else updated
+        NotificationHelper.syncPreferences(
+            context = applicationContext,
+            role = role,
+            email = normalizedEmail,
+            prefs = sanitized,
+            cabangId = _selectedCabangId.value,
+            cabangName = selectedCabangLabel.value
+        )
         viewModelScope.launch {
-            repository.saveNotificationPrefs(updated)
+            repository.saveNotificationPrefs(sanitized)
                 .onFailure { err ->
                     _actionMessage.value = err.message ?: "Gagal menyimpan pengaturan notifikasi"
                 }

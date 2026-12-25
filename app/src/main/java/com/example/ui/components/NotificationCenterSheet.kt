@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EventBusy
+import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -72,6 +73,7 @@ import com.example.model.ALL_CABANG_ID
 import com.example.model.Cabang
 import com.example.model.NotificationKind
 import com.example.model.NotificationPreferences
+import com.example.model.UserRole
 import com.example.model.WarungNotification
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.rupiahTextStyle
@@ -98,8 +100,10 @@ fun NotificationCenterSheet(
     cabangList: List<Cabang> = emptyList(),
     selectedBranchFilter: String = ALL_CABANG_ID,
     onSelectBranchFilter: ((String) -> Unit)? = null,
+    userRole: UserRole = UserRole.CEO,
     onDismiss: () -> Unit
 ) {
+    val isStaf = userRole == UserRole.STAF
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showSettings by remember { mutableStateOf(false) }
 
@@ -150,14 +154,16 @@ fun NotificationCenterSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    BalanceEyePill(
-                        isVisible = balancesVisible,
-                        countdownSeconds = balanceCountdownSeconds,
-                        onToggle = onToggleBalances,
-                        onLightBackground = true,
-                        modifier = Modifier.testTag("notif_toggle_nominal_button")
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    if (!isStaf) {
+                        BalanceEyePill(
+                            isVisible = balancesVisible,
+                            countdownSeconds = balanceCountdownSeconds,
+                            onToggle = onToggleBalances,
+                            onLightBackground = true,
+                            modifier = Modifier.testTag("notif_toggle_nominal_button")
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
                     IconButton(
                         onClick = { showSettings = true },
                         modifier = Modifier.testTag("notif_settings_toggle_button")
@@ -185,6 +191,7 @@ fun NotificationCenterSheet(
                 NotificationSettingsContent(
                     prefs = notificationPrefs,
                     hasPushPermission = hasPushPermission,
+                    userRole = userRole,
                     onUpdatePrefs = onUpdatePrefs,
                     onRequestPushPermission = onRequestPushPermission,
                     onOpenSystemSettings = onOpenSystemSettings,
@@ -282,7 +289,8 @@ fun NotificationCenterSheet(
                             NotificationCardItem(
                                 notification = notif,
                                 isRead = isRead,
-                                nominalVisible = balancesVisible,
+                                nominalVisible = if (isStaf) false else balancesVisible,
+                                hideNominalChip = isStaf || (notif.kindEnum == NotificationKind.SCHEDULED_ORDER_REMINDER && notif.amount <= 0L),
                                 onToggleNominal = onToggleBalances,
                                 onMarkRead = { onMarkRead(notif.id) },
                                 onOpen = { onOpenNotification(notif) }
@@ -300,6 +308,7 @@ private fun NotificationCardItem(
     notification: WarungNotification,
     isRead: Boolean,
     nominalVisible: Boolean,
+    hideNominalChip: Boolean = false,
     onToggleNominal: () -> Unit,
     onMarkRead: () -> Unit,
     onOpen: () -> Unit
@@ -320,6 +329,7 @@ private fun NotificationCardItem(
         NotificationKind.RESTORE_TX -> Triple(Icons.Outlined.Restore, palette.incomeText, palette.incomeContainer)
         NotificationKind.DEBT_DUE -> Triple(Icons.Outlined.EventBusy, palette.gold, palette.goldContainer)
         NotificationKind.CASH_CLOSING_DIFF -> Triple(Icons.Outlined.Calculate, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
+        NotificationKind.SCHEDULED_ORDER_REMINDER -> Triple(Icons.Outlined.EventNote, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
     }
 
     Surface(
@@ -414,31 +424,35 @@ private fun NotificationCardItem(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Chip ketuk nominal agar user bisa buka/sembunyikan Rp langsung dari notifikasi
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onToggleNominal)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    if (!hideNominalChip) {
+                        // Chip ketuk nominal agar user bisa buka/sembunyikan Rp langsung dari notifikasi
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onToggleNominal)
                         ) {
-                            Icon(
-                                imageVector = if (nominalVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                                contentDescription = if (nominalVisible) "Sembunyikan nominal" else "Lihat nominal",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (nominalVisible) Formatters.formatRupiahNoSpace(notification.amount) else "Rp •••••",
-                                style = rupiahTextStyle(fontSize = 11.sp, textAlign = TextAlign.Start),
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (nominalVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                                    contentDescription = if (nominalVisible) "Sembunyikan nominal" else "Lihat nominal",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (nominalVisible) Formatters.formatRupiahNoSpace(notification.amount) else "Rp •••••",
+                                    style = rupiahTextStyle(fontSize = 11.sp, textAlign = TextAlign.Start),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
+                    } else {
+                        Spacer(modifier = Modifier.width(4.dp))
                     }
 
                     if (!isRead) {
@@ -472,12 +486,25 @@ private fun NotificationCardItem(
 private fun NotificationSettingsContent(
     prefs: NotificationPreferences,
     hasPushPermission: Boolean,
+    userRole: UserRole = UserRole.CEO,
     onUpdatePrefs: (NotificationPreferences) -> Unit,
     onRequestPushPermission: () -> Unit,
     onOpenSystemSettings: () -> Unit,
     onSendTestNotification: () -> Unit
 ) {
+    val isStaf = userRole == UserRole.STAF
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scrollState = rememberScrollState()
+
+    fun pickTime(current: String, onPicked: (String) -> Unit) {
+        val parts = current.split(":")
+        val h = parts.getOrNull(0)?.toIntOrNull() ?: 22
+        val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        android.app.TimePickerDialog(context, { _, hour, minute ->
+            onPicked(String.format(java.util.Locale.US, "%02d:%02d", hour, minute))
+        }, h, m, true).show()
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -490,45 +517,71 @@ private fun NotificationSettingsContent(
             color = MaterialTheme.colorScheme.primary
         )
 
-        SettingSwitchRow(
-            title = "Pemasukan & Pengeluaran Baru",
-            subtitle = "Notifikasi real-time setiap ada transaksi kas masuk/keluar.",
-            checked = prefs.enableNewTx,
-            testTag = "switch_notif_new_tx",
-            onCheckedChange = { onUpdatePrefs(prefs.copy(enableNewTx = it)) }
-        )
+        if (!isStaf) {
+            SettingSwitchRow(
+                title = "Pemasukan & Pengeluaran Baru",
+                subtitle = "Notifikasi real-time setiap ada transaksi kas masuk/keluar.",
+                checked = prefs.enableNewTx,
+                testTag = "switch_notif_new_tx",
+                onCheckedChange = { onUpdatePrefs(prefs.copy(enableNewTx = it)) }
+            )
+
+            SettingSwitchRow(
+                title = "Transaksi Diubah / Dihapus",
+                subtitle = "Beritahu saat transaksi diedit, dipindahkan ke sampah, atau dipulihkan.",
+                checked = prefs.enableEditDeleteTx,
+                testTag = "switch_notif_edit_delete",
+                onCheckedChange = { onUpdatePrefs(prefs.copy(enableEditDeleteTx = it)) }
+            )
+        }
 
         SettingSwitchRow(
-            title = "Transaksi Diubah / Dihapus",
-            subtitle = "Beritahu saat transaksi diedit, dipindahkan ke sampah, atau dipulihkan.",
-            checked = prefs.enableEditDeleteTx,
-            testTag = "switch_notif_edit_delete",
-            onCheckedChange = { onUpdatePrefs(prefs.copy(enableEditDeleteTx = it)) }
+            title = "Pesanan Terjadwal & Pengingat",
+            subtitle = "Pengingat H-1 sore, pagi hari H, dan sebelum jam ambil/antar (aktif untuk Staf juga).",
+            checked = prefs.enableScheduledOrder,
+            testTag = "switch_notif_scheduled_order",
+            onCheckedChange = { onUpdatePrefs(prefs.copy(enableScheduledOrder = it)) }
         )
 
-        SettingSwitchRow(
-            title = "Kasbon & Utang Jatuh Tempo",
-            subtitle = "Pengingat harian untuk piutang, utang, dan kasbon yang jatuh tempo.",
-            checked = prefs.enableDebtDue,
-            testTag = "switch_notif_debt_due",
-            onCheckedChange = { onUpdatePrefs(prefs.copy(enableDebtDue = it)) }
-        )
+        if (!isStaf) {
+            SettingSwitchRow(
+                title = "Kasbon & Utang Jatuh Tempo",
+                subtitle = "Pengingat harian untuk piutang, utang, dan kasbon yang jatuh tempo.",
+                checked = prefs.enableDebtDue,
+                testTag = "switch_notif_debt_due",
+                onCheckedChange = { onUpdatePrefs(prefs.copy(enableDebtDue = it)) }
+            )
 
-        SettingSwitchRow(
-            title = "Selisih Tutup Kas",
-            subtitle = "Peringatan jika uang fisik laci tidak sama dengan catatan sistem.",
-            checked = prefs.enableCashClosingDiff,
-            testTag = "switch_notif_cash_diff",
-            onCheckedChange = { onUpdatePrefs(prefs.copy(enableCashClosingDiff = it)) }
-        )
+            SettingSwitchRow(
+                title = "Selisih Tutup Kas",
+                subtitle = "Peringatan jika uang fisik laci tidak sama dengan catatan sistem.",
+                checked = prefs.enableCashClosingDiff,
+                testTag = "switch_notif_cash_diff",
+                onCheckedChange = { onUpdatePrefs(prefs.copy(enableCashClosingDiff = it)) }
+            )
+        }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
         Text(
-            text = "Suara & Banner Layar HP",
+            text = "Privasi, Suara & Jangan Ganggu",
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.primary
         )
+
+        if (!isStaf) {
+            SettingSwitchRow(
+                title = "Tampilkan nominal di notifikasi",
+                subtitle = if (prefs.showNominalInNotification) {
+                    "Nominal rupiah akan tampil pada isi notifikasi."
+                } else {
+                    "Secara bawaan disembunyikan (Rp •••••) demi privasi layar kunci."
+                },
+                checked = prefs.showNominalInNotification,
+                testTag = "switch_notif_show_nominal",
+                onCheckedChange = { onUpdatePrefs(prefs.copy(showNominalInNotification = it)) }
+            )
+        }
 
         SettingSwitchRow(
             title = "Bunyi Notifikasi",
@@ -537,6 +590,34 @@ private fun NotificationSettingsContent(
             testTag = "switch_notif_sound",
             onCheckedChange = { onUpdatePrefs(prefs.copy(soundEnabled = it)) }
         )
+
+        SettingSwitchRow(
+            title = "Jadwal Jangan Ganggu (DND)",
+            subtitle = if (prefs.dndEnabled) "Senyap pukul ${prefs.dndStart} – ${prefs.dndEnd} WIB." else "Terima notifikasi kapan saja.",
+            checked = prefs.dndEnabled,
+            testTag = "switch_notif_dnd",
+            onCheckedChange = { onUpdatePrefs(prefs.copy(dndEnabled = it)) }
+        )
+
+        if (prefs.dndEnabled) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { pickTime(prefs.dndStart) { onUpdatePrefs(prefs.copy(dndStart = it)) } },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Mulai: ${prefs.dndStart}")
+                }
+                OutlinedButton(
+                    onClick = { pickTime(prefs.dndEnd) { onUpdatePrefs(prefs.copy(dndEnd = it)) } },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Selesai: ${prefs.dndEnd}")
+                }
+            }
+        }
 
         Surface(
             shape = RoundedCornerShape(14.dp),
@@ -559,7 +640,7 @@ private fun NotificationSettingsContent(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Notifikasi muncul di layar HP saat ada transaksi baru selama aplikasi terbuka atau berjalan di latar belakang. Nominal tetap disembunyikan (Rp •••••) sampai diketuk. Untuk pengiriman saat aplikasi ditutup penuh, perlu pemicu server FCM (Cloud Function).",
+                    text = "Pengingat Pesanan Terjadwal aktif otomatis di HP meski aplikasi tertutup. Push lintas perangkat saat aplikasi ditutup penuh memakai Firebase Cloud Messaging (token tersimpan per akun & cabang) dan memerlukan deploy backend functions/.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -572,7 +653,7 @@ private fun NotificationSettingsContent(
                                 .fillMaxWidth()
                                 .testTag("request_push_permission_button")
                         ) {
-                            Text("Izinkan Notifikasi Android")
+                            Text("Aktifkan Notifikasi")
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                     }
@@ -591,7 +672,7 @@ private fun NotificationSettingsContent(
                             .fillMaxWidth()
                             .testTag("test_system_notification_button")
                     ) {
-                        Text("Tes Notifikasi di Layar")
+                        Text("Kirim Notifikasi Tes")
                     }
                 }
             }

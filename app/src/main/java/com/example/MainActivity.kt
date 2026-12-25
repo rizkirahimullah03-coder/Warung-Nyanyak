@@ -79,8 +79,10 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -220,6 +222,12 @@ import com.example.ui.screens.AntrianMakolContent
 import com.example.util.configureAppCheck
 import com.example.viewmodel.MakolQueueViewModel
 import com.example.viewmodel.MakolScreenshotScanState
+import com.example.data.ScheduledOrderRepository
+import com.example.model.ScheduledOrder
+import com.example.model.ScheduledOrderCalculations
+import com.example.model.ScheduledOrderStatus
+import com.example.ui.components.ScheduledOrderFormSheet
+import com.example.viewmodel.ScheduledOrderViewModel
 
 private const val ROUTE_BERANDA = "beranda"
 private const val ROUTE_KASIR = "kasir"
@@ -458,12 +466,34 @@ private fun WarungAuthenticatedShell(
         }
     )
 
+    val scheduledOrderViewModel: ScheduledOrderViewModel = viewModel(
+        key = "scheduled_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY tidak ditemukan"
+                }
+                val db = WarungRepository.createOfflineReadyFirestore(app)
+                ScheduledOrderViewModel(
+                    repository = ScheduledOrderRepository(db, Firebase.auth),
+                    appContext = app
+                )
+            }
+        }
+    )
+
     // Otomatis sembunyikan saldo ketika aplikasi ditutup atau masuk background
+    // dan tandai status foreground untuk banner notifikasi dalam aplikasi
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                viewModel.hideBalancesNow()
+            when (event) {
+                Lifecycle.Event.ON_START -> NotificationHelper.isAppInForeground = true
+                Lifecycle.Event.ON_STOP -> {
+                    NotificationHelper.isAppInForeground = false
+                    viewModel.hideBalancesNow()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -524,6 +554,10 @@ private fun WarungAuthenticatedShell(
     val makolScanState by makolViewModel.screenshotScanState.collectAsStateWithLifecycle()
     val makolErrorMessage by makolViewModel.errorMessage.collectAsStateWithLifecycle()
 
+    val scheduledOrders by scheduledOrderViewModel.orders.collectAsStateWithLifecycle()
+    val scheduledIsSaving by scheduledOrderViewModel.isSaving.collectAsStateWithLifecycle()
+    val scheduledErrorMessage by scheduledOrderViewModel.errorMessage.collectAsStateWithLifecycle()
+
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val typeFilter by viewModel.typeFilter.collectAsStateWithLifecycle()
     val paymentFilter by viewModel.paymentFilter.collectAsStateWithLifecycle()
@@ -568,7 +602,11 @@ private fun WarungAuthenticatedShell(
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        hasPushPermission = granted && NotificationHelper.hasNotificationPermission(context)
+        val enabled = granted && NotificationHelper.hasNotificationPermission(context)
+        hasPushPermission = enabled
+        if (enabled) {
+            viewModel.refreshFcmToken()
+        }
     }
     var pushPermissionRequestedOnce by remember { mutableStateOf(false) }
 
@@ -780,6 +818,27 @@ private fun WarungAuthenticatedShell(
                 }
             }
 
+            var showScheduledOrderSheet by remember { mutableStateOf(false) }
+            var editingScheduledOrder by remember { mutableStateOf<ScheduledOrder?>(null) }
+            var scheduledDefaultDateKey by remember { mutableStateOf(currentTodayKey) }
+            val currentTomorrowKey = remember(currentTodayKey) { Formatters.shiftDateKey(currentTodayKey, 1) }
+
+            LaunchedEffect(selectedCabangId, selectedCabangLabel, role, currentTodayKey, currentTomorrowKey) {
+                scheduledOrderViewModel.bindScope(
+                    cabangId = selectedCabangId,
+                    cabangName = selectedCabangLabel,
+                    userRole = role,
+                    todayKey = currentTodayKey,
+                    tomorrowKey = currentTomorrowKey
+                )
+            }
+
+            LaunchedEffect(scheduledErrorMessage) {
+                val msg = scheduledErrorMessage ?: return@LaunchedEffect
+                snackbarHostState.showSnackbar(msg)
+                scheduledOrderViewModel.clearError()
+            }
+
             LaunchedEffect(makolErrorMessage) {
                 val msg = makolErrorMessage ?: return@LaunchedEffect
                 snackbarHostState.showSnackbar(msg)
@@ -980,11 +1039,10 @@ private fun WarungAuthenticatedShell(
                                             )
                                         }
                                     }
-                                    if (isExecutive) {
-                                        IconButton(
-                                            onClick = { showNotificationsSheet = true },
-                                            modifier = Modifier.testTag("open_notifications_button")
-                                        ) {
+                                    IconButton(
+                                        onClick = { showNotificationsSheet = true },
+                                        modifier = Modifier.testTag("open_notifications_button")
+                                    ) {
                                             BadgedBox(
                                                 badge = {
                                                     if (unreadNotificationCount > 0) {
@@ -1010,7 +1068,6 @@ private fun WarungAuthenticatedShell(
                                                 )
                                             }
                                         }
-                                    }
                                     IconButton(
                                         onClick = { viewModel.toggleDarkMode(!darkMode) },
                                         modifier = Modifier.testTag("toggle_dark_mode_button")
@@ -1605,6 +1662,10 @@ private fun WarungAuthenticatedShell(
                                                         kelolaSubTab = KelolaSubTab.MENU_PRODUK
                                                         navigateTo(ROUTE_LAINNYA)
                                                     },
+                                                    onOpenScheduledOrders = {
+                                                        kelolaSubTab = KelolaSubTab.PESANAN_TERJADWAL
+                                                        navigateTo(ROUTE_LAINNYA)
+                                                    },
                                                     selectedOrderType = selectedKasirOrderType,
                                                     onSelectOrderType = { selectedKasirOrderType = it },
                                                     onUpdateCartQty = posViewModel::updateCartItemQty,
@@ -2028,7 +2089,63 @@ private fun WarungAuthenticatedShell(
                                                 onBonFeedback = { msg ->
                                                     scope.launch { snackbarHostState.showSnackbar(msg) }
                                                 },
-                                                selectedCabang = selectedCabang
+                                                selectedCabang = selectedCabang,
+                                                scheduledOrders = scheduledOrders,
+                                                scheduledIsSaving = scheduledIsSaving,
+                                                onCreateScheduledOrder = { defaultDate ->
+                                                    editingScheduledOrder = null
+                                                    scheduledDefaultDateKey = defaultDate
+                                                    showScheduledOrderSheet = true
+                                                },
+                                                onEditScheduledOrder = { order ->
+                                                    editingScheduledOrder = order
+                                                    scheduledDefaultDateKey = order.dateKey
+                                                    showScheduledOrderSheet = true
+                                                },
+                                                onDuplicateScheduledOrder = { order ->
+                                                    scheduledOrderViewModel.duplicateOrder(
+                                                        source = order,
+                                                        cabangName = selectedCabangLabel,
+                                                        actorRole = role,
+                                                        viaStaffMode = isStaffModeActive
+                                                    ) { res ->
+                                                        res.onSuccess {
+                                                            scope.launch {
+                                                                snackbarHostState.showSnackbar("Pesanan berhasil diduplikasi (DP direset Rp 0).")
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onUpdateScheduledOrderStatus = { order, targetStatus, settlementMethod ->
+                                                    scheduledOrderViewModel.updateOrderStatus(
+                                                        order = order,
+                                                        targetStatus = targetStatus,
+                                                        settlementWallet = settlementMethod,
+                                                        actorRole = role,
+                                                        viaStaffMode = isStaffModeActive,
+                                                        cabangName = selectedCabangLabel
+                                                    ) { res ->
+                                                        res.onSuccess {
+                                                            val msg = when (targetStatus) {
+                                                                ScheduledOrderStatus.SELESAI -> "Pesanan selesai & pelunasan tercatat."
+                                                                ScheduledOrderStatus.BATAL -> "Pesanan dibatalkan."
+                                                                else -> "Status pesanan diubah ke ${targetStatus.label}."
+                                                            }
+                                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                                        }
+                                                    }
+                                                },
+                                                onCreateBonFromScheduledOrder = { order ->
+                                                    pendingBonPrefillDraft = ScheduledOrderCalculations.toInvoiceRecord(
+                                                        order = order,
+                                                        nextInvoiceNumber = bonSuggestedNumber.ifBlank { "WN-C1-BON" },
+                                                        branchLabel = selectedCabangLabel
+                                                    )
+                                                    kelolaSubTab = KelolaSubTab.BON_FAKTUR
+                                                },
+                                                onScheduledFeedback = { msg ->
+                                                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                                                }
                                             )
                                         }
                                     }
@@ -2226,11 +2343,44 @@ private fun WarungAuthenticatedShell(
                             kelolaSubTab = KelolaSubTab.TUTUP_KAS
                             navigateTo(ROUTE_LAINNYA)
                         }
+                        NotificationTargetKind.SCHEDULED_ORDER -> {
+                            kelolaSubTab = KelolaSubTab.PESANAN_TERJADWAL
+                            navigateTo(ROUTE_LAINNYA)
+                        }
                     }
                 }
 
+            LaunchedEffect(NotificationHelper.inAppBannerEvents, transactionsState) {
+                NotificationHelper.inAppBannerEvents.collect { event ->
+                    val res = snackbarHostState.showSnackbar(
+                        message = "${event.title}: ${event.body}",
+                        actionLabel = "Buka",
+                        duration = SnackbarDuration.Short
+                    )
+                    if (res == SnackbarResult.ActionPerformed) {
+                        val loadedTx = (transactionsState as? UiState.Success)?.data.orEmpty()
+                        handleOpenNotificationTarget(
+                            event.notificationId,
+                            event.targetKind,
+                            event.targetId,
+                            loadedTx
+                        )
+                    }
+                }
+            }
+
             LaunchedEffect(pendingPushTarget, transactionsState, isExecutive) {
                 val pushTarget = pendingPushTarget ?: return@LaunchedEffect
+                if (NotificationTargetKind.fromRaw(pushTarget.targetKind) == NotificationTargetKind.SCHEDULED_ORDER) {
+                    handleOpenNotificationTarget(
+                        pushTarget.notificationId,
+                        pushTarget.targetKind,
+                        pushTarget.targetId,
+                        emptyList()
+                    )
+                    onConsumePushTarget()
+                    return@LaunchedEffect
+                }
                 if (!isExecutive) {
                     onConsumePushTarget()
                     return@LaunchedEffect
@@ -2245,7 +2395,7 @@ private fun WarungAuthenticatedShell(
                 onConsumePushTarget()
             }
 
-            if (showNotificationsSheet && isExecutive) {
+            if (showNotificationsSheet) {
                 val currentTxList = (transactionsState as? UiState.Success)?.data.orEmpty()
                 NotificationCenterSheet(
                     notifications = notifications,
@@ -2255,6 +2405,7 @@ private fun WarungAuthenticatedShell(
                     balanceCountdownSeconds = balanceCountdown,
                     notificationPrefs = notificationPrefs,
                     hasPushPermission = hasPushPermission,
+                    userRole = role,
                     onToggleBalances = viewModel::toggleBalancesVisible,
                     onMarkRead = viewModel::markNotificationRead,
                     onMarkAllRead = viewModel::markAllNotificationsRead,
@@ -2290,8 +2441,88 @@ private fun WarungAuthenticatedShell(
                     },
                     cabangList = cabangList,
                     selectedBranchFilter = notificationBranchFilter,
-                    onSelectBranchFilter = if (realRole == UserRole.CEO) viewModel::setNotificationBranchFilter else null,
+                    onSelectBranchFilter = if (realRole == UserRole.CEO && !isStaffModeActive) viewModel::setNotificationBranchFilter else null,
                     onDismiss = { showNotificationsSheet = false }
+                )
+            }
+
+            if (showScheduledOrderSheet) {
+                ScheduledOrderFormSheet(
+                    menus = menus,
+                    existingOrder = editingScheduledOrder,
+                    isSaving = scheduledIsSaving,
+                    defaultDateKey = scheduledDefaultDateKey,
+                    onDismiss = {
+                        showScheduledOrderSheet = false
+                        editingScheduledOrder = null
+                    },
+                    onSave = { cName, cPhone, dKey, tSlot, oType, addr, items, disc, dpAmt, dpWallet, note, remMorn, remMornTime, remH1, remH1Time, remBefore, remBeforeHours ->
+                        val existingOrder = editingScheduledOrder
+                        if (existingOrder == null) {
+                            scheduledOrderViewModel.createOrder(
+                                cabangId = selectedCabangId,
+                                cabangName = selectedCabangLabel,
+                                customerName = cName,
+                                customerPhone = cPhone,
+                                dateKey = dKey,
+                                timeSlot = tSlot,
+                                orderType = oType,
+                                deliveryAddress = addr,
+                                items = items,
+                                discountAmount = disc,
+                                dpAmount = dpAmt,
+                                dpWallet = dpWallet,
+                                note = note,
+                                remindMorningH = remMorn,
+                                remindMorningTime = remMornTime,
+                                remindHMinusOne = remH1,
+                                remindHMinusOneTime = remH1Time,
+                                remindBeforeHoursEnabled = remBefore,
+                                remindBeforeHours = remBeforeHours,
+                                actorRole = role,
+                                viaStaffMode = isStaffModeActive
+                            ) { res ->
+                                res.onSuccess {
+                                    showScheduledOrderSheet = false
+                                    editingScheduledOrder = null
+                                    scope.launch {
+                                        val dpInfo = if (dpAmt > 0L) " & DP tercatat" else ""
+                                        snackbarHostState.showSnackbar("Pesanan terjadwal disimpan$dpInfo.")
+                                    }
+                                }
+                            }
+                        } else {
+                            scheduledOrderViewModel.updateOrder(
+                                existing = existingOrder,
+                                cabangName = selectedCabangLabel,
+                                customerName = cName,
+                                customerPhone = cPhone,
+                                dateKey = dKey,
+                                timeSlot = tSlot,
+                                orderType = oType,
+                                deliveryAddress = addr,
+                                items = items,
+                                discountAmount = disc,
+                                dpAmount = dpAmt,
+                                dpWallet = dpWallet,
+                                note = note,
+                                remindMorningH = remMorn,
+                                remindMorningTime = remMornTime,
+                                remindHMinusOne = remH1,
+                                remindHMinusOneTime = remH1Time,
+                                remindBeforeHoursEnabled = remBefore,
+                                remindBeforeHours = remBeforeHours,
+                                actorRole = role,
+                                viaStaffMode = isStaffModeActive
+                            ) { res ->
+                                res.onSuccess {
+                                    showScheduledOrderSheet = false
+                                    editingScheduledOrder = null
+                                    scope.launch { snackbarHostState.showSnackbar("Pesanan terjadwal diperbarui.") }
+                                }
+                            }
+                        }
+                    }
                 )
             }
 

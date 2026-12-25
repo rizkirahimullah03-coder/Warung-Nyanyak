@@ -157,6 +157,7 @@ fun KasirScreen(
     branchName: String = "",
     makolActiveQueueCount: Int = 0,
     makolTabContent: (@Composable () -> Unit)? = null,
+    onOpenScheduledOrders: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -326,6 +327,20 @@ fun KasirScreen(
                                         contentDescription = "Pesanan & Draft",
                                         tint = PutihBersih,
                                         modifier = Modifier.size(23.dp)
+                                    )
+                                }
+                            }
+
+                            if (onOpenScheduledOrders != null) {
+                                IconButton(
+                                    onClick = onOpenScheduledOrders,
+                                    modifier = Modifier.testTag("kasir_scheduled_orders_button")
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.EventNote,
+                                        contentDescription = "Pesanan Terjadwal",
+                                        tint = PutihBersih,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }

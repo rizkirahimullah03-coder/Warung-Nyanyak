@@ -80,6 +80,7 @@ import com.example.util.Formatters
 
 enum class KelolaSubTab(val label: String) {
     TUTUP_KAS("Tutup Kas"),
+    PESANAN_TERJADWAL("Pesanan Terjadwal"),
     BON_FAKTUR("Bon / Faktur"),
     UANG_LACI("Uang Laci"),
     MENU_PRODUK("Menu Produk"),
@@ -262,12 +263,20 @@ fun KelolaScreen(
     onBonFeedback: (String) -> Unit = {},
     onLoadFullMenuPhoto: (suspend (String) -> String?)? = null,
     selectedCabang: com.example.model.Cabang? = null,
+    scheduledOrders: List<com.example.model.ScheduledOrder> = emptyList(),
+    scheduledIsSaving: Boolean = false,
+    onCreateScheduledOrder: (String) -> Unit = {},
+    onEditScheduledOrder: (com.example.model.ScheduledOrder) -> Unit = {},
+    onDuplicateScheduledOrder: (com.example.model.ScheduledOrder) -> Unit = {},
+    onUpdateScheduledOrderStatus: (com.example.model.ScheduledOrder, com.example.model.ScheduledOrderStatus, PaymentMethod) -> Unit = { _, _, _ -> },
+    onCreateBonFromScheduledOrder: (com.example.model.ScheduledOrder) -> Unit = {},
+    onScheduledFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val allowedTabs = remember(userRole) {
         KelolaSubTab.entries.filter { tab ->
             when (tab) {
-                KelolaSubTab.TUTUP_KAS, KelolaSubTab.BON_FAKTUR, KelolaSubTab.UANG_LACI -> true
+                KelolaSubTab.TUTUP_KAS, KelolaSubTab.PESANAN_TERJADWAL, KelolaSubTab.BON_FAKTUR, KelolaSubTab.UANG_LACI -> true
                 KelolaSubTab.KASBON, KelolaSubTab.PINDAH_PRIBADI -> userRole.canManageDebtsAndTransfers
                 KelolaSubTab.MENU_PRODUK, KelolaSubTab.KATEGORI -> userRole.canManageCategoriesAndPlatforms
                 KelolaSubTab.LOG_AKTIVITAS -> userRole.canViewActivityLogs
@@ -426,6 +435,19 @@ fun KelolaScreen(
                 onSelectDateKey = if (userRole.canViewReportsAndHistory) onSelectTutupKasDateKey else null,
                 isModalExplicitForDate = tutupKasModalExplicit,
                 modalSourceDateKey = tutupKasModalSourceDateKey
+            )
+
+            KelolaSubTab.PESANAN_TERJADWAL -> PesananTerjadwalSection(
+                userRole = userRole,
+                branchName = branchName,
+                orders = scheduledOrders,
+                isSaving = scheduledIsSaving,
+                onCreateNew = onCreateScheduledOrder,
+                onEdit = onEditScheduledOrder,
+                onDuplicate = onDuplicateScheduledOrder,
+                onUpdateStatus = onUpdateScheduledOrderStatus,
+                onCreateBon = onCreateBonFromScheduledOrder,
+                onFeedback = onScheduledFeedback
             )
 
             KelolaSubTab.BON_FAKTUR -> BonFakturScreen(

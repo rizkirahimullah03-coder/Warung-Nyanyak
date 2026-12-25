@@ -29,6 +29,7 @@ object Formatters {
     private val jakartaYmdTl = dateFormatTl("yyyy-MM-dd", Locale.US, jakartaTimeZone)
     private val utcYmdTl = dateFormatTl("yyyy-MM-dd", Locale.US, utcTimeZone)
     private val ddMmmYyyyTl = dateFormatTl("dd MMM yyyy", indonesiaLocale)
+    private val ddMmmTl = dateFormatTl("dd MMM", indonesiaLocale)
     private val fullIndonesianTl = dateFormatTl("EEEE, dd MMMM yyyy", indonesiaLocale)
     private val timeColonTl = dateFormatTl("HH:mm", indonesiaLocale)
     private val timeDotTl = dateFormatTl("HH.mm", indonesiaLocale)
@@ -110,6 +111,15 @@ object Formatters {
         return try {
             val date = jakartaYmdTl.get()!!.parse(dateKey) ?: return dateKey
             ddMmmYyyyTl.get()!!.format(date)
+        } catch (_: Exception) {
+            dateKey
+        }
+    }
+
+    fun formatDateShort(dateKey: String): String {
+        return try {
+            val date = jakartaYmdTl.get()!!.parse(dateKey) ?: return dateKey
+            ddMmmTl.get()!!.format(date).replace(".", "")
         } catch (_: Exception) {
             dateKey
         }

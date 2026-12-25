@@ -87,6 +87,24 @@
         { "fieldPath": "dateKey", "order": "ASCENDING" },
         { "fieldPath": "createdAtMillis", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "pesanan_terjadwal",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "cabangId", "order": "ASCENDING" },
+        { "fieldPath": "dateKey", "order": "ASCENDING" },
+        { "fieldPath": "timeSlot", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "pesanan_terjadwal",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "cabangId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "dateKey", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

@@ -149,16 +149,16 @@
     },
     "WarungNotification": {
       "title": "WarungNotification",
-      "description": "Pemberitahuan real-time untuk CEO dan Owner (tersembunyi untuk Staf).",
+      "description": "Pemberitahuan real-time untuk CEO dan Owner, serta pengingat Pesanan Terjadwal untuk Staf.",
       "type": "object",
       "properties": {
         "warungId": { "type": "string" },
-        "kind": { "type": "string", "enum": ["NEW_TX", "EDIT_TX", "DELETE_TX", "RESTORE_TX", "DEBT_DUE", "CASH_CLOSING_DIFF"] },
+        "kind": { "type": "string", "enum": ["NEW_TX", "EDIT_TX", "DELETE_TX", "RESTORE_TX", "DEBT_DUE", "CASH_CLOSING_DIFF", "SCHEDULED_ORDER_REMINDER"] },
         "title": { "type": "string" },
         "prefixText": { "type": "string" },
         "amount": { "type": "integer" },
         "suffixText": { "type": "string" },
-        "targetKind": { "type": "string", "enum": ["TRANSACTION", "DEBT", "CASH_CLOSING"] },
+        "targetKind": { "type": "string", "enum": ["TRANSACTION", "DEBT", "CASH_CLOSING", "SCHEDULED_ORDER"] },
         "targetId": { "type": "string" },
         "actorEmail": { "type": "string" },
         "actorName": { "type": "string" },
@@ -172,7 +172,7 @@
     },
     "NotificationPreferences": {
       "title": "NotificationPreferences",
-      "description": "Pengaturan jenis notifikasi dan bunyi per akun CEO/Owner.",
+      "description": "Pengaturan jenis notifikasi, privasi nominal, bunyi, dan jadwal Jangan Ganggu per akun.",
       "type": "object",
       "properties": {
         "email": { "type": "string" },
@@ -180,6 +180,11 @@
         "enableEditDeleteTx": { "type": "boolean" },
         "enableDebtDue": { "type": "boolean" },
         "enableCashClosingDiff": { "type": "boolean" },
+        "enableScheduledOrder": { "type": "boolean" },
+        "showNominalInNotification": { "type": "boolean" },
+        "dndEnabled": { "type": "boolean" },
+        "dndStart": { "type": "string" },
+        "dndEnd": { "type": "string" },
         "soundEnabled": { "type": "boolean" },
         "updatedAtMillis": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -188,13 +193,17 @@
     },
     "FcmTokenRecord": {
       "title": "FcmTokenRecord",
-      "description": "Token perangkat FCM milik CEO dan Owner untuk push notifikasi.",
+      "description": "Token perangkat FCM milik CEO, Owner, dan Staf (scoped per cabang).",
       "type": "object",
       "properties": {
         "warungId": { "type": "string" },
         "token": { "type": "string" },
+        "userId": { "type": "string" },
         "email": { "type": "string" },
-        "role": { "type": "string", "enum": ["CEO", "OWNER"] },
+        "role": { "type": "string", "enum": ["CEO", "OWNER", "STAF"] },
+        "cabangId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "platform": { "type": "string" },
         "updatedAtMillis": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -498,6 +507,10 @@
     "/antrian_makol/{orderId}": {
       "schema": { "type": "object" },
       "description": "Antrian pesanan GrabFood/GoFood/ShopeeFood per cabang dan tanggal. Status Siap otomatis mencatat pemasukan ke Saldo Platform dan Batal membalik pencatatannya."
+    },
+    "/pesanan_terjadwal/{orderId}": {
+      "schema": { "type": "object" },
+      "description": "Pesanan terjadwal (pre-order/catering) per cabang dan tanggal dengan DP otomatis, pelunasan saat Selesai, ringkasan dapur, dan pengingat H-1/pagi/sebelum jam ambil. Staf dibatasi membaca/memperbarui pesanan hari ini dan besok."
     }
   }
 }

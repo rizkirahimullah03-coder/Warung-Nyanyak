@@ -929,17 +929,20 @@ class WarungRepository(
         role: UserRole,
         cabangId: String = ALL_CABANG_ID
     ): Flow<List<WarungNotification>> {
-        if (role != UserRole.CEO && role != UserRole.OWNER) {
-            return flowOf(emptyList())
-        }
         return flow {
             val uid = requireUserId()
             val path = "notifications"
-            val query = if (role == UserRole.OWNER || (cabangId != ALL_CABANG_ID && cabangId.isNotBlank())) {
-                db.collection("notifications")
-                    .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
-            } else {
-                db.collection("notifications")
+            val query = when {
+                role == UserRole.STAF -> {
+                    db.collection("notifications")
+                        .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+                        .whereEqualTo("kind", NotificationKind.SCHEDULED_ORDER_REMINDER.name)
+                }
+                role == UserRole.OWNER || (cabangId != ALL_CABANG_ID && cabangId.isNotBlank()) -> {
+                    db.collection("notifications")
+                        .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+                }
+                else -> db.collection("notifications")
             }
             emitAll(
                 query
@@ -992,6 +995,11 @@ class WarungRepository(
                     "enableEditDeleteTx" to prefs.enableEditDeleteTx,
                     "enableDebtDue" to prefs.enableDebtDue,
                     "enableCashClosingDiff" to prefs.enableCashClosingDiff,
+                    "enableScheduledOrder" to prefs.enableScheduledOrder,
+                    "showNominalInNotification" to prefs.showNominalInNotification,
+                    "dndEnabled" to prefs.dndEnabled,
+                    "dndStart" to prefs.dndStart,
+                    "dndEnd" to prefs.dndEnd,
                     "soundEnabled" to prefs.soundEnabled,
                     "updatedAtMillis" to now,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -1057,19 +1065,28 @@ class WarungRepository(
         }
     }
 
-    suspend fun upsertFcmToken(token: String, role: UserRole) {
+    suspend fun upsertFcmToken(
+        token: String,
+        role: UserRole,
+        cabangId: String = DEFAULT_CABANG_ID
+    ) {
         if (token.length < 10) return
-        if (role != UserRole.CEO && role != UserRole.OWNER) return
         try {
-            if (auth.currentUser == null) return
+            val user = auth.currentUser ?: return
             val email = requireVerifiedEmail()
+            val safeCabang = cabangId.ifBlank { DEFAULT_CABANG_ID }
+            val deviceName = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim().take(80)
             val safeId = "${email}_${token.take(24)}".replace(Regex("[^a-zA-Z0-9_-]"), "_").take(120)
             db.collection("fcm_tokens").document(safeId).set(
                 mapOf(
                     "warungId" to WARUNG_ID,
+                    "userId" to user.uid,
                     "token" to token,
                     "email" to email,
                     "role" to role.value,
+                    "cabangId" to safeCabang,
+                    "deviceName" to deviceName,
+                    "platform" to "android",
                     "updatedAtMillis" to System.currentTimeMillis(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )

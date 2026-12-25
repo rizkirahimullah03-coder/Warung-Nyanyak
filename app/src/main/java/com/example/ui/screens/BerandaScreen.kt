@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.CreditScore
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.LockClock
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PointOfSale
@@ -694,28 +695,42 @@ fun BerandaScreen(
         // Pintasan Cepat Warung sesuai Peran (kartu putih dengan garis tepi rapi)
         item {
             if (isStaf) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    QuickShortcutButton(
-                        label = "Buka Kasir",
-                        icon = Icons.Outlined.PointOfSale,
-                        onClick = onOpenKasir,
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuickShortcutButton(
-                        label = "Buat Bon",
-                        icon = Icons.Outlined.Description,
-                        onClick = { onOpenKelolaTab(KelolaSubTab.BON_FAKTUR) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuickShortcutButton(
-                        label = "Tutup Kas",
-                        icon = Icons.Outlined.LockClock,
-                        onClick = { onOpenKelolaTab(KelolaSubTab.TUTUP_KAS) },
-                        modifier = Modifier.weight(1f)
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        QuickShortcutButton(
+                            label = "Buka Kasir",
+                            icon = Icons.Outlined.PointOfSale,
+                            onClick = onOpenKasir,
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickShortcutButton(
+                            label = "Terjadwal",
+                            icon = Icons.Outlined.EventNote,
+                            onClick = { onOpenKelolaTab(KelolaSubTab.PESANAN_TERJADWAL) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickShortcutButton(
+                            label = "Buat Bon",
+                            icon = Icons.Outlined.Description,
+                            onClick = { onOpenKelolaTab(KelolaSubTab.BON_FAKTUR) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        QuickShortcutButton(
+                            label = "Tutup Kas",
+                            icon = Icons.Outlined.LockClock,
+                            onClick = { onOpenKelolaTab(KelolaSubTab.TUTUP_KAS) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.weight(2f))
+                    }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -730,15 +745,15 @@ fun BerandaScreen(
                             modifier = Modifier.weight(1f)
                         )
                         QuickShortcutButton(
-                            label = "Buat Bon",
-                            icon = Icons.Outlined.Description,
-                            onClick = { onOpenKelolaTab(KelolaSubTab.BON_FAKTUR) },
+                            label = "Terjadwal",
+                            icon = Icons.Outlined.EventNote,
+                            onClick = { onOpenKelolaTab(KelolaSubTab.PESANAN_TERJADWAL) },
                             modifier = Modifier.weight(1f)
                         )
                         QuickShortcutButton(
-                            label = "Menu Produk",
-                            icon = Icons.Outlined.RestaurantMenu,
-                            onClick = { onOpenKelolaTab(KelolaSubTab.MENU_PRODUK) },
+                            label = "Buat Bon",
+                            icon = Icons.Outlined.Description,
+                            onClick = { onOpenKelolaTab(KelolaSubTab.BON_FAKTUR) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -746,6 +761,12 @@ fun BerandaScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        QuickShortcutButton(
+                            label = "Menu Produk",
+                            icon = Icons.Outlined.RestaurantMenu,
+                            onClick = { onOpenKelolaTab(KelolaSubTab.MENU_PRODUK) },
+                            modifier = Modifier.weight(1f)
+                        )
                         QuickShortcutButton(
                             label = "Tutup Kas",
                             icon = Icons.Outlined.LockClock,
@@ -756,12 +777,6 @@ fun BerandaScreen(
                             label = "Kasbon",
                             icon = Icons.Outlined.CreditScore,
                             onClick = { onOpenKelolaTab(KelolaSubTab.KASBON) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickShortcutButton(
-                            label = "Pindah Dana",
-                            icon = Icons.Outlined.SwapHoriz,
-                            onClick = { onOpenKelolaTab(KelolaSubTab.PINDAH_PRIBADI) },
                             modifier = Modifier.weight(1f)
                         )
                     }

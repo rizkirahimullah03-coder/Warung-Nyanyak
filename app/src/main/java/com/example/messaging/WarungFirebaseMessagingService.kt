@@ -20,52 +20,94 @@ class WarungFirebaseMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         NotificationHelper.saveLastToken(applicationContext, token)
-        val role = NotificationHelper.getStoredRole(applicationContext)
-        if ((role == UserRole.CEO || role == UserRole.OWNER) && Firebase.auth.currentUser != null) {
+        val role = NotificationHelper.getStoredRole(applicationContext) ?: return
+        val cabangId = NotificationHelper.getStoredCabangId(applicationContext)
+        if (Firebase.auth.currentUser != null) {
             serviceScope.launch {
                 val repo = WarungRepository(applicationContext)
-                repo.upsertFcmToken(token, role)
+                repo.upsertFcmToken(token, role, cabangId)
             }
         }
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
-        // Hanya CEO dan Owner yang boleh menerima pemberitahuan (dan nonaktif selama Mode Staf aktif)
-        if (!NotificationHelper.isExecutiveRoleStored(applicationContext)) return
-        if (NotificationHelper.isStaffModeActive(applicationContext)) return
-
         val data = message.data
         val kind = NotificationKind.fromRaw(data["kind"] ?: NotificationKind.NEW_TX.value)
+
+        // Aturan peran: Staf HANYA boleh menerima pengingat Pesanan Terjadwal (bukan notifikasi keuangan)
+        val storedRole = NotificationHelper.getStoredRole(applicationContext)
+        val isExec = storedRole == UserRole.CEO || storedRole == UserRole.OWNER
+        if (kind.isFinancial) {
+            if (!isExec) return
+            if (NotificationHelper.isStaffModeActive(applicationContext)) return
+        }
+
         if (!NotificationHelper.isKindEnabled(applicationContext, kind)) return
 
         val notifId = data["notificationId"] ?: message.messageId ?: System.currentTimeMillis().toString()
         val storedEmail = NotificationHelper.getStoredEmail(applicationContext)
         if (storedEmail.isNotBlank()) {
+            if (NotificationHelper.hasShownNotification(applicationContext, storedEmail, notifId)) {
+                return
+            }
             NotificationHelper.markNotificationShown(applicationContext, storedEmail, notifId)
         }
 
-        val title = data["title"] ?: message.notification?.title ?: kind.label
-        val prefix = data["prefixText"].orEmpty()
-        val suffix = data["suffixText"].orEmpty()
+        if (NotificationHelper.isCurrentlyInDnd(applicationContext)) return
 
-        // Nominal selalu disembunyikan sebagai "Rp •••••" di notifikasi push sampai diketuk di aplikasi
-        val maskedBody = if (prefix.isNotBlank() || suffix.isNotBlank()) {
-            listOf(prefix.trim(), "Rp •••••", suffix.trim())
-                .filter { it.isNotBlank() }
-                .joinToString(" ")
+        val branchLabel = data["cabangName"] ?: NotificationHelper.getStoredCabangName(applicationContext)
+        val baseTitle = data["title"] ?: message.notification?.title ?: kind.label
+        val title = if (branchLabel.isNotBlank() && !baseTitle.contains(branchLabel, ignoreCase = true)) {
+            "$baseTitle • $branchLabel"
         } else {
-            val rawBody = message.notification?.body ?: "Ada pembaruan data kas warung. Ketuk untuk lihat detail."
-            rawBody.replace(Regex("Rp\\s?[0-9.,]+"), "Rp •••••")
+            baseTitle
+        }
+
+        val showNominal = NotificationHelper.isShowNominalEnabled(applicationContext)
+        val body = if (kind == NotificationKind.SCHEDULED_ORDER_REMINDER) {
+            data["body"] ?: message.notification?.body
+                ?: listOf(data["prefixText"].orEmpty(), data["suffixText"].orEmpty())
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                    .ifBlank { "Ada pesanan terjadwal yang perlu disiapkan." }
+        } else {
+            val rawBody = data["body"] ?: message.notification?.body
+                ?: listOf(data["prefixText"].orEmpty(), data["suffixText"].orEmpty())
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                    .ifBlank { "Ada pembaruan data kas warung. Ketuk untuk lihat detail." }
+            if (showNominal) rawBody else rawBody.replace(Regex("Rp\\s?[0-9.,]+"), "Rp •••••")
+        }
+
+        val targetKind = data["targetKind"] ?: if (kind == NotificationKind.SCHEDULED_ORDER_REMINDER) "SCHEDULED_ORDER" else "TRANSACTION"
+        val targetId = data["targetId"].orEmpty()
+
+        // Jika aplikasi sedang terbuka di depan, tampilkan banner in-app & cegah duplikat notifikasi sistem
+        if (NotificationHelper.isAppInForeground) {
+            NotificationHelper.inAppBannerEvents.tryEmit(
+                NotificationHelper.InAppBannerEvent(
+                    notificationId = notifId,
+                    title = title,
+                    body = body,
+                    targetKind = targetKind,
+                    targetId = targetId
+                )
+            )
+            NotificationHelper.playInAppChime(applicationContext)
+            return
         }
 
         NotificationHelper.showSystemNotification(
             context = applicationContext,
             notificationId = notifId,
             title = title,
-            maskedBody = maskedBody,
-            targetKind = data["targetKind"] ?: "TRANSACTION",
-            targetId = data["targetId"].orEmpty()
+            maskedBody = body,
+            targetKind = targetKind,
+            targetId = targetId,
+            channelOverride = if (kind == NotificationKind.SCHEDULED_ORDER_REMINDER) {
+                NotificationHelper.CHANNEL_SCHEDULED_REMINDER
+            } else null
         )
     }
 
