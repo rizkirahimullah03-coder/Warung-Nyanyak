@@ -155,6 +155,8 @@ fun KasirScreen(
     isFullscreen: Boolean = false,
     onToggleFullscreen: () -> Unit = {},
     branchName: String = "",
+    makolActiveQueueCount: Int = 0,
+    makolTabContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -213,6 +215,8 @@ fun KasirScreen(
             colors = listOf(waveColors.headerTop, waveColors.headerMid, waveColors.headerBottom)
         )
     }
+
+    val isMakolQueueMode = selectedOrderType == OrderType.MAKOL && makolTabContent != null
 
     BoxWithConstraints(
         modifier = modifier
@@ -355,44 +359,46 @@ fun KasirScreen(
                     }
 
                     // Kolom pencarian putih bersih menimpa tepi bawah gradasi emas
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = waveColors.cardBg,
-                        border = BorderStroke(1.dp, waveColors.border),
-                        shadowElevation = 2.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = {
-                                Text(
-                                    text = "Cari menu...",
-                                    color = waveColors.muted
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Outlined.Search,
-                                    contentDescription = null,
-                                    tint = waveColors.accentBrick
-                                )
-                            },
-                            singleLine = true,
+                    if (!isMakolQueueMode) {
+                        Surface(
                             shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                focusedBorderColor = Color.Transparent,
-                                unfocusedBorderColor = Color.Transparent,
-                                focusedTextColor = waveColors.ink,
-                                unfocusedTextColor = waveColors.ink,
-                                cursorColor = waveColors.accentBrick
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("kasir_search_input")
-                        )
+                            color = waveColors.cardBg,
+                            border = BorderStroke(1.dp, waveColors.border),
+                            shadowElevation = 2.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = {
+                                    Text(
+                                        text = "Cari menu...",
+                                        color = waveColors.muted
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Outlined.Search,
+                                        contentDescription = null,
+                                        tint = waveColors.accentBrick
+                                    )
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                    focusedBorderColor = Color.Transparent,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    focusedTextColor = waveColors.ink,
+                                    unfocusedTextColor = waveColors.ink,
+                                    cursorColor = waveColors.accentBrick
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("kasir_search_input")
+                            )
+                        }
                     }
                 }
             }
@@ -458,11 +464,28 @@ fun KasirScreen(
                                             color = if (selected) PutihBersih else waveColors.ink,
                                             maxLines = 1
                                         )
+                                        if (type == OrderType.MAKOL && makolActiveQueueCount > 0) {
+                                            Surface(
+                                                color = if (selected) PutihBersih else NyanyakPalette.BellDotRed,
+                                                shape = CircleShape
+                                            ) {
+                                                Text(
+                                                    text = makolActiveQueueCount.toString(),
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontSize = 10.sp
+                                                    ),
+                                                    color = if (selected) NyanyakPalette.BrickRed else PutihBersih,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
 
+                        if (!isMakolQueueMode) {
                         // 2. Banner Draft jika melanjutkan pesanan sementara
                         if (editingDraftOrder != null) {
                             Surface(
@@ -614,8 +637,18 @@ fun KasirScreen(
                                 }
                             }
                         }
+                        }
                     }
 
+                    if (isMakolQueueMode) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            makolTabContent?.invoke()
+                        }
+                    } else {
                     // 4. Area Daftar / Grid Kartu Menu
                     val onMenuTap: (MenuItem) -> Unit = { menu ->
                         if (!menu.isOutOfStock) {
@@ -786,10 +819,11 @@ fun KasirScreen(
                             }
                         }
                     }
+                    }
                 }
 
                 // Panel Kanan Daftar Pesan (32% di layar lebar / tablet / laptop)
-                if (isWidePos) {
+                if (isWidePos && !isMakolQueueMode) {
                     VerticalDivider(color = waveColors.divider)
                     KasirOrderPanel(
                         cartItems = cartItems,

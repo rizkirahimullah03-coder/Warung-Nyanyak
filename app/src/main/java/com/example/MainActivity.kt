@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -12,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -205,8 +208,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+import com.example.data.MakolQueueRepository
+import com.example.model.MakolCalculations
+import com.example.model.MakolOrderStatus
+import com.example.model.MakolQueueOrder
+import com.example.model.MakolScreenshotDraft
+import com.example.ui.components.MakolCancelOrderDialog
+import com.example.ui.components.MakolFeeSettingsDialog
+import com.example.ui.components.MakolQuickInputSheet
+import com.example.ui.screens.AntrianMakolContent
+import com.example.util.configureAppCheck
+import com.example.viewmodel.MakolQueueViewModel
+import com.example.viewmodel.MakolScreenshotScanState
+
 private const val ROUTE_BERANDA = "beranda"
 private const val ROUTE_KASIR = "kasir"
+private const val ROUTE_MAKOL = "makol"
 private const val ROUTE_TRANSAKSI = "transaksi"
 private const val ROUTE_LAPORAN = "laporan"
 private const val ROUTE_LAINNYA = "lainnya"
@@ -219,11 +236,15 @@ data class PushLaunchTarget(
 
 class MainActivity : ComponentActivity() {
     private var pendingPushTarget by mutableStateOf<PushLaunchTarget?>(null)
+    private var pendingSharedMakolUris by mutableStateOf<List<Uri>>(emptyList())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Wajib dipanggil sebelum UI, ViewModel, atau panggilan Firebase AI apa pun
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         extractPushTarget(intent)?.let { pendingPushTarget = it }
+        extractSharedImageUris(intent).takeIf { it.isNotEmpty() }?.let { pendingSharedMakolUris = it }
         setContent {
             val prefs = remember { getSharedPreferences("kas_warung_prefs", Context.MODE_PRIVATE) }
             var darkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
@@ -248,6 +269,8 @@ class MainActivity : ComponentActivity() {
                     lowPowerAutoNote = lowPowerAutoNote,
                     pendingPushTarget = pendingPushTarget,
                     onConsumePushTarget = { pendingPushTarget = null },
+                    pendingSharedMakolUris = pendingSharedMakolUris,
+                    onConsumeSharedMakolUris = { pendingSharedMakolUris = emptyList() },
                     onDarkModeChanged = { enabled ->
                         darkMode = enabled
                         prefs.edit().putBoolean("dark_mode", enabled).apply()
@@ -265,6 +288,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         extractPushTarget(intent)?.let { pendingPushTarget = it }
+        extractSharedImageUris(intent).takeIf { it.isNotEmpty() }?.let { pendingSharedMakolUris = it }
     }
 
     private fun extractPushTarget(intent: Intent?): PushLaunchTarget? {
@@ -273,6 +297,32 @@ class MainActivity : ComponentActivity() {
         val notifId = intent.getStringExtra(NotificationHelper.EXTRA_NOTIF_ID).orEmpty()
         val targetId = intent.getStringExtra(NotificationHelper.EXTRA_TARGET_ID).orEmpty()
         return PushLaunchTarget(notificationId = notifId, targetKind = targetKind, targetId = targetId)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSharedImageUris(intent: Intent?): List<Uri> {
+        if (intent == null) return emptyList()
+        val type = intent.type ?: return emptyList()
+        if (!type.startsWith("image/")) return emptyList()
+        return when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+                }
+                listOfNotNull(uri)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                list.orEmpty().filterNotNull()
+            }
+            else -> emptyList()
+        }
     }
 }
 
@@ -283,6 +333,8 @@ fun AppNavigation(
     lowPowerAutoNote: String = "",
     pendingPushTarget: PushLaunchTarget?,
     onConsumePushTarget: () -> Unit,
+    pendingSharedMakolUris: List<Uri> = emptyList(),
+    onConsumeSharedMakolUris: () -> Unit = {},
     onDarkModeChanged: (Boolean) -> Unit,
     onLowPowerModeChanged: (Boolean) -> Unit = {}
 ) {
@@ -307,6 +359,8 @@ fun AppNavigation(
                 lowPowerAutoNote = lowPowerAutoNote,
                 pendingPushTarget = pendingPushTarget,
                 onConsumePushTarget = onConsumePushTarget,
+                pendingSharedMakolUris = pendingSharedMakolUris,
+                onConsumeSharedMakolUris = onConsumeSharedMakolUris,
                 onSyncDarkMode = onDarkModeChanged,
                 onLowPowerModeChanged = onLowPowerModeChanged
             )
@@ -325,6 +379,8 @@ private fun WarungAuthenticatedShell(
     lowPowerAutoNote: String = "",
     pendingPushTarget: PushLaunchTarget?,
     onConsumePushTarget: () -> Unit,
+    pendingSharedMakolUris: List<Uri> = emptyList(),
+    onConsumeSharedMakolUris: () -> Unit = {},
     onSyncDarkMode: (Boolean) -> Unit,
     onLowPowerModeChanged: (Boolean) -> Unit = {}
 ) {
@@ -382,6 +438,21 @@ private fun WarungAuthenticatedShell(
                     accessStatusFlow = viewModel.accessStatus,
                     selectedCabangIdFlow = viewModel.selectedCabangId,
                     selectedCabangNameFlow = viewModel.selectedCabangLabel
+                )
+            }
+        }
+    )
+
+    val makolViewModel: MakolQueueViewModel = viewModel(
+        key = "makol_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY tidak ditemukan"
+                }
+                val db = WarungRepository.createOfflineReadyFirestore(app)
+                MakolQueueViewModel(
+                    repository = MakolQueueRepository(db, Firebase.auth)
                 )
             }
         }
@@ -445,6 +516,13 @@ private fun WarungAuthenticatedShell(
     val bonSuggestedNumber by invoiceViewModel.suggestedNumber.collectAsStateWithLifecycle()
     val bonIsSaving by invoiceViewModel.isSaving.collectAsStateWithLifecycle()
     val bonActionMessage by invoiceViewModel.actionMessage.collectAsStateWithLifecycle()
+
+    val makolOrders by makolViewModel.orders.collectAsStateWithLifecycle()
+    val makolFeeSettings by makolViewModel.feeSettings.collectAsStateWithLifecycle()
+    val makolActiveCount by makolViewModel.activeQueueCount.collectAsStateWithLifecycle()
+    val makolIsSaving by makolViewModel.isSaving.collectAsStateWithLifecycle()
+    val makolScanState by makolViewModel.screenshotScanState.collectAsStateWithLifecycle()
+    val makolErrorMessage by makolViewModel.errorMessage.collectAsStateWithLifecycle()
 
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val typeFilter by viewModel.typeFilter.collectAsStateWithLifecycle()
@@ -672,6 +750,60 @@ private fun WarungAuthenticatedShell(
                 invoiceViewModel.clearMessage()
             }
 
+            var showMakolQuickSheet by remember { mutableStateOf(false) }
+            var makolCancellingOrder by remember { mutableStateOf<MakolQueueOrder?>(null) }
+            var showMakolFeeSettingsDialog by remember { mutableStateOf(false) }
+            var makolPendingDrafts by remember { mutableStateOf<List<MakolScreenshotDraft>>(emptyList()) }
+            var makolActiveDraftIndex by remember { mutableStateOf(0) }
+            var makolSoundEnabled by remember { mutableStateOf(OrderSuccessSoundPlayer.isEnabled(context)) }
+
+            val makolScreenshotPicker = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+            ) { uris ->
+                if (uris.isNotEmpty()) {
+                    showMakolQuickSheet = false
+                    makolViewModel.scanScreenshots(context, uris, fromShare = false)
+                }
+            }
+
+            LaunchedEffect(selectedCabangId, selectedCabangLabel, currentTodayKey) {
+                makolViewModel.bindScope(selectedCabangId, selectedCabangLabel, currentTodayKey)
+            }
+
+            LaunchedEffect(makolViewModel) {
+                makolViewModel.newOrderAlert.collect { order ->
+                    if (makolSoundEnabled) {
+                        OrderSuccessSoundPlayer.playMakolAlert(context, force = true)
+                    }
+                    val orderTag = if (order.orderNumber.isNotBlank()) " #${order.orderNumber}" else ""
+                    snackbarHostState.showSnackbar("Pesanan Makol baru: ${order.platform}$orderTag")
+                }
+            }
+
+            LaunchedEffect(makolErrorMessage) {
+                val msg = makolErrorMessage ?: return@LaunchedEffect
+                snackbarHostState.showSnackbar(msg)
+                makolViewModel.clearError()
+            }
+
+            LaunchedEffect(makolScanState) {
+                when (val s = makolScanState) {
+                    is MakolScreenshotScanState.Ready -> {
+                        if (s.drafts.isNotEmpty()) {
+                            makolPendingDrafts = s.drafts
+                            makolActiveDraftIndex = 0
+                            showMakolQuickSheet = true
+                        }
+                        makolViewModel.consumeScreenshotScanState()
+                    }
+                    is MakolScreenshotScanState.Error -> {
+                        snackbarHostState.showSnackbar(s.message)
+                        makolViewModel.consumeScreenshotScanState()
+                    }
+                    else -> Unit
+                }
+            }
+
             val navigateTo: (String) -> Unit = { route ->
                 navController.navigate(route) {
                     popUpTo(navController.graph.findStartDestination().id) {
@@ -682,6 +814,15 @@ private fun WarungAuthenticatedShell(
                 }
             }
 
+            LaunchedEffect(pendingSharedMakolUris) {
+                if (pendingSharedMakolUris.isNotEmpty()) {
+                    val uris = pendingSharedMakolUris
+                    onConsumeSharedMakolUris()
+                    navigateTo(ROUTE_MAKOL)
+                    makolViewModel.scanScreenshots(context, uris, fromShare = true)
+                }
+            }
+
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWideScreen = maxWidth >= 600.dp
 
@@ -689,6 +830,7 @@ private fun WarungAuthenticatedShell(
                     buildList {
                         add(Triple(ROUTE_BERANDA, "Beranda", Icons.Outlined.Home to Icons.Outlined.Home))
                         add(Triple(ROUTE_KASIR, "Kasir", Icons.Outlined.PointOfSale to Icons.Outlined.PointOfSale))
+                        add(Triple(ROUTE_MAKOL, "Makol", Icons.Outlined.DeliveryDining to Icons.Outlined.DeliveryDining))
                         add(Triple(ROUTE_TRANSAKSI, "Transaksi", Icons.AutoMirrored.Outlined.ReceiptLong to Icons.AutoMirrored.Outlined.ReceiptLong))
                         if (role.canViewReportsAndHistory) {
                             add(Triple(ROUTE_LAPORAN, "Laporan", Icons.Outlined.BarChart to Icons.Outlined.BarChart))
@@ -699,7 +841,7 @@ private fun WarungAuthenticatedShell(
 
                 val hideShellBars = isKasirFullscreen && currentRoute == ROUTE_KASIR
                 val isBerandaRoute = currentRoute == ROUTE_BERANDA
-                val isKasirRoute = currentRoute == ROUTE_KASIR
+                val isKasirRoute = currentRoute == ROUTE_KASIR || currentRoute == ROUTE_MAKOL
                 val berandaWaveColors = rememberWaveCardColors(darkMode)
                 val assignedBranchIds = status.currentUser.assignedCabangIds()
                 val switchableBranches = remember(cabangList, realRole, assignedBranchIds) {
@@ -1019,15 +1161,35 @@ private fun WarungAuthenticatedShell(
                                             selected = selected,
                                             onClick = { navigateTo(route) },
                                             icon = {
-                                                Icon(
-                                                    imageVector = if (selected) icons.first else icons.second,
-                                                    contentDescription = label
-                                                )
+                                                val iconContent: @Composable () -> Unit = {
+                                                    Icon(
+                                                        imageVector = if (selected) icons.first else icons.second,
+                                                        contentDescription = label
+                                                    )
+                                                }
+                                                if (route == ROUTE_MAKOL && makolActiveCount > 0) {
+                                                    BadgedBox(
+                                                        badge = {
+                                                            Badge(
+                                                                containerColor = NyanyakPalette.BellDotRed,
+                                                                contentColor = PutihBersih
+                                                            ) {
+                                                                Text(makolActiveCount.toString())
+                                                            }
+                                                        }
+                                                    ) {
+                                                        iconContent()
+                                                    }
+                                                } else {
+                                                    iconContent()
+                                                }
                                             },
                                             label = {
                                                 Text(
                                                     text = label,
-                                                    style = MaterialTheme.typography.labelMedium,
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontSize = if (navItems.size >= 6) 10.sp else 11.sp
+                                                    ),
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -1061,10 +1223,28 @@ private fun WarungAuthenticatedShell(
                                         selected = selected,
                                         onClick = { navigateTo(route) },
                                         icon = {
-                                            Icon(
-                                                imageVector = if (selected) icons.first else icons.second,
-                                                contentDescription = label
-                                            )
+                                            if (route == ROUTE_MAKOL && makolActiveCount > 0) {
+                                                BadgedBox(
+                                                    badge = {
+                                                        Badge(
+                                                            containerColor = NyanyakPalette.BellDotRed,
+                                                            contentColor = PutihBersih
+                                                        ) {
+                                                            Text(makolActiveCount.toString())
+                                                        }
+                                                    }
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (selected) icons.first else icons.second,
+                                                        contentDescription = label
+                                                    )
+                                                }
+                                            } else {
+                                                Icon(
+                                                    imageVector = if (selected) icons.first else icons.second,
+                                                    contentDescription = label
+                                                )
+                                            }
                                         },
                                         label = { Text(label) }
                                     )
@@ -1348,6 +1528,68 @@ private fun WarungAuthenticatedShell(
                                                         menus.filter { menuCabangOverrides[it.id]?.enabled != false }
                                                     }
                                                 }
+                                                val makolPlatformBalances = remember(allTransactions) {
+                                                    MakolCalculations.computePlatformBalances(allTransactions)
+                                                }
+                                                val makolDailyReport = remember(allTransactions, currentTodayKey) {
+                                                    MakolCalculations.computeDailyReport(currentTodayKey, allTransactions)
+                                                }
+                                                val makolQueueComposable: @Composable (Boolean) -> Unit = { embedded ->
+                                                    AntrianMakolContent(
+                                                        userRole = role,
+                                                        branchName = selectedCabangLabel,
+                                                        orders = makolOrders,
+                                                        platformBalances = makolPlatformBalances,
+                                                        dailyReport = makolDailyReport,
+                                                        soundEnabled = makolSoundEnabled,
+                                                        isSaving = makolIsSaving,
+                                                        isScanningScreenshot = makolScanState is MakolScreenshotScanState.Scanning,
+                                                        embeddedInKasir = embedded,
+                                                        onToggleSound = {
+                                                            makolSoundEnabled = !makolSoundEnabled
+                                                            OrderSuccessSoundPlayer.setEnabled(context, makolSoundEnabled)
+                                                        },
+                                                        onOpenQuickAdd = {
+                                                            makolPendingDrafts = emptyList()
+                                                            makolActiveDraftIndex = 0
+                                                            showMakolQuickSheet = true
+                                                        },
+                                                        onPickScreenshots = {
+                                                            makolScreenshotPicker.launch(
+                                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                            )
+                                                        },
+                                                        onOpenFeeSettings = { showMakolFeeSettingsDialog = true },
+                                                        onOpenPindahDana = {
+                                                            kelolaSubTab = KelolaSubTab.PINDAH_PRIBADI
+                                                            navigateTo(ROUTE_LAINNYA)
+                                                        },
+                                                        onOpenPenyesuaianSaldo = {
+                                                            editingTransaction = null
+                                                            formInitialType = TransactionType.PEMASUKAN
+                                                            showFormSheet = true
+                                                        },
+                                                        onMarkStatus = { order, statusTarget ->
+                                                            makolViewModel.updateOrderStatus(
+                                                                order = order,
+                                                                targetStatus = statusTarget,
+                                                                actorRole = role,
+                                                                viaStaffMode = isStaffModeActive
+                                                            ) { res ->
+                                                                res.onSuccess {
+                                                                    if (statusTarget == MakolOrderStatus.SIAP) {
+                                                                        scope.launch {
+                                                                            snackbarHostState.showSnackbar(
+                                                                                "${order.platform} SIAP — ${Formatters.formatRupiah(order.netAmount)} tercatat ke Saldo Platform!"
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                        onRequestCancel = { order -> makolCancellingOrder = order }
+                                                    )
+                                                }
                                                 KasirScreen(
                                                     userRole = role,
                                                     menus = kasirMenus,
@@ -1372,9 +1614,74 @@ private fun WarungAuthenticatedShell(
                                                     isFullscreen = isKasirFullscreen,
                                                     onToggleFullscreen = { isKasirFullscreen = !isKasirFullscreen },
                                                     branchName = selectedCabangLabel,
+                                                    makolActiveQueueCount = makolActiveCount,
+                                                    makolTabContent = { makolQueueComposable(true) },
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }
+                                        }
+
+                                        composable(ROUTE_MAKOL) {
+                                            val makolPlatformBalances = remember(allTransactions) {
+                                                MakolCalculations.computePlatformBalances(allTransactions)
+                                            }
+                                            val makolDailyReport = remember(allTransactions, currentTodayKey) {
+                                                MakolCalculations.computeDailyReport(currentTodayKey, allTransactions)
+                                            }
+                                            AntrianMakolContent(
+                                                userRole = role,
+                                                branchName = selectedCabangLabel,
+                                                orders = makolOrders,
+                                                platformBalances = makolPlatformBalances,
+                                                dailyReport = makolDailyReport,
+                                                soundEnabled = makolSoundEnabled,
+                                                isSaving = makolIsSaving,
+                                                isScanningScreenshot = makolScanState is MakolScreenshotScanState.Scanning,
+                                                embeddedInKasir = false,
+                                                onToggleSound = {
+                                                    makolSoundEnabled = !makolSoundEnabled
+                                                    OrderSuccessSoundPlayer.setEnabled(context, makolSoundEnabled)
+                                                },
+                                                onOpenQuickAdd = {
+                                                    makolPendingDrafts = emptyList()
+                                                    makolActiveDraftIndex = 0
+                                                    showMakolQuickSheet = true
+                                                },
+                                                onPickScreenshots = {
+                                                    makolScreenshotPicker.launch(
+                                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                    )
+                                                },
+                                                onOpenFeeSettings = { showMakolFeeSettingsDialog = true },
+                                                onOpenPindahDana = {
+                                                    kelolaSubTab = KelolaSubTab.PINDAH_PRIBADI
+                                                    navigateTo(ROUTE_LAINNYA)
+                                                },
+                                                onOpenPenyesuaianSaldo = {
+                                                    editingTransaction = null
+                                                    formInitialType = TransactionType.PEMASUKAN
+                                                    showFormSheet = true
+                                                },
+                                                onMarkStatus = { order, statusTarget ->
+                                                    makolViewModel.updateOrderStatus(
+                                                        order = order,
+                                                        targetStatus = statusTarget,
+                                                        actorRole = role,
+                                                        viaStaffMode = isStaffModeActive
+                                                    ) { res ->
+                                                        res.onSuccess {
+                                                            if (statusTarget == MakolOrderStatus.SIAP) {
+                                                                scope.launch {
+                                                                    snackbarHostState.showSnackbar(
+                                                                        "${order.platform} SIAP — ${Formatters.formatRupiah(order.netAmount)} tercatat ke Saldo Platform!"
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onRequestCancel = { order -> makolCancellingOrder = order }
+                                            )
                                         }
 
                                         composable(ROUTE_TRANSAKSI) {
@@ -2438,6 +2745,117 @@ private fun WarungAuthenticatedShell(
                     onDismiss = {
                         viewModel.dismissDailyModalReminderForNow()
                     }
+                )
+            }
+
+            if (showMakolQuickSheet) {
+                val activeDraft = makolPendingDrafts.getOrNull(makolActiveDraftIndex)
+                val draftLabel = if (makolPendingDrafts.size > 1) {
+                    "Screenshot ${makolActiveDraftIndex + 1} dari ${makolPendingDrafts.size}"
+                } else {
+                    ""
+                }
+                val advanceOrCloseDraft: () -> Unit = {
+                    if (makolActiveDraftIndex + 1 < makolPendingDrafts.size) {
+                        makolActiveDraftIndex += 1
+                    } else {
+                        makolPendingDrafts = emptyList()
+                        makolActiveDraftIndex = 0
+                        showMakolQuickSheet = false
+                    }
+                }
+                MakolQuickInputSheet(
+                    feeSettings = makolFeeSettings,
+                    menus = menus,
+                    isSaving = makolIsSaving,
+                    initialDraft = activeDraft,
+                    draftPositionLabel = draftLabel,
+                    onCheckDuplicate = { num -> makolViewModel.checkDuplicateOrderNumber(num) },
+                    onPickScreenshot = {
+                        showMakolQuickSheet = false
+                        makolScreenshotPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onDismiss = advanceOrCloseDraft,
+                    onSave = { platform, orderNum, gross, feeMode, feeVal, items, note, source, needsReview, uncertain, markReady ->
+                        makolViewModel.createOrder(
+                            platform = platform,
+                            orderNumber = orderNum,
+                            grossAmount = gross,
+                            feeMode = feeMode,
+                            feeValue = feeVal,
+                            items = items,
+                            note = note,
+                            source = source,
+                            needsReview = needsReview,
+                            uncertainFields = uncertain,
+                            markReadyImmediately = markReady,
+                            actorRole = role,
+                            viaStaffMode = isStaffModeActive
+                        ) { res ->
+                            res.onSuccess { saved ->
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (markReady) {
+                                            "${saved.platform} langsung SIAP — ${Formatters.formatRupiah(saved.netAmount)} tercatat!"
+                                        } else {
+                                            "Pesanan ${saved.platform} ditambahkan ke Antrian."
+                                        }
+                                    )
+                                }
+                                advanceOrCloseDraft()
+                            }
+                        }
+                    }
+                )
+            }
+
+            makolCancellingOrder?.let { targetOrder ->
+                MakolCancelOrderDialog(
+                    order = targetOrder,
+                    isSaving = makolIsSaving,
+                    onConfirmCancel = { reason ->
+                        makolViewModel.updateOrderStatus(
+                            order = targetOrder,
+                            targetStatus = MakolOrderStatus.BATAL,
+                            cancelReason = reason,
+                            actorRole = role,
+                            viaStaffMode = isStaffModeActive
+                        ) { res ->
+                            res.onSuccess {
+                                makolCancellingOrder = null
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (targetOrder.hasRecordedTransaction) {
+                                            "Pesanan dibatalkan & saldo ${Formatters.formatRupiah(targetOrder.netAmount)} dikembalikan."
+                                        } else {
+                                            "Pesanan dibatalkan."
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onDismiss = { makolCancellingOrder = null }
+                )
+            }
+
+            if (showMakolFeeSettingsDialog) {
+                MakolFeeSettingsDialog(
+                    currentSettings = makolFeeSettings,
+                    isSaving = makolIsSaving,
+                    onSave = { rules ->
+                        makolViewModel.saveFeeSettings(rules, actorRole = role) { res ->
+                            res.onSuccess {
+                                showMakolFeeSettingsDialog = false
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Potongan otomatis platform disimpan.")
+                                }
+                            }
+                        }
+                    },
+                    onDismiss = { showMakolFeeSettingsDialog = false }
                 )
             }
 

@@ -78,6 +78,15 @@
         { "fieldPath": "cabangId", "order": "ASCENDING" },
         { "fieldPath": "dateKey", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "antrian_makol",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "cabangId", "order": "ASCENDING" },
+        { "fieldPath": "dateKey", "order": "ASCENDING" },
+        { "fieldPath": "createdAtMillis", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

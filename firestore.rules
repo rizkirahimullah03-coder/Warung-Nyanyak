@@ -88,7 +88,7 @@ service cloud.firestore {
     }
 
     function settingsDocCabangId(docId) {
-      return docId == 'qris' || docId == 'drawer_float' || docId == 'bon_bank'
+      return docId == 'qris' || docId == 'drawer_float' || docId == 'bon_bank' || docId == 'makol_fees'
         ? 'cabang_1'
         : (docId.matches('^qris_.+$')
             ? docId.replace('^qris_', '')
@@ -96,7 +96,9 @@ service cloud.firestore {
                 ? docId.replace('^drawer_float_', '')
                 : (docId.matches('^bon_bank_.+$')
                     ? docId.replace('^bon_bank_', '')
-                    : '')));
+                    : (docId.matches('^makol_fees_.+$')
+                        ? docId.replace('^makol_fees_', '')
+                        : ''))));
     }
 
     function isJakartaToday(dateKey) {
@@ -492,6 +494,50 @@ service cloud.firestore {
              d.updatedAtMillis is int && d.updatedAtMillis > 0;
     }
 
+    function isValidMakolFeeSetting(d) {
+      return d.warungId == 'warung_nyanyak' &&
+             (!('cabangId' in d) || isValidCabangId(d.cabangId)) &&
+             d.rulesJson is string && d.rulesJson.size() >= 2 && d.rulesJson.size() <= 10000 &&
+             d.updatedByEmail is string &&
+             d.updatedAtMillis is int && d.updatedAtMillis > 0;
+    }
+
+    function isValidMakolQueueOrder(d) {
+      return d.warungId == 'warung_nyanyak' &&
+             isValidCabangId(d.cabangId) &&
+             d.platform is string && d.platform.size() >= 1 && d.platform.size() <= 40 &&
+             (!('orderNumber' in d) || (d.orderNumber is string && d.orderNumber.size() <= 60)) &&
+             (!('normalizedOrderNumber' in d) || (d.normalizedOrderNumber is string && d.normalizedOrderNumber.size() <= 60)) &&
+             d.grossAmount is int && d.grossAmount >= 0 && d.grossAmount <= 1000000000 &&
+             d.feeInputMode in ['', 'NOMINAL', 'PERSEN'] &&
+             d.feeInputValue is int && d.feeInputValue >= 0 && d.feeInputValue <= 1000000000 &&
+             d.platformFee is int && d.platformFee >= 0 && d.platformFee <= d.grossAmount &&
+             d.netAmount is int && d.netAmount >= 0 && d.netAmount <= d.grossAmount &&
+             (!('items' in d) || (d.items is list && d.items.size() <= 60)) &&
+             (!('note' in d) || (d.note is string && d.note.size() <= 300)) &&
+             d.status in ['BARU', 'DIPROSES', 'SIAP', 'SELESAI', 'BATAL'] &&
+             data_date_ok(d.dateKey) &&
+             d.createdAtMillis is int && d.createdAtMillis > 0 &&
+             (!('readyAtMillis' in d) || (d.readyAtMillis is int && d.readyAtMillis >= 0)) &&
+             (!('completedAtMillis' in d) || (d.completedAtMillis is int && d.completedAtMillis >= 0)) &&
+             (!('cancelledAtMillis' in d) || (d.cancelledAtMillis is int && d.cancelledAtMillis >= 0)) &&
+             (!('cancelReason' in d) || (d.cancelReason is string && d.cancelReason.size() <= 200)) &&
+             (!('cancelledByName' in d) || (d.cancelledByName is string && d.cancelledByName.size() <= 80)) &&
+             (!('cancelledByEmail' in d) || (d.cancelledByEmail is string && d.cancelledByEmail.size() <= 120)) &&
+             (!('linkedTransactionId' in d) || (d.linkedTransactionId is string && d.linkedTransactionId.size() <= 128)) &&
+             (!('source' in d) || d.source in ['QUICK', 'SCREENSHOT', 'SHARE']) &&
+             (!('needsReview' in d) || d.needsReview is bool) &&
+             (!('uncertainFields' in d) || (d.uncertainFields is list && d.uncertainFields.size() <= 10)) &&
+             d.createdByUid is string &&
+             d.createdByEmail is string &&
+             d.createdByName is string && d.createdByName.size() <= 80 &&
+             d.createdByRole in ['CEO', 'OWNER', 'STAF'] &&
+             (!('updatedByEmail' in d) || (d.updatedByEmail is string && d.updatedByEmail.size() <= 120)) &&
+             (!('updatedByName' in d) || (d.updatedByName is string && d.updatedByName.size() <= 80)) &&
+             d.updatedAtMillis is int && d.updatedAtMillis > 0 &&
+             (!('viaStaffMode' in d) || d.viaStaffMode is bool);
+    }
+
     match /cabang/{cabangId} {
       allow get: if isValidCabangId(cabangId) && canAccessCabang(cabangId);
       allow list: if activeRole() == 'CEO' || (activeRole() in ['OWNER', 'STAF'] && cabangId in userCabangIds());
@@ -594,23 +640,39 @@ service cloud.firestore {
                          )
                        );
 
-      allow update: if hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing())) &&
-                       isValidId(transactionId) &&
+      allow update: if isValidId(transactionId) &&
                        incoming().warungId == existing().warungId &&
                        docCabang(incoming()) == docCabang(existing()) &&
                        incoming().createdByUid == existing().createdByUid &&
                        incoming().createdByEmail == existing().createdByEmail &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt is timestamp &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'type', 'entryKind', 'amount', 'grossAmount', 'platformFee', 'platformName',
-                         'feeInputMode', 'feeInputValue', 'category', 'paymentMethod', 'targetPaymentMethod',
-                         'note', 'receiptPhotoBase64', 'lampiranIds', 'dateKey', 'transactionAtMillis',
-                         'cabangId',
-                         'updatedByEmail', 'updatedByName', 'updatedAtMillis',
-                         'deletedAtMillis', 'deletedByEmail', 'deletedByName', 'updatedAt'
-                       ]) &&
-                       isValidTransaction(incoming());
+                       isValidTransaction(incoming()) &&
+                       (
+                         (
+                           hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing())) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'type', 'entryKind', 'amount', 'grossAmount', 'platformFee', 'platformName',
+                             'feeInputMode', 'feeInputValue', 'category', 'paymentMethod', 'targetPaymentMethod',
+                             'note', 'receiptPhotoBase64', 'lampiranIds', 'dateKey', 'transactionAtMillis',
+                             'cabangId',
+                             'updatedByEmail', 'updatedByName', 'updatedAtMillis',
+                             'deletedAtMillis', 'deletedByEmail', 'deletedByName', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           hasRoleAndCabang(['STAF'], docCabang(existing())) &&
+                           isJakartaToday(existing().dateKey) &&
+                           existing().entryKind == 'OPERASIONAL' &&
+                           existing().category == 'Makol' &&
+                           existing().paymentMethod == 'Saldo Platform' &&
+                           existing().deletedAtMillis == 0 &&
+                           incoming().deletedAtMillis > 0 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'deletedAtMillis', 'deletedByEmail', 'deletedByName', 'updatedAtMillis', 'updatedAt'
+                           ])
+                         )
+                       );
 
       allow delete: if activeRole() == 'CEO' && isValidId(transactionId);
     }
@@ -932,7 +994,8 @@ service cloud.firestore {
                                (
                                  ((docId == 'qris' || docId.matches('^qris_.+$')) && isValidQrisSetting(incoming())) ||
                                  ((docId == 'drawer_float' || docId.matches('^drawer_float_.+$')) && isValidDrawerFloat(incoming())) ||
-                                 ((docId == 'bon_bank' || docId.matches('^bon_bank_.+$')) && isValidBonBankSetting(incoming()))
+                                 ((docId == 'bon_bank' || docId.matches('^bon_bank_.+$')) && isValidBonBankSetting(incoming())) ||
+                                 ((docId == 'makol_fees' || docId.matches('^makol_fees_.+$')) && isValidMakolFeeSetting(incoming()))
                                );
       allow delete: if (docId == 'qris' || docId.matches('^qris_.+$')) &&
                        (activeRole() == 'CEO' ||
@@ -1028,6 +1091,41 @@ service cloud.firestore {
                                   ))
                                );
       allow delete: if activeRole() == 'CEO' && isValidId(summaryId);
+    }
+
+    match /antrian_makol/{orderId} {
+      allow get, list: if hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing())) ||
+                          (hasRoleAndCabang(['STAF'], docCabang(existing())) &&
+                           isJakartaToday(existing().dateKey));
+
+      allow create: if isValidId(orderId) &&
+                       isValidMakolQueueOrder(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().createdByEmail == userEmail() &&
+                       incoming().createdAt is timestamp &&
+                       incoming().updatedAt is timestamp &&
+                       (
+                         hasRoleAndCabang(['CEO', 'OWNER'], incoming().cabangId) ||
+                         (hasRoleAndCabang(['STAF'], incoming().cabangId) &&
+                          isJakartaToday(incoming().dateKey) &&
+                          incoming().createdByRole == 'STAF')
+                       );
+
+      allow update: if isValidId(orderId) &&
+                       isValidMakolQueueOrder(incoming()) &&
+                       incoming().warungId == existing().warungId &&
+                       incoming().cabangId == existing().cabangId &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdByEmail == existing().createdByEmail &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       (
+                         hasRoleAndCabang(['CEO', 'OWNER'], existing().cabangId) ||
+                         (hasRoleAndCabang(['STAF'], existing().cabangId) &&
+                          isJakartaToday(existing().dateKey))
+                       );
+
+      allow delete: if activeRole() == 'CEO' && isValidId(orderId);
     }
   }
 }

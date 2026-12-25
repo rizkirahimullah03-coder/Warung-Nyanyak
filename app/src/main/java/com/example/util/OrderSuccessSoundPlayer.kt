@@ -66,6 +66,25 @@ object OrderSuccessSoundPlayer {
         }
     }
 
+    /**
+     * Memutar bunyi singkat saat pesanan baru masuk ke Antrian Makol.
+     */
+    fun playMakolAlert(context: Context, force: Boolean = false): Boolean {
+        val appCtx = context.applicationContext
+        if (!force && !isEnabled(appCtx)) return false
+        return try {
+            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 85)
+            tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 220)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                try { tg.release() } catch (_: Throwable) {}
+            }, 350L)
+            true
+        } catch (e: Throwable) {
+            Log.w(TAG, "Gagal memutar bunyi pesanan Makol: ${e.message}")
+            false
+        }
+    }
+
     fun stopActive() {
         try {
             activePlayer?.let { mp ->

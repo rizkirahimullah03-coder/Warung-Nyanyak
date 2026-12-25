@@ -1766,3 +1766,150 @@ test("uang_laci_harian enforces CEO/Owner full access and Staf single create for
   await assertFails(stranger.collection("uang_laci_harian").doc(`cabang_1_${today}`).get());
 });
 
+test("antrian_makol allows CEO/Owner/Staf today queue operations, enforces Makol fees settings, and restricts Staf tx reversal", async () => {
+  await seedUsers();
+  const ceo = ceoDb();
+  const owner = ownerDb();
+  const staf = stafDb();
+  const stranger = strangerDb();
+  const today = jakartaToday();
+  const past = new Date(Date.now() - 60000);
+
+  const makolDoc = (cabangId, dateKey, role, email, uid, extra = {}) => ({
+    warungId: "warung_nyanyak",
+    cabangId,
+    platform: "GrabFood",
+    orderNumber: "GF-101",
+    normalizedOrderNumber: "GF-101",
+    grossAmount: 50000,
+    feeInputMode: "PERSEN",
+    feeInputValue: 20,
+    platformFee: 10000,
+    netAmount: 40000,
+    items: [{ name: "Nasi Goreng", qty: 2, price: 25000 }],
+    note: "",
+    status: "BARU",
+    dateKey,
+    createdAtMillis: Date.now() - 500,
+    readyAtMillis: 0,
+    completedAtMillis: 0,
+    cancelledAtMillis: 0,
+    cancelReason: "",
+    cancelledByName: "",
+    cancelledByEmail: "",
+    linkedTransactionId: "",
+    source: "QUICK",
+    needsReview: false,
+    uncertainFields: [],
+    createdByUid: uid,
+    createdByEmail: email,
+    createdByName: "Tester",
+    createdByRole: role,
+    updatedByEmail: email,
+    updatedByName: "Tester",
+    updatedAtMillis: Date.now() - 200,
+    viaStaffMode: false,
+    createdAt: past,
+    updatedAt: past,
+    ...extra,
+  });
+
+  // Staf creates today's Makol order and updates status to SIAP
+  await assertSucceeds(
+    staf.collection("antrian_makol").doc("makol_1").set(
+      makolDoc("cabang_1", today, "STAF", STAF_EMAIL, STAF_UID)
+    )
+  );
+  await assertSucceeds(
+    staf.collection("antrian_makol").doc("makol_1").update({
+      status: "SIAP",
+      readyAtMillis: Date.now() - 100,
+      linkedTransactionId: "tx_makol_1",
+      updatedAtMillis: Date.now() - 50,
+      updatedAt: past,
+    })
+  );
+  // Staf cannot create for yesterday or another branch
+  await assertFails(
+    staf.collection("antrian_makol").doc("makol_old").set(
+      makolDoc("cabang_1", "2024-01-01", "STAF", STAF_EMAIL, STAF_UID)
+    )
+  );
+  await assertFails(
+    staf.collection("antrian_makol").doc("makol_other").set(
+      makolDoc("cabang_2", today, "STAF", STAF_EMAIL, STAF_UID)
+    )
+  );
+  // Stranger denied
+  await assertFails(stranger.collection("antrian_makol").doc("makol_1").get());
+
+  // Staf CAN strictly soft-delete reversal of today's Makol Saldo Platform transaction
+  await assertSucceeds(
+    staf.collection("transactions").doc("tx_makol_1").set({
+      warungId: "warung_nyanyak",
+      cabangId: "cabang_1",
+      createdByUid: STAF_UID,
+      createdByEmail: STAF_EMAIL,
+      createdByName: "Kasir Staf",
+      createdByRole: "STAF",
+      updatedByEmail: STAF_EMAIL,
+      updatedByName: "Kasir Staf",
+      entryKind: "OPERASIONAL",
+      type: "PEMASUKAN",
+      amount: 40000,
+      grossAmount: 50000,
+      platformFee: 10000,
+      platformName: "GrabFood",
+      feeInputMode: "PERSEN",
+      feeInputValue: 20,
+      category: "Makol",
+      paymentMethod: "Saldo Platform",
+      targetPaymentMethod: "",
+      note: "Antrian Makol GrabFood #GF-101",
+      receiptPhotoBase64: "",
+      lampiranIds: [],
+      viaStaffMode: false,
+      dateKey: today,
+      transactionAtMillis: Date.now() - 100,
+      updatedAtMillis: Date.now() - 100,
+      deletedAtMillis: 0,
+      deletedByEmail: "",
+      deletedByName: "",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(
+    staf.collection("transactions").doc("tx_makol_1").update({
+      deletedAtMillis: Date.now() - 10,
+      deletedByEmail: STAF_EMAIL,
+      deletedByName: "Kasir Staf",
+      updatedAtMillis: Date.now() - 10,
+      updatedAt: past,
+    })
+  );
+  // Staf CANNOT edit amount of that transaction
+  await assertFails(
+    staf.collection("transactions").doc("tx_makol_1").update({
+      amount: 99999,
+      updatedAtMillis: Date.now(),
+      updatedAt: past,
+    })
+  );
+
+  // Makol fee settings: CEO/Owner can write, Staf can read only
+  const feeDoc = {
+    warungId: "warung_nyanyak",
+    cabangId: "cabang_1",
+    rulesJson: JSON.stringify({ GrabFood: { mode: "PERSEN", value: 20 } }),
+    updatedByEmail: OWNER_EMAIL,
+    updatedAtMillis: Date.now() - 100,
+    updatedAt: past,
+  };
+  await assertSucceeds(owner.collection("warung_settings").doc("makol_fees_cabang_1").set(feeDoc));
+  await assertSucceeds(staf.collection("warung_settings").doc("makol_fees_cabang_1").get());
+  await assertFails(staf.collection("warung_settings").doc("makol_fees_cabang_1").set(feeDoc));
+  await assertSucceeds(ceo.collection("antrian_makol").doc("makol_1").delete());
+});
+
+
