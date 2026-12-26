@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
@@ -13,7 +12,6 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.util.Base64
 import android.graphics.pdf.PdfDocument
 import android.os.Build
 import android.os.Bundle
@@ -34,12 +32,12 @@ import com.example.model.InvoiceItem
 import com.example.model.InvoiceModelType
 import com.example.model.InvoiceRecord
 import com.example.model.NotaPageLayout
+import com.example.model.SignatureTransform
 import com.example.util.Formatters.formatDateIndonesian
 import com.example.util.Formatters.formatRupiah
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -47,6 +45,154 @@ data class SavedExportResult(
     val cacheFile: File,
     val displayLocation: String,
     val savedToDownloads: Boolean
+)
+
+/**
+ * Editable field identifiers overlaid on top of the Bon preview canvas.
+ */
+sealed class BonEditableField(val key: String) {
+    data object Date : BonEditableField("date")
+    data object CustomerName : BonEditableField("customer_name")
+    data object CustomerAddress : BonEditableField("customer_address")
+    data object InvoiceNumber : BonEditableField("invoice_number")
+    data class ItemName(val rowIndex: Int) : BonEditableField("item_name_$rowIndex")
+    data class ItemQty(val rowIndex: Int) : BonEditableField("item_qty_$rowIndex")
+    data class ItemPrice(val rowIndex: Int) : BonEditableField("item_price_$rowIndex")
+    data object Discount : BonEditableField("discount")
+    data object BankBox : BonEditableField("bank_box")
+    data object SignatureArea : BonEditableField("signature_area")
+}
+
+/**
+ * Normalized rectangle expressed as 0..1 fractions of the total rendered page dimensions.
+ */
+data class NormalizedRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float
+) {
+    val width: Float get() = (right - left).coerceAtLeast(0f)
+    val height: Float get() = (bottom - top).coerceAtLeast(0f)
+    val centerX: Float get() = (left + right) / 2f
+    val centerY: Float get() = (top + bottom) / 2f
+}
+
+data class BonEditableZone(
+    val field: BonEditableField,
+    val rect: NormalizedRect,
+    val label: String
+)
+
+/**
+ * Exact anchor geometry for a signature box on a page, in PostScript points (72 dpi).
+ * Both Compose preview overlay and Canvas PDF/PNG export use the exact same math so
+ * signature size, drag offset, and rotation match identically.
+ */
+data class SignatureAnchorPt(
+    val baseCx: Float,
+    val baseCy: Float,
+    val baseW: Float,
+    val baseH: Float,
+    val copyW: Float,
+    val copyH: Float,
+    val pageW: Float,
+    val pageH: Float
+) {
+    /**
+     * Resolves the transformed RectF center + size in page points for the given [transform].
+     */
+    fun resolveRectPt(transform: SignatureTransform): RectF {
+        val t = transform.clamped()
+        val cx = baseCx + t.offsetX * copyW
+        val cy = baseCy + t.offsetY * copyH
+        val w = baseW * t.scale
+        val h = baseH * t.scale
+        return RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
+    }
+
+    /**
+     * Resolves the base (untransformed) anchor box as normalized 0..1 page coordinates.
+     */
+    fun baseNormalizedRect(): NormalizedRect = NormalizedRect(
+        left = ((baseCx - baseW / 2f) / pageW).coerceIn(0f, 1f),
+        top = ((baseCy - baseH / 2f) / pageH).coerceIn(0f, 1f),
+        right = ((baseCx + baseW / 2f) / pageW).coerceIn(0f, 1f),
+        bottom = ((baseCy + baseH / 2f) / pageH).coerceIn(0f, 1f)
+    )
+
+    /**
+     * Resolves the transformed box as normalized 0..1 page coordinates.
+     */
+    fun resolvedNormalizedRect(transform: SignatureTransform): NormalizedRect {
+        val r = resolveRectPt(transform)
+        return NormalizedRect(
+            left = r.left / pageW,
+            top = r.top / pageH,
+            right = r.right / pageW,
+            bottom = r.bottom / pageH
+        )
+    }
+}
+
+data class BonLayoutGeometry(
+    val pageWPt: Float,
+    val pageHPt: Float,
+    val editableZones: List<BonEditableZone>,
+    val signatureAnchors: List<SignatureAnchorPt>
+)
+
+internal data class NotaCopyMetrics(
+    val bounds: RectF,
+    val innerL: Float,
+    val innerR: Float,
+    val innerW: Float,
+    val rightColX: Float,
+    val fieldX: Float,
+    val orderRowY: Float,
+    val invLineStart: Float,
+    val tableTop: Float,
+    val headerH: Float,
+    val rowCount: Int,
+    val rowH: Float,
+    val tableBottom: Float,
+    val x0: Float,
+    val x1: Float,
+    val x2: Float,
+    val x3: Float,
+    val x4: Float,
+    val x5: Float,
+    val footY: Float,
+    val totalBoxH: Float,
+    val signX: Float,
+    val signLineW: Float,
+    val signBaseY: Float,
+    val sigAnchor: SignatureAnchorPt,
+    val bankBoxRect: RectF?
+)
+
+internal data class BonBiasaMetrics(
+    val margin: Float,
+    val innerW: Float,
+    val bannerH: Float,
+    val infoRow1Y: Float,
+    val infoRow2Y: Float,
+    val addrY: Float,
+    val tableTop: Float,
+    val headH: Float,
+    val colNameR: Float,
+    val colQtyR: Float,
+    val colPriceR: Float,
+    val colSubR: Float,
+    val rowH: Float,
+    val items: List<InvoiceItem>,
+    val discountY: Float?,
+    val bankBoxRect: RectF?,
+    val sigTitleY: Float,
+    val sigLineL: Float,
+    val sigLineR: Float,
+    val sigLineY: Float,
+    val sigAnchor: SignatureAnchorPt
 )
 
 object InvoiceRenderer {
@@ -62,49 +208,114 @@ object InvoiceRenderer {
         ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
     }
 
-    // Converts photographed signatures to crisp black-on-white grayscale (no gray paper tint)
-    private val signatureGrayscaleFilter by lazy {
-        val gray = ColorMatrix().apply { setSaturation(0f) }
-        val contrast = ColorMatrix(
-            floatArrayOf(
-                1.25f, 0f, 0f, 0f, -15f,
-                0f, 1.25f, 0f, 0f, -15f,
-                0f, 0f, 1.25f, 0f, -15f,
-                0f, 0f, 0f, 1f, 0f
-            )
-        )
-        gray.postConcat(contrast)
-        ColorMatrixColorFilter(gray)
-    }
-
-    private fun decodeOwnerSignatureBitmap(bank: InvoiceBankSettings): Bitmap? {
-        val raw = bank.ownerSignatureBase64.trim()
-        if (raw.isBlank()) return null
-        return try {
-            val cleaned = raw.substringAfter("base64,", raw).trim()
-            val bytes = Base64.decode(cleaned, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun drawAspectFitBitmap(canvas: Canvas, bitmap: Bitmap, target: RectF, paint: Paint) {
-        val bw = bitmap.width.toFloat().coerceAtLeast(1f)
-        val bh = bitmap.height.toFloat().coerceAtLeast(1f)
-        val scale = minOf(target.width() / bw, target.height() / bh)
-        val dw = bw * scale
-        val dh = bh * scale
-        val left = target.left + (target.width() - dw) / 2f
-        val top = target.top + (target.height() - dh) / 2f
-        canvas.drawBitmap(bitmap, null, RectF(left, top, left + dw, top + dh), paint)
-    }
-
     private fun exportsDir(context: Context): File =
         File(context.cacheDir, "exports").apply { if (!exists()) mkdirs() }
 
     /**
+     * Computes exact page size, editable overlay rects, and signature anchors for both models.
+     * Single source of truth shared between BonPreviewDialog and Canvas drawing.
+     */
+    fun computeGeometry(
+        invoice: InvoiceRecord,
+        model: InvoiceModelType,
+        notaLayout: NotaPageLayout = NotaPageLayout.A4_TWO_UP,
+        biasaSize: BonBiasaSize = BonBiasaSize.A5,
+        isBlankTemplate: Boolean = false
+    ): BonLayoutGeometry {
+        val (wInt, hInt) = computePageSizePt(invoice, model, notaLayout, biasaSize)
+        val pageW = wInt.toFloat()
+        val pageH = hInt.toFloat()
+        val zones = ArrayList<BonEditableZone>()
+        val anchors = ArrayList<SignatureAnchorPt>()
+
+        fun norm(l: Float, t: Float, r: Float, b: Float) = NormalizedRect(
+            left = (l / pageW).coerceIn(0f, 1f),
+            top = (t / pageH).coerceIn(0f, 1f),
+            right = (r / pageW).coerceIn(0f, 1f),
+            bottom = (b / pageH).coerceIn(0f, 1f)
+        )
+
+        when (model) {
+            InvoiceModelType.NOTA_WARUNG_NYANYAK -> {
+                val copyBoundsList = if (notaLayout == NotaPageLayout.A4_TWO_UP) {
+                    val halfW = pageW / 2f
+                    listOf(
+                        RectF(16f, 16f, halfW - 14f, pageH - 16f),
+                        RectF(halfW + 14f, 16f, pageW - 16f, pageH - 16f)
+                    )
+                } else {
+                    listOf(RectF(18f, 18f, pageW - 18f, pageH - 18f))
+                }
+                copyBoundsList.forEachIndexed { idx, bounds ->
+                    val m = computeNotaCopyMetrics(bounds, pageW, pageH, invoice, isBlankTemplate)
+                    anchors.add(m.sigAnchor)
+                    // Expose interactive edit hitboxes on the primary (first) copy
+                    if (idx == 0 && !isBlankTemplate) {
+                        val top = m.bounds.top
+                        zones.add(BonEditableZone(BonEditableField.Date, norm(m.fieldX - 2f, top + 10f, m.innerR, top + 28f), "Tanggal"))
+                        zones.add(BonEditableZone(BonEditableField.CustomerName, norm(m.fieldX - 2f, top + 30f, m.innerR, top + 48f), "Kepada"))
+                        zones.add(BonEditableZone(BonEditableField.CustomerAddress, norm(m.fieldX - 2f, top + 50f, m.innerR, top + 66f), "Alamat"))
+                        zones.add(BonEditableZone(BonEditableField.InvoiceNumber, norm(m.invLineStart, m.orderRowY - 12f, m.innerR, m.orderRowY + 4f), "No. Faktur"))
+                        for (r in 0 until m.rowCount) {
+                            val ry = m.tableTop + m.headerH + r * m.rowH
+                            zones.add(BonEditableZone(BonEditableField.ItemName(r), norm(m.x1, ry, m.x2, ry + m.rowH), "Barang ${r + 1}"))
+                            zones.add(BonEditableZone(BonEditableField.ItemQty(r), norm(m.x2, ry, m.x3, ry + m.rowH), "Jumlah ${r + 1}"))
+                            zones.add(BonEditableZone(BonEditableField.ItemPrice(r), norm(m.x3, ry, m.x4, ry + m.rowH), "Harga ${r + 1}"))
+                        }
+                        if (invoice.discountAmount > 0L) {
+                            zones.add(BonEditableZone(BonEditableField.Discount, norm(m.x3, m.tableBottom + 6f, m.x5, m.tableBottom + 24f), "Diskon"))
+                        }
+                        zones.add(BonEditableZone(BonEditableField.SignatureArea, m.sigAnchor.baseNormalizedRect(), "Tanda Terima"))
+                        m.bankBoxRect?.let { br ->
+                            zones.add(BonEditableZone(BonEditableField.BankBox, norm(br.left, br.top, br.right, br.bottom), "Rekening"))
+                        }
+                    }
+                }
+            }
+            InvoiceModelType.BON_BIASA -> {
+                if (biasaSize != BonBiasaSize.THERMAL_80MM) {
+                    val isA4 = biasaSize == BonBiasaSize.A4
+                    val m = computeBonBiasaMetrics(pageW, pageH, invoice, isA4)
+                    anchors.add(m.sigAnchor)
+                    val infoTop = m.infoRow1Y - 13f
+                    zones.add(BonEditableZone(BonEditableField.InvoiceNumber, norm(m.margin, infoTop, m.margin + m.innerW * 0.50f, m.infoRow1Y + 4f), "No. Bon"))
+                    zones.add(BonEditableZone(BonEditableField.Date, norm(m.margin + m.innerW * 0.52f, infoTop, pageW - m.margin, m.infoRow1Y + 4f), "Tanggal"))
+                    zones.add(BonEditableZone(BonEditableField.CustomerName, norm(m.margin, m.infoRow2Y - 12f, m.margin + m.innerW * 0.55f, m.infoRow2Y + 4f), "Pelanggan"))
+                    if (invoice.customerAddress.isNotBlank()) {
+                        zones.add(BonEditableZone(BonEditableField.CustomerAddress, norm(m.margin, m.addrY - 11f, pageW - m.margin, m.addrY + 4f), "Alamat"))
+                    } else {
+                        zones.add(BonEditableZone(BonEditableField.CustomerAddress, norm(m.margin, m.infoRow2Y + 4f, m.margin + m.innerW * 0.55f, m.infoRow2Y + 15f), "Alamat"))
+                    }
+                    val tableStartY = m.tableTop + m.headH
+                    m.items.forEachIndexed { idx, _ ->
+                        val ry = tableStartY + idx * m.rowH
+                        zones.add(BonEditableZone(BonEditableField.ItemName(idx), norm(m.margin, ry, m.colNameR, ry + m.rowH), "Item ${idx + 1}"))
+                        zones.add(BonEditableZone(BonEditableField.ItemQty(idx), norm(m.colNameR, ry, m.colQtyR, ry + m.rowH), "Qty ${idx + 1}"))
+                        zones.add(BonEditableZone(BonEditableField.ItemPrice(idx), norm(m.colQtyR, ry, m.colPriceR, ry + m.rowH), "Harga ${idx + 1}"))
+                    }
+                    m.discountY?.let { dy ->
+                        val sumLabelX = m.margin + m.innerW * 0.56f
+                        zones.add(BonEditableZone(BonEditableField.Discount, norm(sumLabelX - 4f, dy - 12f, pageW - m.margin, dy + 4f), "Diskon"))
+                    }
+                    m.bankBoxRect?.let { br ->
+                        zones.add(BonEditableZone(BonEditableField.BankBox, norm(br.left, br.top, br.right, br.bottom), "Rekening"))
+                    }
+                    zones.add(BonEditableZone(BonEditableField.SignatureArea, m.sigAnchor.baseNormalizedRect(), "Tanda Tangan"))
+                } else {
+                    // Minimal tappable zones for thermal 80mm preview
+                    zones.add(BonEditableZone(BonEditableField.InvoiceNumber, norm(8f, 76f, pageW - 8f, 92f), "No. Bon"))
+                    zones.add(BonEditableZone(BonEditableField.Date, norm(8f, 92f, pageW - 8f, 106f), "Tanggal"))
+                    zones.add(BonEditableZone(BonEditableField.CustomerName, norm(8f, 106f, pageW - 8f, 122f), "Pelanggan"))
+                }
+            }
+        }
+        return BonLayoutGeometry(pageW, pageH, zones, anchors)
+    }
+
+    /**
      * Renders a crisp preview / PNG bitmap matching the chosen Bon model and layout.
+     * Pass [includeSignature] = false when rendering the background for interactive Compose
+     * signature drag/pinch/rotate overlays so the signature never renders doubled.
      */
     fun renderBitmap(
         context: Context,
@@ -115,7 +326,8 @@ object InvoiceRenderer {
         biasaSize: BonBiasaSize = BonBiasaSize.A5,
         cabang: Cabang? = null,
         isBlankTemplate: Boolean = false,
-        scale: Float = 2f
+        scale: Float = 2f,
+        includeSignature: Boolean = true
     ): Bitmap {
         val (wPt, hPt) = computePageSizePt(invoice, model, notaLayout, biasaSize)
         val bmp = Bitmap.createBitmap(
@@ -137,7 +349,8 @@ object InvoiceRenderer {
             notaLayout = notaLayout,
             biasaSize = biasaSize,
             cabang = cabang,
-            isBlankTemplate = isBlankTemplate
+            isBlankTemplate = isBlankTemplate,
+            includeSignature = includeSignature
         )
         return bmp
     }
@@ -159,24 +372,28 @@ object InvoiceRenderer {
         val fileName = "${invoice.fileBaseName(isBlankTemplate)}.pdf"
         val outFile = File(exportsDir(context), fileName)
         val pdf = PdfDocument()
-        val page = pdf.startPage(PdfDocument.PageInfo.Builder(wPt, hPt, 1).create())
-        page.canvas.drawColor(Color.WHITE)
-        drawPageContent(
-            context = context,
-            canvas = page.canvas,
-            pageW = wPt.toFloat(),
-            pageH = hPt.toFloat(),
-            invoice = invoice,
-            bank = bank,
-            model = model,
-            notaLayout = notaLayout,
-            biasaSize = biasaSize,
-            cabang = cabang,
-            isBlankTemplate = isBlankTemplate
-        )
-        pdf.finishPage(page)
-        FileOutputStream(outFile).use { pdf.writeTo(it) }
-        pdf.close()
+        try {
+            val page = pdf.startPage(PdfDocument.PageInfo.Builder(wPt, hPt, 1).create())
+            page.canvas.drawColor(Color.WHITE)
+            drawPageContent(
+                context = context,
+                canvas = page.canvas,
+                pageW = wPt.toFloat(),
+                pageH = hPt.toFloat(),
+                invoice = invoice,
+                bank = bank,
+                model = model,
+                notaLayout = notaLayout,
+                biasaSize = biasaSize,
+                cabang = cabang,
+                isBlankTemplate = isBlankTemplate,
+                includeSignature = true
+            )
+            pdf.finishPage(page)
+            FileOutputStream(outFile).use { pdf.writeTo(it) }
+        } finally {
+            pdf.close()
+        }
         return outFile
     }
 
@@ -203,7 +420,8 @@ object InvoiceRenderer {
             biasaSize = biasaSize,
             cabang = cabang,
             isBlankTemplate = isBlankTemplate,
-            scale = scale
+            scale = scale,
+            includeSignature = true
         )
         val fileName = "${invoice.fileBaseName(isBlankTemplate)}.png"
         val outFile = File(exportsDir(context), fileName)
@@ -214,9 +432,6 @@ object InvoiceRenderer {
         return outFile
     }
 
-    /**
-     * Saves PDF/PNG directly to Downloads via MediaStore (API 29+, zero broad storage permissions).
-     */
     fun saveToDownloads(
         context: Context,
         sourceFile: File,
@@ -339,7 +554,7 @@ object InvoiceRenderer {
         printManager.print(jobName, adapter, attrs)
     }
 
-    private fun computePageSizePt(
+    internal fun computePageSizePt(
         invoice: InvoiceRecord,
         model: InvoiceModelType,
         notaLayout: NotaPageLayout,
@@ -366,12 +581,223 @@ object InvoiceRenderer {
                 BonBiasaSize.THERMAL_80MM -> {
                     val estimatedH = 290 + items.size * 34 +
                         (if (invoice.discountAmount > 0L) 16 else 0) +
-                        (if (invoice.note.isNotBlank()) 36 else 0) +
                         (if (invoice.showBankBox) 56 else 0)
                     THERMAL_80_WIDTH_PT to estimatedH.coerceAtLeast(320)
                 }
             }
         }
+    }
+
+    private fun drawTransformedSignature(
+        canvas: Canvas,
+        bitmap: Bitmap,
+        anchor: SignatureAnchorPt,
+        transform: SignatureTransform
+    ) {
+        val t = transform.clamped()
+        val rect = anchor.resolveRectPt(t)
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val bw = bitmap.width.toFloat().coerceAtLeast(1f)
+        val bh = bitmap.height.toFloat().coerceAtLeast(1f)
+        val fitScale = minOf(rect.width() / bw, rect.height() / bh)
+        val dw = bw * fitScale
+        val dh = bh * fitScale
+        val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+        canvas.save()
+        if (t.rotationDeg != 0f) {
+            canvas.rotate(t.rotationDeg, cx, cy)
+        }
+        canvas.drawBitmap(
+            bitmap,
+            null,
+            RectF(cx - dw / 2f, cy - dh / 2f, cx + dw / 2f, cy + dh / 2f),
+            drawPaint
+        )
+        canvas.restore()
+    }
+
+    private fun computeNotaCopyMetrics(
+        bounds: RectF,
+        pageW: Float,
+        pageH: Float,
+        invoice: InvoiceRecord,
+        isBlankTemplate: Boolean
+    ): NotaCopyMetrics {
+        val left = bounds.left
+        val top = bounds.top
+        val width = bounds.width()
+        val right = bounds.right
+        val pad = 10f
+        val innerL = left + pad
+        val innerR = right - pad
+        val innerW = innerR - innerL
+
+        val rightColX = left + width * 0.47f
+        val fieldX = rightColX + 66f
+        val orderRowY = top + 86f
+        val invLineStart = innerL + 102f
+
+        val items = if (isBlankTemplate) emptyList() else invoice.parseItems()
+        val rowCount = max(6, items.size)
+        val tableTop = orderRowY + 14f
+        val headerH = 22f
+        val availForFooter = if (invoice.showBankBox) 152f else 92f
+        val remainingForRows = (bounds.bottom - tableTop - headerH - availForFooter).coerceAtLeast(rowCount * 22f)
+        val rowH = (remainingForRows / rowCount).coerceIn(22f, 34f)
+        val tableBottom = tableTop + headerH + rowH * rowCount
+
+        val colNoW = innerW * 0.08f
+        val colNameW = innerW * 0.42f
+        val colQtyW = innerW * 0.13f
+        val colAtW = innerW * 0.17f
+        val x0 = innerL
+        val x1 = x0 + colNoW
+        val x2 = x1 + colNameW
+        val x3 = x2 + colQtyW
+        val x4 = x3 + colAtW
+        val x5 = innerR
+
+        var footY = tableBottom + 10f
+        if (!isBlankTemplate && invoice.discountAmount > 0L) {
+            footY += 16f
+        }
+        val totalBoxH = 26f
+        val signX = innerL + 4f
+        val signLineW = 114f
+        val signBaseY = footY + 56f
+
+        // Tanda Terima signature anchor sits right above the name line (bottom LEFT)
+        val sigAnchor = SignatureAnchorPt(
+            baseCx = signX + signLineW / 2f,
+            baseCy = footY + 36f,
+            baseW = 104f,
+            baseH = 38f,
+            copyW = bounds.width(),
+            copyH = bounds.height(),
+            pageW = pageW,
+            pageH = pageH
+        )
+
+        val bankBoxRect = if (invoice.showBankBox) {
+            val boxW = (innerW * 0.72f).coerceAtMost(240f)
+            val boxH = 56f
+            val boxL = left + (width - boxW) / 2f
+            val boxT = (footY + 78f).coerceAtMost(bounds.bottom - boxH - 8f)
+            RectF(boxL, boxT, boxL + boxW, boxT + boxH)
+        } else null
+
+        return NotaCopyMetrics(
+            bounds = bounds,
+            innerL = innerL,
+            innerR = innerR,
+            innerW = innerW,
+            rightColX = rightColX,
+            fieldX = fieldX,
+            orderRowY = orderRowY,
+            invLineStart = invLineStart,
+            tableTop = tableTop,
+            headerH = headerH,
+            rowCount = rowCount,
+            rowH = rowH,
+            tableBottom = tableBottom,
+            x0 = x0,
+            x1 = x1,
+            x2 = x2,
+            x3 = x3,
+            x4 = x4,
+            x5 = x5,
+            footY = footY,
+            totalBoxH = totalBoxH,
+            signX = signX,
+            signLineW = signLineW,
+            signBaseY = signBaseY,
+            sigAnchor = sigAnchor,
+            bankBoxRect = bankBoxRect
+        )
+    }
+
+    private fun computeBonBiasaMetrics(
+        pageW: Float,
+        pageH: Float,
+        invoice: InvoiceRecord,
+        isA4: Boolean
+    ): BonBiasaMetrics {
+        val margin = if (isA4) 36f else 24f
+        val innerW = pageW - margin * 2
+        val bannerH = if (isA4) 84f else 68f
+        var y = bannerH + 20f
+        val infoRow1Y = y
+        y += 16f
+        val infoRow2Y = y
+        val addrY = if (invoice.customerAddress.isNotBlank()) {
+            y += 14f
+            y
+        } else y
+        y += 16f
+        val tableTop = y
+        val headH = 24f
+        val colNameR = margin + innerW * 0.50f
+        val colQtyR = margin + innerW * 0.62f
+        val colPriceR = margin + innerW * 0.80f
+        val colSubR = pageW - margin
+        val items = invoice.parseItems()
+        val rowH = if (isA4) 24f else 21f
+        y += headH + items.size * rowH
+        y += 14f // Subtotal row
+        val discountY = if (invoice.discountAmount > 0L) {
+            y += 16f
+            y
+        } else null
+        y += 22f // TOTAL row
+        val bankBoxRect = if (invoice.showBankBox) {
+            y += 20f
+            val r = RectF(margin, y, margin + innerW, y + 48f)
+            y += 48f
+            r
+        } else null
+
+        val sigW = if (isA4) 156f else 134f
+        val sigLineR = pageW - margin
+        val sigLineL = sigLineR - sigW
+        val sigTitleY = (y + 26f).coerceAtMost(pageH - 94f)
+        val sigLineY = sigTitleY + 42f
+
+        val sigAnchor = SignatureAnchorPt(
+            baseCx = (sigLineL + sigLineR) / 2f,
+            baseCy = sigTitleY + 21f,
+            baseW = sigW - 14f,
+            baseH = 38f,
+            copyW = pageW,
+            copyH = pageH,
+            pageW = pageW,
+            pageH = pageH
+        )
+
+        return BonBiasaMetrics(
+            margin = margin,
+            innerW = innerW,
+            bannerH = bannerH,
+            infoRow1Y = infoRow1Y,
+            infoRow2Y = infoRow2Y,
+            addrY = addrY,
+            tableTop = tableTop,
+            headH = headH,
+            colNameR = colNameR,
+            colQtyR = colQtyR,
+            colPriceR = colPriceR,
+            colSubR = colSubR,
+            rowH = rowH,
+            items = items,
+            discountY = discountY,
+            bankBoxRect = bankBoxRect,
+            sigTitleY = sigTitleY,
+            sigLineL = sigLineL,
+            sigLineR = sigLineR,
+            sigLineY = sigLineY,
+            sigAnchor = sigAnchor
+        )
     }
 
     private fun drawPageContent(
@@ -385,102 +811,132 @@ object InvoiceRenderer {
         notaLayout: NotaPageLayout,
         biasaSize: BonBiasaSize,
         cabang: Cabang?,
-        isBlankTemplate: Boolean
+        isBlankTemplate: Boolean,
+        includeSignature: Boolean
     ) {
-        when (model) {
-            InvoiceModelType.NOTA_WARUNG_NYANYAK -> {
-                if (notaLayout == NotaPageLayout.A4_TWO_UP) {
-                    val halfW = pageW / 2f
-                    // Left copy
-                    drawNotaWarungNyanyakCopy(
-                        context = context,
-                        canvas = canvas,
-                        bounds = RectF(16f, 16f, halfW - 14f, pageH - 16f),
-                        invoice = invoice,
-                        bank = bank,
-                        isBlankTemplate = isBlankTemplate
-                    )
-                    // Center dashed cut line
-                    val cutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.rgb(120, 120, 120)
-                        strokeWidth = 1f
-                        style = Paint.Style.STROKE
-                        pathEffect = DashPathEffect(floatArrayOf(5f, 5f), 0f)
-                    }
-                    canvas.drawLine(halfW, 10f, halfW, pageH - 10f, cutPaint)
-                    // Small scissor mark hint
-                    val cutLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.rgb(120, 120, 120)
-                        textSize = 7.5f
-                        textAlign = Paint.Align.CENTER
-                    }
-                    canvas.drawText("✂ potong", halfW, 12f, cutLabel)
+        val resolvedSig = invoice.resolveSignature(bank)
+        val sigBitmap = if (includeSignature && resolvedSig.hasSignature) {
+            SignatureImageProcessor.decodeSignatureBitmap(resolvedSig.base64)
+        } else null
 
-                    // Right copy
-                    drawNotaWarungNyanyakCopy(
-                        context = context,
-                        canvas = canvas,
-                        bounds = RectF(halfW + 14f, 16f, pageW - 16f, pageH - 16f),
-                        invoice = invoice,
-                        bank = bank,
-                        isBlankTemplate = isBlankTemplate
-                    )
-                } else {
-                    drawNotaWarungNyanyakCopy(
-                        context = context,
-                        canvas = canvas,
-                        bounds = RectF(18f, 18f, pageW - 18f, pageH - 18f),
-                        invoice = invoice,
-                        bank = bank,
-                        isBlankTemplate = isBlankTemplate
-                    )
+        try {
+            when (model) {
+                InvoiceModelType.NOTA_WARUNG_NYANYAK -> {
+                    if (notaLayout == NotaPageLayout.A4_TWO_UP) {
+                        val halfW = pageW / 2f
+                        // Left copy
+                        drawNotaWarungNyanyakCopy(
+                            context = context,
+                            canvas = canvas,
+                            bounds = RectF(16f, 16f, halfW - 14f, pageH - 16f),
+                            pageW = pageW,
+                            pageH = pageH,
+                            invoice = invoice,
+                            bank = bank,
+                            sigBitmap = sigBitmap,
+                            sigLabel = resolvedSig.label,
+                            sigTransform = resolvedSig.transform,
+                            isBlankTemplate = isBlankTemplate
+                        )
+                        // Center dashed cut line
+                        val cutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.rgb(120, 120, 120)
+                            strokeWidth = 1f
+                            style = Paint.Style.STROKE
+                            pathEffect = DashPathEffect(floatArrayOf(5f, 5f), 0f)
+                        }
+                        canvas.drawLine(halfW, 10f, halfW, pageH - 10f, cutPaint)
+                        val cutLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.rgb(120, 120, 120)
+                            textSize = 7.5f
+                            textAlign = Paint.Align.CENTER
+                        }
+                        canvas.drawText("✂ potong", halfW, 12f, cutLabel)
+
+                        // Right copy
+                        drawNotaWarungNyanyakCopy(
+                            context = context,
+                            canvas = canvas,
+                            bounds = RectF(halfW + 14f, 16f, pageW - 16f, pageH - 16f),
+                            pageW = pageW,
+                            pageH = pageH,
+                            invoice = invoice,
+                            bank = bank,
+                            sigBitmap = sigBitmap,
+                            sigLabel = resolvedSig.label,
+                            sigTransform = resolvedSig.transform,
+                            isBlankTemplate = isBlankTemplate
+                        )
+                    } else {
+                        drawNotaWarungNyanyakCopy(
+                            context = context,
+                            canvas = canvas,
+                            bounds = RectF(18f, 18f, pageW - 18f, pageH - 18f),
+                            pageW = pageW,
+                            pageH = pageH,
+                            invoice = invoice,
+                            bank = bank,
+                            sigBitmap = sigBitmap,
+                            sigLabel = resolvedSig.label,
+                            sigTransform = resolvedSig.transform,
+                            isBlankTemplate = isBlankTemplate
+                        )
+                    }
+                }
+                InvoiceModelType.BON_BIASA -> {
+                    if (biasaSize == BonBiasaSize.THERMAL_80MM) {
+                        drawBonBiasaThermal80(
+                            context = context,
+                            canvas = canvas,
+                            pageW = pageW,
+                            invoice = invoice,
+                            bank = bank,
+                            cabang = cabang
+                        )
+                    } else {
+                        drawBonBiasaSheet(
+                            context = context,
+                            canvas = canvas,
+                            pageW = pageW,
+                            pageH = pageH,
+                            invoice = invoice,
+                            bank = bank,
+                            cabang = cabang,
+                            sigBitmap = sigBitmap,
+                            sigLabel = resolvedSig.label,
+                            sigTransform = resolvedSig.transform,
+                            isA4 = biasaSize == BonBiasaSize.A4
+                        )
+                    }
                 }
             }
-            InvoiceModelType.BON_BIASA -> {
-                if (biasaSize == BonBiasaSize.THERMAL_80MM) {
-                    drawBonBiasaThermal80(
-                        context = context,
-                        canvas = canvas,
-                        pageW = pageW,
-                        invoice = invoice,
-                        bank = bank,
-                        cabang = cabang
-                    )
-                } else {
-                    drawBonBiasaSheet(
-                        context = context,
-                        canvas = canvas,
-                        pageW = pageW,
-                        pageH = pageH,
-                        invoice = invoice,
-                        bank = bank,
-                        cabang = cabang,
-                        isA4 = biasaSize == BonBiasaSize.A4
-                    )
-                }
-            }
+        } finally {
+            if (sigBitmap != null && !sigBitmap.isRecycled) sigBitmap.recycle()
         }
     }
 
     /**
      * Model A — STRICTLY BLACK & WHITE (ink-saving) Warung Nyanyak Nota template.
+     * Signature is positioned in the "Tanda Terima" area (bottom left) with the name line below it.
+     * No Notes section is rendered.
      */
     private fun drawNotaWarungNyanyakCopy(
         context: Context,
         canvas: Canvas,
         bounds: RectF,
+        pageW: Float,
+        pageH: Float,
         invoice: InvoiceRecord,
         bank: InvoiceBankSettings,
+        sigBitmap: Bitmap?,
+        sigLabel: String,
+        sigTransform: SignatureTransform,
         isBlankTemplate: Boolean
     ) {
-        val left = bounds.left
+        val m = computeNotaCopyMetrics(bounds, pageW, pageH, invoice, isBlankTemplate)
         val top = bounds.top
-        val width = bounds.width()
-        val right = bounds.right
-        val pad = 10f
-        val innerL = left + pad
-        val innerR = right - pad
-        val innerW = innerR - innerL
+        val innerL = m.innerL
+        val innerR = m.innerR
 
         val blackLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
@@ -536,81 +992,49 @@ object InvoiceRenderer {
         canvas.drawText("NYANYAK", headerTextX, top + 46f, boldTitle)
 
         // Header right: Hari/Tanggal & Kepada (2 fill lines)
-        val rightColX = left + width * 0.47f
-        val fieldX = rightColX + 66f
         val dateText = if (isBlankTemplate || invoice.dateKey.isBlank()) "" else formatDateIndonesian(invoice.dateKey)
         val custText = if (isBlankTemplate) "" else invoice.customerName
         val addrText = if (isBlankTemplate) "" else invoice.customerAddress
 
-        canvas.drawText("Hari/Tanggal :", rightColX, top + 24f, labelPaint)
-        canvas.drawLine(fieldX, top + 26f, innerR, top + 26f, thinLine)
+        canvas.drawText("Hari/Tanggal :", m.rightColX, top + 24f, labelPaint)
+        canvas.drawLine(m.fieldX, top + 26f, innerR, top + 26f, thinLine)
         if (dateText.isNotBlank()) {
-            canvas.drawText(ellipsize(dateText, valuePaint, innerR - fieldX - 2f), fieldX + 2f, top + 23f, valuePaint)
+            canvas.drawText(ellipsize(dateText, valuePaint, innerR - m.fieldX - 2f), m.fieldX + 2f, top + 23f, valuePaint)
         }
 
-        canvas.drawText("Kepada :", rightColX, top + 44f, labelPaint)
-        canvas.drawLine(fieldX, top + 46f, innerR, top + 46f, thinLine)
+        canvas.drawText("Kepada :", m.rightColX, top + 44f, labelPaint)
+        canvas.drawLine(m.fieldX, top + 46f, innerR, top + 46f, thinLine)
         if (custText.isNotBlank()) {
-            canvas.drawText(ellipsize(custText, valueBold, innerR - fieldX - 2f), fieldX + 2f, top + 43f, valueBold)
+            canvas.drawText(ellipsize(custText, valueBold, innerR - m.fieldX - 2f), m.fieldX + 2f, top + 43f, valueBold)
         }
-        canvas.drawLine(fieldX, top + 64f, innerR, top + 64f, thinLine)
+        canvas.drawLine(m.fieldX, top + 64f, innerR, top + 64f, thinLine)
         if (addrText.isNotBlank()) {
-            canvas.drawText(ellipsize(addrText, valuePaint, innerR - fieldX - 2f), fieldX + 2f, top + 61f, valuePaint)
+            canvas.drawText(ellipsize(addrText, valuePaint, innerR - m.fieldX - 2f), m.fieldX + 2f, top + 61f, valuePaint)
         }
 
         // Faktur/Nomor Order.
-        val orderRowY = top + 86f
-        canvas.drawText("Faktur/Nomor Order.", innerL, orderRowY, labelBold)
-        val invLineStart = innerL + 102f
-        canvas.drawLine(invLineStart, orderRowY + 2f, innerR, orderRowY + 2f, thinLine)
+        canvas.drawText("Faktur/Nomor Order.", innerL, m.orderRowY, labelBold)
+        canvas.drawLine(m.invLineStart, m.orderRowY + 2f, innerR, m.orderRowY + 2f, thinLine)
         if (!isBlankTemplate && invoice.invoiceNumber.isNotBlank()) {
             canvas.drawText(
-                ellipsize(invoice.invoiceNumber, valueBold, innerR - invLineStart - 4f),
-                invLineStart + 4f,
-                orderRowY - 1f,
+                ellipsize(invoice.invoiceNumber, valueBold, innerR - m.invLineStart - 4f),
+                m.invLineStart + 4f,
+                m.orderRowY - 1f,
                 valueBold
             )
         }
 
-        // Table: No | Nama | Jumlah | @ | Harga  (min 6 rows)
+        // Table: No | Nama | Jumlah | @ | Harga (min 6 rows)
         val items = if (isBlankTemplate) emptyList() else invoice.parseItems()
-        val rowCount = max(6, items.size)
-        val tableTop = orderRowY + 14f
-        val headerH = 22f
-        val signatureBitmap = decodeOwnerSignatureBitmap(bank)
-        val hasSignature = signatureBitmap != null
-        val availForFooter = when {
-            invoice.showBankBox && hasSignature -> 160f
-            invoice.showBankBox -> 142f
-            hasSignature -> 94f
-            else -> 66f
+        val colNameW = m.x2 - m.x1
+        canvas.drawRect(m.x0, m.tableTop, m.x5, m.tableBottom, blackLine)
+        canvas.drawLine(m.x0, m.tableTop + m.headerH, m.x5, m.tableTop + m.headerH, blackLine)
+        listOf(m.x1, m.x2, m.x3, m.x4).forEach { cx ->
+            canvas.drawLine(cx, m.tableTop, cx, m.tableBottom, thinLine)
         }
-        val remainingForRows = (bounds.bottom - tableTop - headerH - availForFooter).coerceAtLeast(rowCount * 22f)
-        val rowH = (remainingForRows / rowCount).coerceIn(22f, 34f)
-        val tableBottom = tableTop + headerH + rowH * rowCount
-
-        val colNoW = innerW * 0.08f
-        val colNameW = innerW * 0.42f
-        val colQtyW = innerW * 0.13f
-        val colAtW = innerW * 0.17f
-        val x0 = innerL
-        val x1 = x0 + colNoW
-        val x2 = x1 + colNameW
-        val x3 = x2 + colQtyW
-        val x4 = x3 + colAtW
-        val x5 = innerR
-
-        // Table header bg (light gray stroke only — pure ink saving white background)
-        canvas.drawRect(x0, tableTop, x5, tableBottom, blackLine)
-        canvas.drawLine(x0, tableTop + headerH, x5, tableTop + headerH, blackLine)
-        // Column verticals
-        listOf(x1, x2, x3, x4).forEach { cx ->
-            canvas.drawLine(cx, tableTop, cx, tableBottom, thinLine)
-        }
-        // Horizontal row lines
-        for (r in 1 until rowCount) {
-            val ry = tableTop + headerH + r * rowH
-            canvas.drawLine(x0, ry, x5, ry, thinLine)
+        for (r in 1 until m.rowCount) {
+            val ry = m.tableTop + m.headerH + r * m.rowH
+            canvas.drawLine(m.x0, ry, m.x5, ry, thinLine)
         }
 
         val centerBold = Paint(labelBold).apply { textAlign = Paint.Align.CENTER }
@@ -618,136 +1042,87 @@ object InvoiceRenderer {
         val rightVal = Paint(valuePaint).apply { textAlign = Paint.Align.RIGHT }
         val rightBold = Paint(valueBold).apply { textAlign = Paint.Align.RIGHT }
 
-        val headerTextY = tableTop + headerH / 2f + 3.5f
-        canvas.drawText("No", (x0 + x1) / 2f, headerTextY, centerBold)
-        canvas.drawText("Nama", (x1 + x2) / 2f, headerTextY, centerBold)
-        canvas.drawText("Jumlah", (x2 + x3) / 2f, headerTextY, centerBold)
-        canvas.drawText("@", (x3 + x4) / 2f, headerTextY, centerBold)
-        canvas.drawText("Harga", (x4 + x5) / 2f, headerTextY, centerBold)
+        val headerTextY = m.tableTop + m.headerH / 2f + 3.5f
+        canvas.drawText("No", (m.x0 + m.x1) / 2f, headerTextY, centerBold)
+        canvas.drawText("Nama", (m.x1 + m.x2) / 2f, headerTextY, centerBold)
+        canvas.drawText("Jumlah", (m.x2 + m.x3) / 2f, headerTextY, centerBold)
+        canvas.drawText("@", (m.x3 + m.x4) / 2f, headerTextY, centerBold)
+        canvas.drawText("Harga", (m.x4 + m.x5) / 2f, headerTextY, centerBold)
 
-        for (r in 0 until rowCount) {
-            val ry = tableTop + headerH + r * rowH
-            val textY = ry + rowH / 2f + 3.5f
+        for (r in 0 until m.rowCount) {
+            val ry = m.tableTop + m.headerH + r * m.rowH
+            val textY = ry + m.rowH / 2f + 3.5f
             val item: InvoiceItem? = items.getOrNull(r)
             if (item != null && item.name.isNotBlank()) {
-                canvas.drawText("${r + 1}", (x0 + x1) / 2f, textY, centerVal)
-                canvas.drawText(ellipsize(item.name, valuePaint, colNameW - 8f), x1 + 4f, textY, valuePaint)
-                canvas.drawText(item.safeQty.toString(), (x2 + x3) / 2f, textY, centerVal)
-                canvas.drawText(formatRupiah(item.safeUnitPrice, withPrefix = false), x4 - 4f, textY, rightVal)
-                canvas.drawText(formatRupiah(item.lineTotal, withPrefix = false), x5 - 4f, textY, rightVal)
+                canvas.drawText("${r + 1}", (m.x0 + m.x1) / 2f, textY, centerVal)
+                canvas.drawText(ellipsize(item.name, valuePaint, colNameW - 8f), m.x1 + 4f, textY, valuePaint)
+                canvas.drawText(item.safeQty.toString(), (m.x2 + m.x3) / 2f, textY, centerVal)
+                canvas.drawText(formatRupiah(item.safeUnitPrice, withPrefix = false), m.x4 - 4f, textY, rightVal)
+                canvas.drawText(formatRupiah(item.lineTotal, withPrefix = false), m.x5 - 4f, textY, rightVal)
             }
         }
 
-        // Bottom row: Tanda Terima (left) | Total Rp. [box] (right)
-        var footY = tableBottom + 10f
+        // Discount (optional) above Total Rp.
         if (!isBlankTemplate && invoice.discountAmount > 0L) {
-            canvas.drawText("Diskon", x3 + 4f, footY + 9f, labelPaint)
-            canvas.drawText("-${formatRupiah(invoice.discountAmount, withPrefix = false)}", x5 - 4f, footY + 9f, rightVal)
-            footY += 16f
+            val discY = m.tableBottom + 19f
+            canvas.drawText("Diskon", m.x3 + 4f, discY, labelPaint)
+            canvas.drawText("-${formatRupiah(invoice.discountAmount, withPrefix = false)}", m.x5 - 4f, discY, rightVal)
         }
 
-        val totalBoxH = 26f
-        val totalBoxW = (x5 - x3)
-        canvas.drawText("Total Rp.", x3 - 50f, footY + 17f, labelBold)
-        canvas.drawRect(x3, footY, x5, footY + totalBoxH, blackLine)
+        // Total Rp. box (bottom right)
+        canvas.drawText("Total Rp.", m.x3 - 50f, m.footY + 17f, labelBold)
+        canvas.drawRect(m.x3, m.footY, m.x5, m.footY + m.totalBoxH, blackLine)
         if (!isBlankTemplate) {
             canvas.drawText(
                 formatRupiah(invoice.totalAmount, withPrefix = false),
-                x5 - 6f,
-                footY + 17.5f,
+                m.x5 - 6f,
+                m.footY + 17.5f,
                 Paint(rightBold).apply { textSize = 11f }
             )
         }
 
-        // Tanda Terima on bottom left
-        val signX = innerL + 4f
-        canvas.drawText("Tanda Terima,", signX, footY + 14f, labelPaint)
-        canvas.drawLine(signX, footY + 48f, signX + 106f, footY + 48f, thinLine)
-
-        // Optional owner signature (Hormat Kami) right below Total Rp. box
-        if (signatureBitmap != null) {
-            val sigCx = (x3 + x5) / 2f
-            val sigTop = footY + 33f
-            val sigSmallPaint = Paint(labelPaint).apply {
-                textSize = 7.5f
+        // Tanda Terima area (bottom LEFT) with name line below it
+        canvas.drawText("Tanda Terima,", m.signX, m.footY + 13f, labelPaint)
+        canvas.drawLine(m.signX, m.signBaseY, m.signX + m.signLineW, m.signBaseY, thinLine)
+        val nameToShow = if (sigBitmap != null || invoice.resolveSignature(bank).hasSignature) sigLabel else ""
+        if (nameToShow.isNotBlank()) {
+            val namePaint = Paint(labelBold).apply {
+                textSize = 7.6f
                 textAlign = Paint.Align.CENTER
             }
-            canvas.drawText("Hormat Kami,", sigCx, sigTop + 6f, sigSmallPaint)
-            val sigPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                colorFilter = signatureGrayscaleFilter
-            }
-            drawAspectFitBitmap(
-                canvas = canvas,
-                bitmap = signatureBitmap,
-                target = RectF(x3 + 4f, sigTop + 8f, x5 - 4f, sigTop + 37f),
-                paint = sigPaint
+            canvas.drawText(
+                ellipsize(nameToShow, namePaint, m.signLineW - 4f),
+                m.signX + m.signLineW / 2f,
+                m.signBaseY + 10f,
+                namePaint
             )
-            canvas.drawLine(x3 + 6f, sigTop + 39f, x5 - 6f, sigTop + 39f, thinLine)
-            val ownerLabel = bank.ownerSignatureLabel.ifBlank { bank.accountOwner }
-            if (ownerLabel.isNotBlank()) {
-                val ownerPaint = Paint(labelBold).apply {
-                    textSize = 7.2f
-                    textAlign = Paint.Align.CENTER
-                }
-                canvas.drawText(
-                    ellipsize(ownerLabel, ownerPaint, (x5 - x3) - 6f),
-                    sigCx,
-                    sigTop + 48f,
-                    ownerPaint
-                )
-            }
         }
-
-        // Optional note tiny line (shifted safely clear of signature block)
-        if (!isBlankTemplate && invoice.note.isNotBlank()) {
-            val notePaint = Paint(labelPaint).apply { textSize = 8f }
-            if (hasSignature) {
-                canvas.drawText(
-                    ellipsize("Cat: ${invoice.note}", notePaint, (x3 - signX - 8f).coerceAtLeast(60f)),
-                    signX,
-                    footY + 62f,
-                    notePaint
-                )
-            } else {
-                canvas.drawText(
-                    ellipsize("Cat: ${invoice.note}", notePaint, innerW - 120f),
-                    x2,
-                    footY + 42f,
-                    notePaint
-                )
-            }
+        if (sigBitmap != null) {
+            drawTransformedSignature(canvas, sigBitmap, m.sigAnchor, sigTransform)
         }
 
         // Bank box centered at bottom (strictly B&W)
-        if (invoice.showBankBox) {
-            val boxW = (innerW * 0.72f).coerceAtMost(240f)
-            val boxH = 56f
-            val boxL = left + (width - boxW) / 2f
-            val minBoxOffset = if (hasSignature) 88f else 60f
-            val boxT = (footY + minBoxOffset).coerceAtMost(bounds.bottom - boxH - 8f)
-            val boxR = boxL + boxW
-            val boxB = boxT + boxH
-            canvas.drawRoundRect(RectF(boxL, boxT, boxR, boxB), 4f, 4f, blackLine)
-
+        m.bankBoxRect?.let { br ->
+            canvas.drawRoundRect(br, 4f, 4f, blackLine)
             val centerBank = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.BLACK
                 textAlign = Paint.Align.CENTER
             }
-            val bankCx = (boxL + boxR) / 2f
+            val bankCx = br.centerX()
             canvas.drawText(
                 bank.bankName.ifBlank { InvoiceBankSettings.DEFAULT_BANK_NAME },
                 bankCx,
-                boxT + 15f,
+                br.top + 15f,
                 Paint(centerBank).apply {
                     textSize = 9.5f
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 }
             )
-            canvas.drawLine(boxL + 12f, boxT + 20f, boxR - 12f, boxT + 20f, thinLine)
+            canvas.drawLine(br.left + 12f, br.top + 20f, br.right - 12f, br.top + 20f, thinLine)
             canvas.drawText(
                 "No. Rekening: ${bank.accountNumber.ifBlank { InvoiceBankSettings.DEFAULT_ACCOUNT_NUMBER }}",
                 bankCx,
-                boxT + 34f,
+                br.top + 34f,
                 Paint(centerBank).apply {
                     textSize = 10f
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -756,7 +1131,7 @@ object InvoiceRenderer {
             canvas.drawText(
                 "a/n ${bank.accountOwner.ifBlank { InvoiceBankSettings.DEFAULT_ACCOUNT_OWNER }}",
                 bankCx,
-                boxT + 47f,
+                br.top + 47f,
                 Paint(centerBank).apply {
                     textSize = 8.5f
                 }
@@ -766,6 +1141,7 @@ object InvoiceRenderer {
 
     /**
      * Model B — Bon Biasa (A5 / A4).
+     * Signature is positioned at bottom RIGHT. No Notes section is rendered.
      */
     private fun drawBonBiasaSheet(
         context: Context,
@@ -775,10 +1151,14 @@ object InvoiceRenderer {
         invoice: InvoiceRecord,
         bank: InvoiceBankSettings,
         cabang: Cabang?,
+        sigBitmap: Bitmap?,
+        sigLabel: String,
+        sigTransform: SignatureTransform,
         isA4: Boolean
     ) {
-        val margin = if (isA4) 36f else 24f
-        val innerW = pageW - margin * 2
+        val m = computeBonBiasaMetrics(pageW, pageH, invoice, isA4)
+        val margin = m.margin
+        val innerW = m.innerW
         val maroon = Color.parseColor("#800020")
         val gold = Color.parseColor("#C99E2C")
 
@@ -807,15 +1187,14 @@ object InvoiceRenderer {
         }
         val mutedP = Paint(textP).apply { color = Color.parseColor("#756864") }
 
-        val bannerH = if (isA4) 84f else 68f
-        canvas.drawRect(0f, 0f, pageW, bannerH, headerBg)
-        canvas.drawLine(0f, bannerH, pageW, bannerH, accentPaint)
+        canvas.drawRect(0f, 0f, pageW, m.bannerH, headerBg)
+        canvas.drawLine(0f, m.bannerH, pageW, m.bannerH, accentPaint)
 
         val logo = PrintHelper.loadLogoBitmap(context)
         var textX = margin
         if (logo != null) {
             val ls = if (isA4) 50f else 40f
-            val lt = (bannerH - ls) / 2f
+            val lt = (m.bannerH - ls) / 2f
             val whiteBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
             canvas.drawRoundRect(RectF(margin, lt, margin + ls, lt + ls), 8f, 8f, whiteBg)
             canvas.drawBitmap(logo, null, RectF(margin + 2f, lt + 2f, margin + ls - 2f, lt + ls - 2f), Paint(Paint.FILTER_BITMAP_FLAG))
@@ -839,7 +1218,7 @@ object InvoiceRenderer {
         val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = statusColor }
         val pillW = if (invoice.isSettled) 74f else 98f
         val pillH = 22f
-        val pillRect = RectF(pageW - margin - pillW, (bannerH - pillH) / 2f, pageW - margin, (bannerH + pillH) / 2f)
+        val pillRect = RectF(pageW - margin - pillW, (m.bannerH - pillH) / 2f, pageW - margin, (m.bannerH + pillH) / 2f)
         canvas.drawRoundRect(pillRect, 11f, 11f, pillPaint)
         canvas.drawText(
             statusLabel,
@@ -853,71 +1232,61 @@ object InvoiceRenderer {
             }
         )
 
-        var y = bannerH + 20f
-        canvas.drawText("No. Bon: ${invoice.invoiceNumber}", margin, y, boldP)
         val rightAlign = Paint(mutedP).apply { textAlign = Paint.Align.RIGHT }
-        canvas.drawText("Tanggal: ${formatDateIndonesian(invoice.dateKey)}", pageW - margin, y, rightAlign)
-        y += 16f
-        canvas.drawText("Pelanggan: ${invoice.customerName}", margin, y, boldP)
+        canvas.drawText("No. Bon: ${invoice.invoiceNumber}", margin, m.infoRow1Y, boldP)
+        canvas.drawText("Tanggal: ${formatDateIndonesian(invoice.dateKey)}", pageW - margin, m.infoRow1Y, rightAlign)
+        canvas.drawText("Pelanggan: ${invoice.customerName}", margin, m.infoRow2Y, boldP)
         if (invoice.isSettled && invoice.paymentMethod.isNotBlank()) {
-            canvas.drawText("Metode: ${invoice.paymentMethod}", pageW - margin, y, rightAlign)
+            canvas.drawText("Metode: ${invoice.paymentMethod}", pageW - margin, m.infoRow2Y, rightAlign)
         } else if (invoice.dueDateKey.isNotBlank()) {
-            canvas.drawText("Jatuh Tempo: ${formatDateIndonesian(invoice.dueDateKey)}", pageW - margin, y, rightAlign)
+            canvas.drawText("Jatuh Tempo: ${formatDateIndonesian(invoice.dueDateKey)}", pageW - margin, m.infoRow2Y, rightAlign)
         }
         if (invoice.customerAddress.isNotBlank()) {
-            y += 14f
-            canvas.drawText(ellipsize(invoice.customerAddress, mutedP, innerW), margin, y, mutedP)
+            canvas.drawText(ellipsize(invoice.customerAddress, mutedP, innerW), margin, m.addrY, mutedP)
         }
-        y += 16f
 
         // Items Table Header
-        val headH = 24f
-        canvas.drawRect(margin, y, pageW - margin, y + headH, Paint().apply { color = Color.parseColor("#FAF3EC") })
+        var y = m.tableTop
+        canvas.drawRect(margin, y, pageW - margin, y + m.headH, Paint().apply { color = Color.parseColor("#FAF3EC") })
         canvas.drawLine(margin, y, pageW - margin, y, borderPaint)
-        canvas.drawLine(margin, y + headH, pageW - margin, y + headH, borderPaint)
-        val colNameR = margin + innerW * 0.50f
-        val colQtyR = margin + innerW * 0.62f
-        val colPriceR = margin + innerW * 0.80f
-        val colSubR = pageW - margin
+        canvas.drawLine(margin, y + m.headH, pageW - margin, y + m.headH, borderPaint)
 
         val hy = y + 16f
         canvas.drawText("Item", margin + 6f, hy, boldP)
-        canvas.drawText("Qty", colQtyR - 6f, hy, Paint(boldP).apply { textAlign = Paint.Align.RIGHT })
-        canvas.drawText("Harga", colPriceR - 6f, hy, Paint(boldP).apply { textAlign = Paint.Align.RIGHT })
-        canvas.drawText("Subtotal", colSubR - 6f, hy, Paint(boldP).apply { textAlign = Paint.Align.RIGHT })
-        y += headH
+        canvas.drawText("Qty", m.colQtyR - 6f, hy, Paint(boldP).apply { textAlign = Paint.Align.RIGHT })
+        canvas.drawText("Harga", m.colPriceR - 6f, hy, Paint(boldP).apply { textAlign = Paint.Align.RIGHT })
+        canvas.drawText("Subtotal", m.colSubR - 6f, hy, Paint(boldP).apply { textAlign = Paint.Align.RIGHT })
+        y += m.headH
 
-        val items = invoice.parseItems()
-        val rowH = if (isA4) 24f else 21f
-        items.forEachIndexed { idx, item ->
+        m.items.forEachIndexed { idx, item ->
             if (idx % 2 == 1) {
-                canvas.drawRect(margin, y, pageW - margin, y + rowH, Paint().apply { color = Color.parseColor("#FCF9F6") })
+                canvas.drawRect(margin, y, pageW - margin, y + m.rowH, Paint().apply { color = Color.parseColor("#FCF9F6") })
             }
-            val ry = y + rowH / 2f + 3.5f
-            canvas.drawText(ellipsize(item.name, textP, colNameR - margin - 10f), margin + 6f, ry, textP)
-            canvas.drawText("${item.safeQty}", colQtyR - 6f, ry, Paint(textP).apply { textAlign = Paint.Align.RIGHT })
-            canvas.drawText(formatRupiah(item.safeUnitPrice, withPrefix = false), colPriceR - 6f, ry, Paint(textP).apply { textAlign = Paint.Align.RIGHT })
-            canvas.drawText(formatRupiah(item.lineTotal, withPrefix = false), colSubR - 6f, ry, Paint(boldP).apply { textAlign = Paint.Align.RIGHT })
-            canvas.drawLine(margin, y + rowH, pageW - margin, y + rowH, borderPaint)
-            y += rowH
+            val ry = y + m.rowH / 2f + 3.5f
+            canvas.drawText(ellipsize(item.name, textP, m.colNameR - margin - 10f), margin + 6f, ry, textP)
+            canvas.drawText("${item.safeQty}", m.colQtyR - 6f, ry, Paint(textP).apply { textAlign = Paint.Align.RIGHT })
+            canvas.drawText(formatRupiah(item.safeUnitPrice, withPrefix = false), m.colPriceR - 6f, ry, Paint(textP).apply { textAlign = Paint.Align.RIGHT })
+            canvas.drawText(formatRupiah(item.lineTotal, withPrefix = false), m.colSubR - 6f, ry, Paint(boldP).apply { textAlign = Paint.Align.RIGHT })
+            canvas.drawLine(margin, y + m.rowH, pageW - margin, y + m.rowH, borderPaint)
+            y += m.rowH
         }
 
         y += 14f
         val sumLabelX = margin + innerW * 0.56f
         canvas.drawText("Subtotal", sumLabelX, y, mutedP)
-        canvas.drawText(formatRupiah(invoice.subtotal), colSubR - 6f, y, Paint(textP).apply { textAlign = Paint.Align.RIGHT })
-        if (invoice.discountAmount > 0L) {
-            y += 16f
-            canvas.drawText("Diskon", sumLabelX, y, mutedP)
-            canvas.drawText("-${formatRupiah(invoice.discountAmount)}", colSubR - 6f, y, Paint(textP).apply { textAlign = Paint.Align.RIGHT })
+        canvas.drawText(formatRupiah(invoice.subtotal), m.colSubR - 6f, y, Paint(textP).apply { textAlign = Paint.Align.RIGHT })
+        m.discountY?.let { dy ->
+            y = dy
+            canvas.drawText("Diskon", sumLabelX, dy, mutedP)
+            canvas.drawText("-${formatRupiah(invoice.discountAmount)}", m.colSubR - 6f, dy, Paint(textP).apply { textAlign = Paint.Align.RIGHT })
         }
         y += 22f
-        val totalBg = RectF(sumLabelX - 8f, y - 16f, colSubR, y + 8f)
+        val totalBg = RectF(sumLabelX - 8f, y - 16f, m.colSubR, y + 8f)
         canvas.drawRoundRect(totalBg, 6f, 6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FAF3EC") })
         canvas.drawText("TOTAL", sumLabelX, y, boldP)
         canvas.drawText(
             formatRupiah(invoice.totalAmount),
-            colSubR - 6f,
+            m.colSubR - 6f,
             y,
             Paint(boldP).apply {
                 color = maroon
@@ -926,56 +1295,39 @@ object InvoiceRenderer {
             }
         )
 
-        if (invoice.note.isNotBlank()) {
-            y += 24f
-            canvas.drawText("Catatan: ${ellipsize(invoice.note, mutedP, innerW)}", margin, y, mutedP)
-        }
-
-        if (invoice.showBankBox) {
-            y += 20f
-            val boxRect = RectF(margin, y, margin + innerW, y + 48f)
+        m.bankBoxRect?.let { boxRect ->
             canvas.drawRoundRect(boxRect, 8f, 8f, borderPaint)
-            canvas.drawText(bank.bankName, margin + 12f, y + 17f, boldP)
-            canvas.drawText("No. Rek: ${bank.accountNumber}  •  a/n ${bank.accountOwner}", margin + 12f, y + 34f, textP)
-            y += 48f
+            canvas.drawText(bank.bankName, boxRect.left + 12f, boxRect.top + 17f, boldP)
+            canvas.drawText("No. Rek: ${bank.accountNumber}  •  a/n ${bank.accountOwner}", boxRect.left + 12f, boxRect.top + 34f, textP)
         }
 
-        decodeOwnerSignatureBitmap(bank)?.let { sigBmp ->
-            val sigW = if (isA4) 156f else 134f
-            val sigR = pageW - margin
-            val sigL = sigR - sigW
-            val sigCx = (sigL + sigR) / 2f
-            val sigTop = (y + 18f).coerceAtMost(pageH - 96f)
-            val sigTitlePaint = Paint(mutedP).apply {
+        // Signature area at bottom RIGHT
+        val sigCx = (m.sigLineL + m.sigLineR) / 2f
+        val sigTitlePaint = Paint(mutedP).apply {
+            textAlign = Paint.Align.CENTER
+            textSize = if (isA4) 9.5f else 8.5f
+        }
+        canvas.drawText("Hormat Kami,", sigCx, m.sigTitleY, sigTitlePaint)
+        val sigLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#756864")
+            strokeWidth = 0.8f
+        }
+        canvas.drawLine(m.sigLineL + 8f, m.sigLineY, m.sigLineR - 8f, m.sigLineY, sigLinePaint)
+        val showLabel = if (sigBitmap != null || invoice.resolveSignature(bank).hasSignature) sigLabel else ""
+        if (showLabel.isNotBlank()) {
+            val ownerPaint = Paint(boldP).apply {
                 textAlign = Paint.Align.CENTER
-                textSize = if (isA4) 9.5f else 8.5f
+                textSize = if (isA4) 9.2f else 8.2f
             }
-            canvas.drawText("Hormat Kami,", sigCx, sigTop + 8f, sigTitlePaint)
-            val sigPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            drawAspectFitBitmap(
-                canvas = canvas,
-                bitmap = sigBmp,
-                target = RectF(sigL + 8f, sigTop + 12f, sigR - 8f, sigTop + 48f),
-                paint = sigPaint
+            canvas.drawText(
+                ellipsize(showLabel, ownerPaint, (m.sigLineR - m.sigLineL) - 10f),
+                sigCx,
+                m.sigLineY + 11f,
+                ownerPaint
             )
-            val sigLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#756864")
-                strokeWidth = 0.8f
-            }
-            canvas.drawLine(sigL + 8f, sigTop + 50f, sigR - 8f, sigTop + 50f, sigLinePaint)
-            val ownerLabel = bank.ownerSignatureLabel.ifBlank { bank.accountOwner }
-            if (ownerLabel.isNotBlank()) {
-                val ownerPaint = Paint(boldP).apply {
-                    textAlign = Paint.Align.CENTER
-                    textSize = if (isA4) 9.2f else 8.2f
-                }
-                canvas.drawText(
-                    ellipsize(ownerLabel, ownerPaint, sigW - 10f),
-                    sigCx,
-                    sigTop + 61f,
-                    ownerPaint
-                )
-            }
+        }
+        if (sigBitmap != null) {
+            drawTransformedSignature(canvas, sigBitmap, m.sigAnchor, sigTransform)
         }
 
         val footY = pageH - 22f
@@ -988,7 +1340,7 @@ object InvoiceRenderer {
     }
 
     /**
-     * Model B — Bon Biasa Thermal 80 mm preview/PDF layout.
+     * Model B — Bon Biasa Thermal 80 mm preview/PDF layout (NO notes rendered).
      */
     private fun drawBonBiasaThermal80(
         context: Context,
@@ -1045,10 +1397,6 @@ object InvoiceRenderer {
         }
         canvas.drawText("TOTAL", m, y, monoBold)
         canvas.drawText(formatRupiah(invoice.totalAmount), pageW - m, y, rightBold); y += 13f
-        if (invoice.note.isNotBlank()) {
-            canvas.drawText("------------------------------------", pageW / 2f, y, center); y += 11f
-            canvas.drawText(ellipsize("Cat: ${invoice.note}", mono, pageW - m * 2), m, y, mono); y += 12f
-        }
         if (invoice.showBankBox) {
             canvas.drawText("------------------------------------", pageW / 2f, y, center); y += 11f
             canvas.drawText(bank.bankName, pageW / 2f, y, centerBold); y += 11f

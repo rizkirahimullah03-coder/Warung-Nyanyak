@@ -471,12 +471,6 @@ object ScheduledOrderCalculations {
             )
         }
         val (subtotal, total) = InvoiceRecord.calculateTotals(invoiceItems, order.discountAmount)
-        val noteLines = buildList {
-            add("Jadwal ${order.orderTypeEnum.label}: ${Formatters.formatDateIndonesian(order.dateKey)} ${normalizeTimeSlot(order.timeSlot)}")
-            if (order.dpAmount > 0L) add("DP (${order.dpWallet}): ${Formatters.formatRupiah(order.dpAmount)}")
-            if (order.remainingAmount > 0L && !order.isPaidOff) add("Sisa: ${Formatters.formatRupiah(order.remainingAmount)}")
-            if (order.note.isNotBlank()) add(order.note)
-        }
         return InvoiceRecord(
             cabangId = order.effectiveCabangId,
             cabangName = branchLabel.ifBlank { DEFAULT_CABANG_NAME },
@@ -488,7 +482,7 @@ object ScheduledOrderCalculations {
             subtotal = subtotal,
             discountAmount = order.discountAmount.coerceIn(0L, subtotal),
             totalAmount = total,
-            note = noteLines.joinToString(" • ").take(280),
+            note = "",
             showBankBox = true,
             status = if (order.isPaidOff) InvoiceStatus.LUNAS.value else InvoiceStatus.BELUM_LUNAS.value,
             paymentMethod = order.settlementWallet.ifBlank { order.dpWallet },

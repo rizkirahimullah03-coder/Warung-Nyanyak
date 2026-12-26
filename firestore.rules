@@ -437,6 +437,10 @@ service cloud.firestore {
              d.accountOwner is string && d.accountOwner.size() >= 1 && d.accountOwner.size() <= 100 &&
              (!('ownerSignatureBase64' in d) || (d.ownerSignatureBase64 is string && d.ownerSignatureBase64.size() <= 160000)) &&
              (!('ownerSignatureLabel' in d) || (d.ownerSignatureLabel is string && d.ownerSignatureLabel.size() <= 80)) &&
+             (!('ownerSignatureScale' in d) || (d.ownerSignatureScale is number && d.ownerSignatureScale >= 0.1 && d.ownerSignatureScale <= 3.0)) &&
+             (!('ownerSignatureOffsetX' in d) || (d.ownerSignatureOffsetX is number && d.ownerSignatureOffsetX >= -1.0 && d.ownerSignatureOffsetX <= 1.0)) &&
+             (!('ownerSignatureOffsetY' in d) || (d.ownerSignatureOffsetY is number && d.ownerSignatureOffsetY >= -1.0 && d.ownerSignatureOffsetY <= 1.0)) &&
+             (!('ownerSignatureRotation' in d) || (d.ownerSignatureRotation is number && d.ownerSignatureRotation >= -60.0 && d.ownerSignatureRotation <= 60.0)) &&
              d.updatedByEmail is string &&
              (!('updatedByName' in d) || (d.updatedByName is string && d.updatedByName.size() <= 80)) &&
              d.updatedAtMillis is int && d.updatedAtMillis > 0;
@@ -471,6 +475,13 @@ service cloud.firestore {
              (!('sourceOrderId' in d) || (d.sourceOrderId is string && d.sourceOrderId.size() <= 128)) &&
              (!('settledAtMillis' in d) || (d.settledAtMillis is int && d.settledAtMillis >= 0)) &&
              (!('viaStaffMode' in d) || d.viaStaffMode is bool) &&
+             (!('signatureOverrideSet' in d) || d.signatureOverrideSet is bool) &&
+             (!('signatureBase64' in d) || (d.signatureBase64 is string && d.signatureBase64.size() <= 160000)) &&
+             (!('signatureLabel' in d) || (d.signatureLabel is string && d.signatureLabel.size() <= 80)) &&
+             (!('signatureScale' in d) || (d.signatureScale is number && d.signatureScale >= 0.0 && d.signatureScale <= 3.0)) &&
+             (!('signatureOffsetX' in d) || (d.signatureOffsetX is number && d.signatureOffsetX >= -1.0 && d.signatureOffsetX <= 1.0)) &&
+             (!('signatureOffsetY' in d) || (d.signatureOffsetY is number && d.signatureOffsetY >= -1.0 && d.signatureOffsetY <= 1.0)) &&
+             (!('signatureRotation' in d) || (d.signatureRotation is number && d.signatureRotation >= -60.0 && d.signatureRotation <= 60.0)) &&
              d.createdByUid is string &&
              d.createdByEmail is string &&
              d.createdByName is string && d.createdByName.size() <= 80 &&

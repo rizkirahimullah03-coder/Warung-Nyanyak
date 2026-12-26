@@ -89,6 +89,34 @@ object InvoiceItemsCodec {
     }
 }
 
+data class SignatureTransform(
+    val scale: Float = DEFAULT_SCALE,
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    val rotationDeg: Float = 0f
+) {
+    fun clamped(): SignatureTransform = copy(
+        scale = scale.coerceIn(MIN_SCALE, MAX_SCALE),
+        offsetX = offsetX.coerceIn(-0.75f, 0.75f),
+        offsetY = offsetY.coerceIn(-0.75f, 0.75f),
+        rotationDeg = rotationDeg.coerceIn(-45f, 45f)
+    )
+
+    companion object {
+        const val MIN_SCALE = 0.20f
+        const val MAX_SCALE = 2.00f
+        const val DEFAULT_SCALE = 1.00f
+    }
+}
+
+data class ResolvedBonSignature(
+    val base64: String,
+    val label: String,
+    val transform: SignatureTransform
+) {
+    val hasSignature: Boolean get() = base64.isNotBlank()
+}
+
 @Keep
 @IgnoreExtraProperties
 data class InvoiceBankSettings(
@@ -100,6 +128,10 @@ data class InvoiceBankSettings(
     val accountOwner: String = DEFAULT_ACCOUNT_OWNER,
     val ownerSignatureBase64: String = "",
     val ownerSignatureLabel: String = "",
+    val ownerSignatureScale: Float = SignatureTransform.DEFAULT_SCALE,
+    val ownerSignatureOffsetX: Float = 0f,
+    val ownerSignatureOffsetY: Float = 0f,
+    val ownerSignatureRotation: Float = 0f,
     val updatedByEmail: String = "",
     val updatedByName: String = "",
     val updatedAtMillis: Long = 0L,
@@ -107,6 +139,14 @@ data class InvoiceBankSettings(
 ) {
     val hasOwnerSignature: Boolean
         get() = ownerSignatureBase64.isNotBlank()
+
+    val defaultSignatureTransform: SignatureTransform
+        get() = SignatureTransform(
+            scale = if (ownerSignatureScale > 0f) ownerSignatureScale else SignatureTransform.DEFAULT_SCALE,
+            offsetX = ownerSignatureOffsetX,
+            offsetY = ownerSignatureOffsetY,
+            rotationDeg = ownerSignatureRotation
+        ).clamped()
 
     companion object {
         const val DEFAULT_BANK_NAME = "Bank Syariah Indonesia"
@@ -151,6 +191,13 @@ data class InvoiceRecord(
     val sourceOrderId: String = "",
     val settledAtMillis: Long = 0L,
     val viaStaffMode: Boolean = false,
+    val signatureOverrideSet: Boolean = false,
+    val signatureBase64: String = "",
+    val signatureLabel: String = "",
+    val signatureScale: Float = 0f,
+    val signatureOffsetX: Float = 0f,
+    val signatureOffsetY: Float = 0f,
+    val signatureRotation: Float = 0f,
     val createdByUid: String = "",
     val createdByEmail: String = "",
     val createdByName: String = "",
@@ -168,6 +215,27 @@ data class InvoiceRecord(
 
     val effectiveCabangId: String
         get() = cabangId.ifBlank { DEFAULT_CABANG_ID }
+
+    fun resolveSignature(bank: InvoiceBankSettings): ResolvedBonSignature {
+        return if (signatureOverrideSet) {
+            ResolvedBonSignature(
+                base64 = signatureBase64.trim(),
+                label = signatureLabel.trim().ifBlank { bank.ownerSignatureLabel.ifBlank { bank.accountOwner } },
+                transform = SignatureTransform(
+                    scale = if (signatureScale > 0f) signatureScale else bank.defaultSignatureTransform.scale,
+                    offsetX = signatureOffsetX,
+                    offsetY = signatureOffsetY,
+                    rotationDeg = signatureRotation
+                ).clamped()
+            )
+        } else {
+            ResolvedBonSignature(
+                base64 = bank.ownerSignatureBase64.trim(),
+                label = bank.ownerSignatureLabel.trim().ifBlank { bank.accountOwner },
+                transform = bank.defaultSignatureTransform
+            )
+        }
+    }
 
     fun parseItems(): List<InvoiceItem> = InvoiceItemsCodec.decode(itemsJson)
 
@@ -223,13 +291,6 @@ data class InvoiceRecord(
                 order.orderTypeEnum == OrderType.MAKOL -> order.platformName.ifBlank { "Pelanggan Makol" }
                 else -> "Pelanggan"
             }
-            val noteParts = buildList {
-                add("Pesanan ${order.receiptNumber}")
-                if (order.orderTypeEnum == OrderType.PRE_ORDER && order.pickupDateKey.isNotBlank()) {
-                    add("Ambil ${Formatters.formatDateIndonesian(order.pickupDateKey)}")
-                }
-                if (order.note.isNotBlank()) add(order.note)
-            }
             val isPaid = order.orderStatusEnum == OrderStatus.PAID && order.remainingPreOrderDue <= 0L
             val payMethod = when {
                 order.paymentMethod.contains("QRIS", ignoreCase = true) -> PaymentMethod.QRIS.label
@@ -247,7 +308,7 @@ data class InvoiceRecord(
                 subtotal = subtotal,
                 discountAmount = order.discountAmount.coerceAtLeast(0L),
                 totalAmount = total,
-                note = noteParts.joinToString(" • ").take(300),
+                note = "",
                 showBankBox = true,
                 status = if (isPaid) InvoiceStatus.LUNAS.value else InvoiceStatus.BELUM_LUNAS.value,
                 paymentMethod = if (isPaid) payMethod else "",

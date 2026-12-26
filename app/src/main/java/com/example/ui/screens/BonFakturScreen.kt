@@ -118,6 +118,10 @@ fun BonFakturScreen(
         accountOwner: String,
         ownerSignatureBase64: String,
         ownerSignatureLabel: String,
+        ownerSignatureScale: Float,
+        ownerSignatureOffsetX: Float,
+        ownerSignatureOffsetY: Float,
+        ownerSignatureRotation: Float,
         onSuccess: () -> Unit
     ) -> Unit,
     onRefreshNumber: () -> Unit,
@@ -422,7 +426,51 @@ fun BonFakturScreen(
             invoice = inv,
             bankSettings = bankSettings,
             cabang = cabang,
+            menus = menus,
             initialBlankTemplate = blank,
+            onSaveChanges = { updatedInv, updatedBank, saveBankDefaults ->
+                val isExistingSaved = updatedInv.id.isNotBlank() && invoices.any { it.id == updatedInv.id }
+                val validItems = updatedInv.parseItems().filter { it.name.isNotBlank() && it.safeQty > 0 }
+                if (!blank && updatedInv.customerName.isNotBlank() && validItems.isNotEmpty()) {
+                    onSaveInvoice(
+                        updatedInv,
+                        updatedInv.invoiceNumber,
+                        updatedInv.dateKey,
+                        updatedInv.customerName.trim(),
+                        updatedInv.customerAddress,
+                        validItems,
+                        updatedInv.discountAmount,
+                        "",
+                        updatedInv.showBankBox,
+                        updatedInv.statusEnum,
+                        when (updatedInv.paymentMethod) {
+                            PaymentMethod.QRIS.label -> PaymentMethod.QRIS
+                            PaymentMethod.TRANSFER.label -> PaymentMethod.TRANSFER
+                            else -> PaymentMethod.TUNAI
+                        },
+                        updatedInv.dueDateKey,
+                        updatedInv.sourceOrderId
+                    ) { saved ->
+                        previewTarget = saved to false
+                    }
+                } else if (!blank && !isExistingSaved) {
+                    editingDraft = updatedInv
+                    previewTarget = updatedInv to false
+                }
+                if (saveBankDefaults) {
+                    onSaveBankSettings(
+                        updatedBank.bankName,
+                        updatedBank.accountNumber,
+                        updatedBank.accountOwner,
+                        updatedBank.ownerSignatureBase64,
+                        updatedBank.ownerSignatureLabel,
+                        updatedBank.ownerSignatureScale,
+                        updatedBank.ownerSignatureOffsetX,
+                        updatedBank.ownerSignatureOffsetY,
+                        updatedBank.ownerSignatureRotation
+                    ) {}
+                }
+            },
             onFeedback = onFeedback,
             onDismiss = { previewTarget = null }
         )
@@ -433,8 +481,8 @@ fun BonFakturScreen(
             branchLabel = branchLabel,
             current = bankSettings,
             isSaving = isSaving,
-            onSave = { name, num, owner, sigBase64, sigLabel ->
-                onSaveBankSettings(name, num, owner, sigBase64, sigLabel) { showBankDialog = false }
+            onSave = { name, num, owner, sigBase64, sigLabel, sigScale, sigOx, sigOy, sigRot ->
+                onSaveBankSettings(name, num, owner, sigBase64, sigLabel, sigScale, sigOx, sigOy, sigRot) { showBankDialog = false }
             },
             onDismiss = { showBankDialog = false }
         )

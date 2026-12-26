@@ -195,7 +195,11 @@ class InvoiceRepository(
         accountNumber: String,
         accountOwner: String,
         ownerSignatureBase64: String = "",
-        ownerSignatureLabel: String = ""
+        ownerSignatureLabel: String = "",
+        ownerSignatureScale: Float = 1.0f,
+        ownerSignatureOffsetX: Float = 0f,
+        ownerSignatureOffsetY: Float = 0f,
+        ownerSignatureRotation: Float = 0f
     ): Result<Unit> {
         val effectiveCabang = cabangId.ifBlank { DEFAULT_CABANG_ID }
         val docId = InvoiceBankSettings.docIdForCabang(effectiveCabang)
@@ -213,6 +217,10 @@ class InvoiceRepository(
                 "accountOwner" to accountOwner.trim().take(100),
                 "ownerSignatureBase64" to cleanSig,
                 "ownerSignatureLabel" to ownerSignatureLabel.trim().take(80),
+                "ownerSignatureScale" to ownerSignatureScale.coerceIn(0.20f, 2.00f).toDouble(),
+                "ownerSignatureOffsetX" to ownerSignatureOffsetX.coerceIn(-0.75f, 0.75f).toDouble(),
+                "ownerSignatureOffsetY" to ownerSignatureOffsetY.coerceIn(-0.75f, 0.75f).toDouble(),
+                "ownerSignatureRotation" to ownerSignatureRotation.coerceIn(-45f, 45f).toDouble(),
                 "updatedByEmail" to email,
                 "updatedByName" to currentName(),
                 "updatedAtMillis" to System.currentTimeMillis(),
@@ -309,6 +317,7 @@ class InvoiceRepository(
             val (subtotal, total) = InvoiceRecord.calculateTotals(cleanedItems, discountAmount)
             val safeDiscount = discountAmount.coerceIn(0L, subtotal)
             val isCeoOrOwner = (actorRole == UserRole.CEO || actorRole == UserRole.OWNER) && !viaStaffMode
+            val isCreate = existing == null || existing.id.isBlank()
             val invoiceId = existing?.id?.takeIf { it.isNotBlank() } ?: "bon_${UUID.randomUUID()}"
 
             var linkedDebtId = existing?.linkedDebtId.orEmpty()
@@ -329,7 +338,7 @@ class InvoiceRepository(
                 subtotal = subtotal,
                 discountAmount = safeDiscount,
                 totalAmount = total,
-                note = note.trim().take(300),
+                note = "",
                 showBankBox = showBankBox,
                 status = status.value,
                 paymentMethod = if (status == InvoiceStatus.LUNAS) paymentMethod.label else "",
@@ -339,6 +348,13 @@ class InvoiceRepository(
                 sourceOrderId = sourceOrderId,
                 settledAtMillis = settledAtMillis,
                 viaStaffMode = existing?.viaStaffMode ?: viaStaffMode,
+                signatureOverrideSet = existing?.signatureOverrideSet ?: false,
+                signatureBase64 = existing?.signatureBase64.orEmpty().take(160_000),
+                signatureLabel = existing?.signatureLabel.orEmpty().take(80),
+                signatureScale = existing?.signatureScale ?: 0f,
+                signatureOffsetX = existing?.signatureOffsetX ?: 0f,
+                signatureOffsetY = existing?.signatureOffsetY ?: 0f,
+                signatureRotation = existing?.signatureRotation ?: 0f,
                 createdByUid = existing?.createdByUid?.ifBlank { uid } ?: uid,
                 createdByEmail = existing?.createdByEmail?.ifBlank { email } ?: email,
                 createdByName = existing?.createdByName?.ifBlank { name } ?: name,
@@ -348,7 +364,7 @@ class InvoiceRepository(
             )
 
             // Link to Kasbon (Piutang Pelanggan) if Belum Lunas & CEO/Owner — ZERO income recorded yet!
-            if (existing == null && InvoiceFinancePlanner.shouldCreateDebtOnSave(status, isCeoOrOwner, total)) {
+            if (isCreate && InvoiceFinancePlanner.shouldCreateDebtOnSave(status, isCeoOrOwner, total)) {
                 val debtId = "debt_bon_${UUID.randomUUID()}"
                 val debt = InvoiceFinancePlanner.buildLinkedDebtRecord(
                     invoice = draftRecord,
@@ -360,7 +376,7 @@ class InvoiceRepository(
                 )
                 linkedDebtId = debtId
                 db.collection("debts").document(debtId).set(debtToMap(debt)).await()
-            } else if (existing != null && linkedDebtId.isNotBlank() && isCeoOrOwner && status == InvoiceStatus.BELUM_LUNAS && total > 0L) {
+            } else if (!isCreate && linkedDebtId.isNotBlank() && isCeoOrOwner && status == InvoiceStatus.BELUM_LUNAS && total > 0L) {
                 db.collection("debts").document(linkedDebtId).update(
                     mapOf(
                         "personName" to draftRecord.customerName,
@@ -372,7 +388,7 @@ class InvoiceRepository(
             }
 
             // Record "Pesanan" income ONCE if newly created directly as Lunas & not from an already-paid POS order
-            if (existing == null && status == InvoiceStatus.LUNAS && sourceOrderId.isBlank() && isCeoOrOwner && total > 0L) {
+            if (isCreate && status == InvoiceStatus.LUNAS && sourceOrderId.isBlank() && isCeoOrOwner && total > 0L) {
                 val txId = "tx_bon_${UUID.randomUUID()}"
                 val tx = InvoiceFinancePlanner.buildPesananIncomeTransaction(
                     invoice = draftRecord,
@@ -397,10 +413,10 @@ class InvoiceRepository(
                 settledAtMillis = settledAtMillis
             )
 
-            val payload = invoiceToMap(finalRecord, isCreate = existing == null)
+            val payload = invoiceToMap(finalRecord, isCreate = isCreate)
             invRef.set(payload).await()
 
-            if (existing == null) {
+            if (isCreate) {
                 incrementCounterBestEffort(effectiveCabang, dateKey)
             }
             Result.success(finalRecord)
@@ -557,6 +573,13 @@ class InvoiceRepository(
             "sourceOrderId" to inv.sourceOrderId,
             "settledAtMillis" to inv.settledAtMillis,
             "viaStaffMode" to inv.viaStaffMode,
+            "signatureOverrideSet" to inv.signatureOverrideSet,
+            "signatureBase64" to inv.signatureBase64.take(160_000),
+            "signatureLabel" to inv.signatureLabel.take(80),
+            "signatureScale" to inv.signatureScale.toDouble(),
+            "signatureOffsetX" to inv.signatureOffsetX.toDouble(),
+            "signatureOffsetY" to inv.signatureOffsetY.toDouble(),
+            "signatureRotation" to inv.signatureRotation.toDouble(),
             "createdByUid" to inv.createdByUid,
             "createdByEmail" to inv.createdByEmail,
             "createdByName" to inv.createdByName,

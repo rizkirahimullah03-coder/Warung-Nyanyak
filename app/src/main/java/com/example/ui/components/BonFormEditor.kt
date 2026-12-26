@@ -129,7 +129,6 @@ fun BonFormEditor(
     var discountDigits by remember(formKey) {
         mutableStateOf(initialDraft?.discountAmount?.takeIf { it > 0L }?.toString().orEmpty())
     }
-    var note by remember(formKey) { mutableStateOf(initialDraft?.note.orEmpty()) }
     var showBankBox by remember(formKey) { mutableStateOf(initialDraft?.showBankBox ?: true) }
     var status by remember(formKey) { mutableStateOf(initialDraft?.statusEnum ?: InvoiceStatus.BELUM_LUNAS) }
     var paymentMethod by remember(formKey) {
@@ -182,7 +181,7 @@ fun BonFormEditor(
         subtotal = subtotal,
         discountAmount = discountLong.coerceIn(0L, subtotal),
         totalAmount = total,
-        note = note.trim(),
+        note = "",
         showBankBox = showBankBox,
         status = status.value,
         paymentMethod = if (status == InvoiceStatus.LUNAS) paymentMethod.label else "",
@@ -478,16 +477,6 @@ fun BonFormEditor(
                         )
                     }
                 }
-
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { if (it.length <= 300) note = it },
-                    label = { Text("Catatan (Opsional)") },
-                    maxLines = 2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("bon_note_input")
-                )
             }
         }
 
@@ -631,7 +620,7 @@ fun BonFormEditor(
                                 customerAddress.trim(),
                                 validItems,
                                 discountLong,
-                                note.trim(),
+                                "",
                                 showBankBox,
                                 status,
                                 paymentMethod,

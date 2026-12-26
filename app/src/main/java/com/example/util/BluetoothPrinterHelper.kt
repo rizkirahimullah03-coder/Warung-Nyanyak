@@ -326,10 +326,6 @@ object BluetoothPrinterHelper {
             buf.pair("Diskon", "-${Formatters.formatRupiah(invoice.discountAmount)}")
         }
         buf.pairBold("TOTAL", Formatters.formatRupiah(invoice.totalAmount))
-        if (invoice.note.isNotBlank()) {
-            buf.divider()
-            buf.left("Ket: ${invoice.note}")
-        }
         if (invoice.showBankBox) {
             buf.divider()
             buf.centerBold(bank.bankName.ifBlank { com.example.model.InvoiceBankSettings.DEFAULT_BANK_NAME })

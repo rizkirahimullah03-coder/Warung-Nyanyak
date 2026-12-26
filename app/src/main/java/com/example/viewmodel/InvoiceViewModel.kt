@@ -94,6 +94,10 @@ class InvoiceViewModel(
         accountOwner: String,
         ownerSignatureBase64: String = "",
         ownerSignatureLabel: String = "",
+        ownerSignatureScale: Float = 1.0f,
+        ownerSignatureOffsetX: Float = 0f,
+        ownerSignatureOffsetY: Float = 0f,
+        ownerSignatureRotation: Float = 0f,
         onSuccess: () -> Unit = {}
     ) {
         val effective = if (cabangId.isBlank() || cabangId == ALL_CABANG_ID) DEFAULT_CABANG_ID else cabangId
@@ -105,7 +109,11 @@ class InvoiceViewModel(
                 accountNumber = accountNumber,
                 accountOwner = accountOwner,
                 ownerSignatureBase64 = ownerSignatureBase64,
-                ownerSignatureLabel = ownerSignatureLabel
+                ownerSignatureLabel = ownerSignatureLabel,
+                ownerSignatureScale = ownerSignatureScale,
+                ownerSignatureOffsetX = ownerSignatureOffsetX,
+                ownerSignatureOffsetY = ownerSignatureOffsetY,
+                ownerSignatureRotation = ownerSignatureRotation
             )
             _isSaving.value = false
             res.onSuccess {

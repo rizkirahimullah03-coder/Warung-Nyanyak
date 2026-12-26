@@ -1,17 +1,9 @@
 package com.example.ui.components
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -25,42 +17,33 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Draw
-import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.model.InvoiceBankSettings
+import com.example.model.SignatureTransform
 import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
-import com.example.util.ImageCompressionProfile
-import com.example.util.PhotoProcessingException
-import com.example.util.ReceiptImageHelper
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 @Composable
 fun BonBankSettingsDialog(
@@ -72,13 +55,14 @@ fun BonBankSettingsDialog(
         accountNumber: String,
         accountOwner: String,
         ownerSignatureBase64: String,
-        ownerSignatureLabel: String
+        ownerSignatureLabel: String,
+        ownerSignatureScale: Float,
+        ownerSignatureOffsetX: Float,
+        ownerSignatureOffsetY: Float,
+        ownerSignatureRotation: Float
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
     var bankName by remember(current.id, current.bankName) {
         mutableStateOf(current.bankName.ifBlank { InvoiceBankSettings.DEFAULT_BANK_NAME })
     }
@@ -94,44 +78,20 @@ fun BonBankSettingsDialog(
     var signatureLabel by remember(current.id, current.ownerSignatureLabel) {
         mutableStateOf(current.ownerSignatureLabel)
     }
-    var isProcessingImage by remember { mutableStateOf(false) }
+    var signatureScale by remember(current.id, current.ownerSignatureScale) {
+        mutableFloatStateOf(current.defaultSignatureTransform.scale)
+    }
+    var signatureOffsetX by remember(current.id, current.ownerSignatureOffsetX) {
+        mutableFloatStateOf(current.defaultSignatureTransform.offsetX)
+    }
+    var signatureOffsetY by remember(current.id, current.ownerSignatureOffsetY) {
+        mutableFloatStateOf(current.defaultSignatureTransform.offsetY)
+    }
+    var signatureRotation by remember(current.id, current.ownerSignatureRotation) {
+        mutableFloatStateOf(current.defaultSignatureTransform.rotationDeg)
+    }
+    var showSignaturePicker by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
-
-    val signaturePreviewBitmap = remember(signatureBase64) {
-        if (signatureBase64.isBlank()) null else ReceiptImageHelper.decodeBase64ToImageBitmap(signatureBase64)
-    }
-
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        errorText = null
-        isProcessingImage = true
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    ReceiptImageHelper.compressUriToProfile(
-                        context = context,
-                        uri = uri,
-                        profile = ImageCompressionProfile.MENU
-                    )
-                }
-            }
-            isProcessingImage = false
-            result.onSuccess { compressed ->
-                if (compressed.base64.length > 160_000) {
-                    errorText = "Ukuran gambar TTD terlalu besar. Pilih foto yang lebih kecil."
-                } else {
-                    signatureBase64 = compressed.base64
-                }
-            }.onFailure { err ->
-                errorText = when (err) {
-                    is PhotoProcessingException -> err.userMessage
-                    else -> "Gagal memuat gambar TTD. Coba foto JPG atau PNG lain."
-                }
-            }
-        }
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -209,7 +169,6 @@ fun BonBankSettingsDialog(
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-                // Section TTD Pemilik
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -221,96 +180,55 @@ fun BonBankSettingsDialog(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "Tanda Tangan Pemilik (TTD)",
+                        text = "Tanda Tangan Bawaan (TTD)",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                 }
                 Text(
-                    text = "Upload foto atau PNG TTD pemilik (latar putih/transparan disarankan). Otomatis tampil di Nota Warung Nyanyak (hitam putih) dan Bon Biasa.",
+                    text = "Gambar langsung dengan jari, unggah foto (latar putih otomatis transparan & tinta hitam pekat), atau pilih dari koleksi tersimpan. Ukuran bawaan ikut dipakai pada bon berikutnya.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Surface(
-                    color = Color.White,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                CheckeredSignaturePreviewBox(
+                    base64 = signatureBase64,
+                    emptyText = "Belum ada TTD bawaan",
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(96.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.White)
-                            .padding(8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        when {
-                            isProcessingImage -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                    Text(
-                                        "Memproses TTD...",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF5D504C)
-                                    )
-                                }
-                            }
-                            signaturePreviewBitmap != null -> {
-                                Image(
-                                    bitmap = signaturePreviewBitmap,
-                                    contentDescription = "Pratinjau tanda tangan pemilik",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            else -> {
-                                Text(
-                                    text = "Belum ada TTD pemilik",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF8A7D78)
-                                )
-                            }
-                        }
-                    }
-                }
+                        .height(104.dp)
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        enabled = !isProcessingImage && !isSaving,
-                        onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
+                        enabled = !isSaving,
+                        onClick = { showSignaturePicker = true },
                         colors = secondaryOutlinedColors(),
                         border = secondaryOutlinedBorder(),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
-                            .testTag("bon_ttd_upload_button")
+                            .testTag("bon_ttd_change_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.UploadFile,
+                            imageVector = Icons.Outlined.Draw,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (signatureBase64.isBlank()) "Upload TTD" else "Ganti TTD", maxLines = 1)
+                        Text(if (signatureBase64.isBlank()) "Atur Tanda Tangan" else "Ganti Tanda Tangan", maxLines = 1)
                     }
                     if (signatureBase64.isNotBlank()) {
                         OutlinedButton(
-                            enabled = !isProcessingImage && !isSaving,
+                            enabled = !isSaving,
                             onClick = {
                                 signatureBase64 = ""
+                                signatureOffsetX = 0f
+                                signatureOffsetY = 0f
+                                signatureRotation = 0f
                                 errorText = null
                             },
                             colors = secondaryOutlinedColors(),
@@ -328,6 +246,31 @@ fun BonBankSettingsDialog(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Hapus", maxLines = 1)
                         }
+                    }
+                }
+
+                if (signatureBase64.isNotBlank()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Ukuran Bawaan TTD",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                            Text(
+                                text = "${(signatureScale * 100f).roundToInt()}%",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = signatureScale,
+                            onValueChange = { signatureScale = it.coerceIn(SignatureTransform.MIN_SCALE, SignatureTransform.MAX_SCALE) },
+                            valueRange = SignatureTransform.MIN_SCALE..SignatureTransform.MAX_SCALE,
+                            modifier = Modifier.testTag("bon_bank_sig_scale_slider")
+                        )
                     }
                 }
 
@@ -363,11 +306,15 @@ fun BonBankSettingsDialog(
                             accountNumber.trim(),
                             accountOwner.trim(),
                             signatureBase64.trim(),
-                            signatureLabel.trim()
+                            signatureLabel.trim(),
+                            signatureScale.coerceIn(SignatureTransform.MIN_SCALE, SignatureTransform.MAX_SCALE),
+                            signatureOffsetX,
+                            signatureOffsetY,
+                            signatureRotation
                         )
                     }
                 },
-                enabled = !isSaving && !isProcessingImage,
+                enabled = !isSaving,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("bon_bank_save_button")
@@ -384,4 +331,19 @@ fun BonBankSettingsDialog(
             }
         }
     )
+
+    if (showSignaturePicker) {
+        BonSignatureDialog(
+            title = "Ganti Tanda Tangan Bawaan",
+            defaultLabel = signatureLabel.ifBlank { accountOwner },
+            defaultOwnerSignatureBase64 = signatureBase64,
+            defaultOwnerSignatureLabel = signatureLabel,
+            onSelect = { b64, label ->
+                signatureBase64 = b64
+                if (label.isNotBlank()) signatureLabel = label
+                showSignaturePicker = false
+            },
+            onDismiss = { showSignaturePicker = false }
+        )
+    }
 }

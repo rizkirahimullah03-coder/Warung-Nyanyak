@@ -270,8 +270,12 @@ fun KelolaScreen(
         accountOwner: String,
         ownerSignatureBase64: String,
         ownerSignatureLabel: String,
+        ownerSignatureScale: Float,
+        ownerSignatureOffsetX: Float,
+        ownerSignatureOffsetY: Float,
+        ownerSignatureRotation: Float,
         onSuccess: () -> Unit
-    ) -> Unit = { _, _, _, _, _, _ -> },
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
     onRefreshBonNumber: () -> Unit = {},
     onBonFeedback: (String) -> Unit = {},
     onLoadFullMenuPhoto: (suspend (String) -> String?)? = null,

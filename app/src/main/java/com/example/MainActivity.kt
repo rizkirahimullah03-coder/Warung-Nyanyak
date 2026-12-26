@@ -2301,7 +2301,7 @@ private fun WarungAuthenticatedShell(
                                                 onDeleteBon = { inv ->
                                                     invoiceViewModel.deleteInvoice(inv)
                                                 },
-                                                onSaveBonBankSettings = { bankName, accNum, accOwner, sigBase64, sigLabel, onSuccess ->
+                                                onSaveBonBankSettings = { bankName, accNum, accOwner, sigBase64, sigLabel, sigScale, sigOx, sigOy, sigRot, onSuccess ->
                                                     invoiceViewModel.saveBankSettings(
                                                         cabangId = selectedCabangId,
                                                         bankName = bankName,
@@ -2309,6 +2309,10 @@ private fun WarungAuthenticatedShell(
                                                         accountOwner = accOwner,
                                                         ownerSignatureBase64 = sigBase64,
                                                         ownerSignatureLabel = sigLabel,
+                                                        ownerSignatureScale = sigScale,
+                                                        ownerSignatureOffsetX = sigOx,
+                                                        ownerSignatureOffsetY = sigOy,
+                                                        ownerSignatureRotation = sigRot,
                                                         onSuccess = onSuccess
                                                     )
                                                 },
@@ -3220,7 +3224,7 @@ private fun WarungAuthenticatedShell(
                     branchLabel = selectedCabangLabel,
                     current = bonBankSettings,
                     isSaving = bonIsSaving,
-                    onSave = { bankName, accNum, accOwner, sigBase64, sigLabel ->
+                    onSave = { bankName, accNum, accOwner, sigBase64, sigLabel, sigScale, sigOx, sigOy, sigRot ->
                         invoiceViewModel.saveBankSettings(
                             cabangId = selectedCabangId,
                             bankName = bankName,
@@ -3228,6 +3232,10 @@ private fun WarungAuthenticatedShell(
                             accountOwner = accOwner,
                             ownerSignatureBase64 = sigBase64,
                             ownerSignatureLabel = sigLabel,
+                            ownerSignatureScale = sigScale,
+                            ownerSignatureOffsetX = sigOx,
+                            ownerSignatureOffsetY = sigOy,
+                            ownerSignatureRotation = sigRot,
                             onSuccess = { showBonBankDialog = false }
                         )
                     },
