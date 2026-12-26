@@ -1749,7 +1749,7 @@ private fun WarungAuthenticatedShell(
                                         exitTransition = { fadeOut(tween(180)) },
                                         popEnterTransition = { fadeIn(tween(200)) },
                                         popExitTransition = { fadeOut(tween(180)) },
-                                        modifier = if (currentRoute == ROUTE_KASIR) {
+                                        modifier = if (currentRoute == ROUTE_KASIR || currentRoute == ROUTE_BERANDA) {
                                             Modifier.fillMaxSize()
                                         } else {
                                             Modifier
@@ -1858,6 +1858,16 @@ private fun WarungAuthenticatedShell(
                                                 onRetryLaba = {
                                                     viewModel.retryTodaySummary()
                                                     viewModel.retryAccessCheck()
+                                                },
+                                                onOpenMakol = { navigateTo(ROUTE_MAKOL) },
+                                                onOpenLaporan = if (!isStaffModeActive && role.canViewReportsAndHistory) {
+                                                    { navigateTo(ROUTE_LAPORAN) }
+                                                } else null,
+                                                lowStockCount = remember(opsStockItems, menus) {
+                                                    opsStockItems.count { it.isLow } + menus.count { it.isLowStock }
+                                                },
+                                                readyMenuCount = remember(menus) {
+                                                    menus.count { it.available }
                                                 }
                                             )
                                         }

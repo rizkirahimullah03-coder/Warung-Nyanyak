@@ -13,10 +13,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,7 +30,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
@@ -92,8 +96,12 @@ import com.example.model.UserRole
 import com.example.model.WarungTransaction
 import com.example.ui.components.BerandaGradientHeaderContent
 import com.example.ui.components.BerandaHeaderState
+import com.example.ui.components.BerandaMenuGridCard
+import com.example.ui.components.BukaKasirBannerCard
 import com.example.ui.components.HiddenBalanceText
 import com.example.ui.components.MASKED_RUPIAH
+import com.example.ui.components.RingkasanHariIniGrid
+import com.example.ui.components.rememberBerandaMenuTiles
 import com.example.ui.components.SwipeableWalletCard
 import com.example.ui.components.ThinEyeToggleButton
 import com.example.ui.components.TransactionRowCard
@@ -147,6 +155,10 @@ fun BerandaScreen(
     labaErrorMessage: String? = null,
     onRetryLaba: (() -> Unit)? = null,
     salesTargetSlot: (@Composable () -> Unit)? = null,
+    onOpenMakol: (() -> Unit)? = null,
+    onOpenLaporan: (() -> Unit)? = null,
+    lowStockCount: Int = 0,
+    readyMenuCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -167,58 +179,128 @@ fun BerandaScreen(
             }
         }
     }
+    val menuTiles = rememberBerandaMenuTiles(
+        userRole = userRole,
+        onOpenKasir = onOpenKasir,
+        onOpenMakol = onOpenMakol,
+        onSeeAllHistory = onSeeAllHistory,
+        onOpenLaporan = onOpenLaporan,
+        onOpenKelolaTab = onOpenKelolaTab
+    )
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(waveColors.screenBg)
     ) {
-        if (headerState != null) {
-            // Gradasi penuh melengkung halus menutupi status bar sampai belakang separuh atas kartu pertama
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        translationY = -headerScrollOffsetPx.toFloat()
-                    }
-                    .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                waveColors.headerTop,
-                                waveColors.headerMid,
-                                waveColors.headerBottom
-                            )
-                        )
-                    )
-            ) {
-                Spacer(
+        val isWideTabletLayout = maxWidth >= 760.dp
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Pada layar lebar (tablet), tampilkan header penuh di atas seperti referensi 2-kolom
+            if (isWideTabletLayout && headerState != null) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
-                        .height(242.dp)
-                )
-            }
-        }
-
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("beranda_list"),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = if (headerState != null) 0.dp else 12.dp,
-                bottom = 16.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            if (headerState != null) {
-                item(key = "beranda_gradient_header") {
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    waveColors.headerTop,
+                                    waveColors.headerMid,
+                                    waveColors.headerBottom
+                                )
+                            )
+                        )
+                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                ) {
                     BerandaGradientHeaderContent(state = headerState)
                 }
             }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(if (isWideTabletLayout) 1.15f else 1f)
+                        .fillMaxHeight()
+                ) {
+                    if (!isWideTabletLayout && headerState != null) {
+                        // Gradasi penuh melengkung halus menutupi status bar sampai belakang separuh atas kartu pertama
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    translationY = -headerScrollOffsetPx.toFloat()
+                                }
+                                .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            waveColors.headerTop,
+                                            waveColors.headerMid,
+                                            waveColors.headerBottom
+                                        )
+                                    )
+                                )
+                        ) {
+                            Spacer(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .statusBarsPadding()
+                                    .height(236.dp)
+                            )
+                        }
+                    }
+
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("beranda_list"),
+                        contentPadding = PaddingValues(
+                            start = if (isWideTabletLayout) 20.dp else 16.dp,
+                            end = if (isWideTabletLayout) 12.dp else 16.dp,
+                            top = if (!isWideTabletLayout && headerState != null) 0.dp else 12.dp,
+                            bottom = 16.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (!isWideTabletLayout && headerState != null) {
+                            item(key = "beranda_gradient_header") {
+                                BerandaGradientHeaderContent(state = headerState)
+                            }
+                        }
+
+                        // Banner aksi utama "Tap untuk mulai kasir" & seksi berwarna "Ringkasan Hari Ini"
+                        item(key = "buka_kasir_banner") {
+                            BukaKasirBannerCard(
+                                readyMenuCount = readyMenuCount,
+                                onClick = onOpenKasir
+                            )
+                        }
+                        item(key = "ringkasan_hari_ini_colored") {
+                            RingkasanHariIniGrid(
+                                uangLaciBalance = uangLaciBalance,
+                                pemasukanHariIni = summary.pemasukanHariIni,
+                                pengeluaranHariIni = summary.pengeluaranHariIni,
+                                transaksiHariIniCount = summary.transaksiHariIniCount,
+                                lowStockCount = lowStockCount,
+                                balancesVisible = balancesVisible,
+                                isStaf = isStaf,
+                                onToggleBalances = onToggleBalances,
+                                onOpenUangLaci = { onOpenKelolaTab(KelolaSubTab.UANG_LACI) },
+                                onOpenPenjualan = onAddPemasukan,
+                                onOpenTransaksi = onSeeAllHistory,
+                                onOpenStok = {
+                                    onOpenKelolaTab(
+                                        if (isStaf) KelolaSubTab.DAPUR else KelolaSubTab.STOK
+                                    )
+                                },
+                                onOpenPengeluaran = onAddPengeluaran
+                            )
+                        }
             val effectiveOpenWalletDay: ((String, PaymentMethod?) -> Unit)? =
                 onOpenWalletDayTransactions ?: onOpenDayTransactions?.let { cb ->
                     { dateKey, _ -> cb(dateKey) }
@@ -534,6 +616,34 @@ fun BerandaScreen(
                 renderLabaHariIniCard()
             }
         } else {
+            if (!canSwipeHistory) {
+                item(key = "today_stat_row_staf") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        TodayStatCard(
+                            title = "Uang Masuk Hari Ini",
+                            amount = summary.pemasukanHariIni,
+                            isIncome = true,
+                            cardTag = "today_income_stat_card",
+                            valueTag = "today_income_stat_value",
+                            modifier = Modifier.weight(1f)
+                        )
+                        TodayStatCard(
+                            title = "Uang Keluar Hari Ini",
+                            amount = summary.pengeluaranHariIni,
+                            isIncome = false,
+                            cardTag = "today_expense_stat_card",
+                            valueTag = "today_expense_stat_value",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                item(key = "laba_hari_ini_staf") {
+                    renderLabaHariIniCard()
+                }
+            }
             item {
                 SwipeableWalletCard(
                     allTransactions = effectiveTransactions,
@@ -555,6 +665,33 @@ fun BerandaScreen(
                     onOpenWalletDayTransactions = effectiveOpenWalletDay,
                     todayKeyOverride = todayKey
                 )
+            }
+        }
+
+        // Uang Masuk & Keluar Hari Ini (untuk CEO/Owner setelah kartu saldo; STAF sudah tampil di atas Saldo Dompet)
+        if (canSwipeHistory) {
+            item(key = "today_stat_row") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TodayStatCard(
+                        title = "Uang Masuk Hari Ini",
+                        amount = summary.pemasukanHariIni,
+                        isIncome = true,
+                        cardTag = "today_income_stat_card",
+                        valueTag = "today_income_stat_value",
+                        modifier = Modifier.weight(1f)
+                    )
+                    TodayStatCard(
+                        title = "Uang Keluar Hari Ini",
+                        amount = summary.pengeluaranHariIni,
+                        isIncome = false,
+                        cardTag = "today_expense_stat_card",
+                        valueTag = "today_expense_stat_value",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
@@ -773,35 +910,6 @@ fun BerandaScreen(
             }
         }
 
-        // Uang Masuk & Keluar Hari Ini (tampil untuk CEO, Owner, dan Mode Staf)
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                TodayStatCard(
-                    title = "Uang Masuk Hari Ini",
-                    amount = summary.pemasukanHariIni,
-                    isIncome = true,
-                    cardTag = "today_income_stat_card",
-                    valueTag = "today_income_stat_value",
-                    modifier = Modifier.weight(1f)
-                )
-                TodayStatCard(
-                    title = "Uang Keluar Hari Ini",
-                    amount = summary.pengeluaranHariIni,
-                    isIncome = false,
-                    cardTag = "today_expense_stat_card",
-                    valueTag = "today_expense_stat_value",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        if (!canSwipeHistory) {
-            item(key = "laba_hari_ini_staf") {
-                renderLabaHariIniCard()
-            }
-        }
 
         // Ringkasan KPI Dasbor khusus CEO & Owner
         if (!isStaf && dashboardKpi != null) {
@@ -921,6 +1029,19 @@ fun BerandaScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+
+        // Grid Menu Cepat berwarna (pada HP tampil di sini; pada tablet tampil di panel kanan!)
+        if (!isWideTabletLayout) {
+            item(key = "beranda_menu_grid_compact") {
+                BerandaMenuGridCard(
+                    items = menuTiles,
+                    columns = 4,
+                    title = "Menu Warung",
+                    subtitle = "Pintasan cepat seluruh fitur",
+                    tileSize = 48.dp
+                )
             }
         }
 
@@ -1100,6 +1221,27 @@ fun BerandaScreen(
                     )
                 }
             }
+        }
+        }
+        }
+        if (isWideTabletLayout) {
+            Column(
+                modifier = Modifier
+                    .weight(0.85f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 12.dp, end = 20.dp, top = 12.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                BerandaMenuGridCard(
+                    items = menuTiles,
+                    columns = 3,
+                    title = "Menu Warung",
+                    subtitle = "Akses cepat seluruh fitur aplikasi",
+                    tileSize = 58.dp
+                )
+            }
+        }
         }
         }
     }
