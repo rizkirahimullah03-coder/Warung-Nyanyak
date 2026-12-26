@@ -6,6 +6,7 @@ import com.example.viewmodel.DailyWalletSnapshot
 import com.example.viewmodel.WalletBalances
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
@@ -100,6 +101,27 @@ data class DailySummaryRecord(
         )
     }
 
+    fun toFirestoreMap(nowMillis: Long): Map<String, Any> = mapOf(
+        "warungId" to WARUNG_ID,
+        "cabangId" to cabangId.ifBlank { DEFAULT_CABANG_ID },
+        "dateKey" to dateKey,
+        "monthKey" to monthKey.ifBlank { monthKeyOf(dateKey) },
+        "masukTunai" to masukTunai,
+        "keluarTunai" to keluarTunai,
+        "masukQris" to masukQris,
+        "keluarQris" to keluarQris,
+        "masukTransfer" to masukTransfer,
+        "keluarTransfer" to keluarTransfer,
+        "masukPlatform" to masukPlatform,
+        "keluarPlatform" to keluarPlatform,
+        "totalMasuk" to totalMasuk,
+        "totalKeluar" to totalKeluar,
+        "laba" to laba,
+        "txCount" to txCount,
+        "updatedAtMillis" to nowMillis,
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+
     companion object {
         fun docId(cabangId: String, dateKey: String): String {
             val safeCabang = cabangId.ifBlank { DEFAULT_CABANG_ID }
@@ -108,6 +130,49 @@ data class DailySummaryRecord(
 
         fun monthKeyOf(dateKey: String): String =
             if (dateKey.length >= 7) dateKey.substring(0, 7) else dateKey
+
+        fun fromSnapshot(doc: DocumentSnapshot): DailySummaryRecord? {
+            if (!doc.exists()) return null
+            val d = doc.data ?: return null
+            val safeCabang = TransactionParsing.normalizeCabangId(d["cabangId"] as? String)
+            val dateKey = (d["dateKey"] as? String).orEmpty().trim()
+            val masukTunai = TransactionParsing.parseAmountLong(d["masukTunai"])
+            val keluarTunai = TransactionParsing.parseAmountLong(d["keluarTunai"])
+            val masukQris = TransactionParsing.parseAmountLong(d["masukQris"])
+            val keluarQris = TransactionParsing.parseAmountLong(d["keluarQris"])
+            val masukTransfer = TransactionParsing.parseAmountLong(d["masukTransfer"])
+            val keluarTransfer = TransactionParsing.parseAmountLong(d["keluarTransfer"])
+            val masukPlatform = TransactionParsing.parseAmountLong(d["masukPlatform"])
+            val keluarPlatform = TransactionParsing.parseAmountLong(d["keluarPlatform"])
+            val rawTotalMasuk = TransactionParsing.parseAmountLong(d["totalMasuk"])
+            val rawTotalKeluar = TransactionParsing.parseAmountLong(d["totalKeluar"])
+            val sumMasuk = masukTunai + masukQris + masukTransfer + masukPlatform
+            val sumKeluar = keluarTunai + keluarQris + keluarTransfer + keluarPlatform
+            val totalMasuk = if (rawTotalMasuk != 0L || sumMasuk == 0L) rawTotalMasuk else sumMasuk
+            val totalKeluar = if (rawTotalKeluar != 0L || sumKeluar == 0L) rawTotalKeluar else sumKeluar
+            val laba = totalMasuk - totalKeluar
+            return DailySummaryRecord(
+                id = doc.id,
+                warungId = (d["warungId"] as? String).orEmpty().ifBlank { WARUNG_ID },
+                cabangId = safeCabang,
+                dateKey = dateKey,
+                monthKey = (d["monthKey"] as? String).orEmpty().ifBlank { monthKeyOf(dateKey) },
+                masukTunai = masukTunai,
+                keluarTunai = keluarTunai,
+                masukQris = masukQris,
+                keluarQris = keluarQris,
+                masukTransfer = masukTransfer,
+                keluarTransfer = keluarTransfer,
+                masukPlatform = masukPlatform,
+                keluarPlatform = keluarPlatform,
+                totalMasuk = totalMasuk,
+                totalKeluar = totalKeluar,
+                laba = laba,
+                txCount = TransactionParsing.parseAmountLong(d["txCount"]).coerceAtLeast(0L),
+                updatedAtMillis = TransactionParsing.parseAmountLong(d["updatedAtMillis"]),
+                updatedAt = d["updatedAt"] as? Timestamp
+            )
+        }
     }
 }
 
@@ -137,6 +202,26 @@ data class MonthlySummaryRecord(
     val updatedAtMillis: Long = 0L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun toFirestoreMap(nowMillis: Long): Map<String, Any> = mapOf(
+        "warungId" to WARUNG_ID,
+        "cabangId" to cabangId.ifBlank { DEFAULT_CABANG_ID },
+        "monthKey" to monthKey,
+        "masukTunai" to masukTunai,
+        "keluarTunai" to keluarTunai,
+        "masukQris" to masukQris,
+        "keluarQris" to keluarQris,
+        "masukTransfer" to masukTransfer,
+        "keluarTransfer" to keluarTransfer,
+        "masukPlatform" to masukPlatform,
+        "keluarPlatform" to keluarPlatform,
+        "totalMasuk" to totalMasuk,
+        "totalKeluar" to totalKeluar,
+        "laba" to laba,
+        "txCount" to txCount,
+        "updatedAtMillis" to nowMillis,
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+
     companion object {
         fun docId(cabangId: String, monthKey: String): String {
             val safeCabang = cabangId.ifBlank { DEFAULT_CABANG_ID }
@@ -144,6 +229,12 @@ data class MonthlySummaryRecord(
         }
     }
 }
+
+data class RebuildSummaryResult(
+    val transactionCount: Int,
+    val dailyCount: Int,
+    val monthlyCount: Int
+)
 
 data class SummaryDelta(
     val masukTunai: Long = 0L,
@@ -248,7 +339,7 @@ object SummaryDeltaCalculator {
         sign: Long = 1L
     ): SummaryDelta {
         if (amount <= 0L || sign == 0L) return SummaryDelta()
-        if (entryKind == EntryKind.PINDAH_DANA) return SummaryDelta()
+        if (entryKind != EntryKind.OPERASIONAL) return SummaryDelta()
         if (paymentMethod == PaymentMethod.UANG_LACI) return SummaryDelta()
 
         val signed = amount * sign
@@ -308,18 +399,66 @@ object SummaryDeltaCalculator {
         dateKey: String,
         transactions: List<WarungTransaction>
     ): DailySummaryRecord {
+        val safeCabang = cabangId.ifBlank { DEFAULT_CABANG_ID }
         var acc = DailySummaryRecord(
-            id = DailySummaryRecord.docId(cabangId, dateKey),
-            cabangId = cabangId.ifBlank { DEFAULT_CABANG_ID },
+            id = DailySummaryRecord.docId(safeCabang, dateKey),
+            cabangId = safeCabang,
             dateKey = dateKey,
             monthKey = DailySummaryRecord.monthKeyOf(dateKey)
         )
         for (tx in transactions) {
             if (tx.softDeleted || tx.dateKey != dateKey) continue
+            if (safeCabang != ALL_CABANG_ID && tx.effectiveCabangId != safeCabang) continue
             val delta = deltaForTransaction(tx, sign = 1L)
             if (!delta.isZero) acc = delta.applyTo(acc)
         }
         return acc
+    }
+
+    fun rebuildAll(
+        transactions: List<WarungTransaction>
+    ): Pair<List<DailySummaryRecord>, List<MonthlySummaryRecord>> {
+        val dailyMap = linkedMapOf<String, DailySummaryRecord>()
+        val monthlyMap = linkedMapOf<String, MonthlySummaryRecord>()
+
+        for (tx in transactions) {
+            if (tx.softDeleted || tx.dateKey.length < 10) continue
+            val delta = deltaForTransaction(tx, sign = 1L)
+            if (delta.isZero) continue
+            val safeCabang = tx.effectiveCabangId
+            val dateKey = tx.dateKey
+            val monthKey = DailySummaryRecord.monthKeyOf(dateKey)
+            val dailyId = DailySummaryRecord.docId(safeCabang, dateKey)
+            val prevDaily = dailyMap[dailyId] ?: DailySummaryRecord(
+                id = dailyId,
+                cabangId = safeCabang,
+                dateKey = dateKey,
+                monthKey = monthKey
+            )
+            dailyMap[dailyId] = delta.applyTo(prevDaily)
+
+            val monthlyId = MonthlySummaryRecord.docId(safeCabang, monthKey)
+            val prevMonthly = monthlyMap[monthlyId] ?: MonthlySummaryRecord(
+                id = monthlyId,
+                cabangId = safeCabang,
+                monthKey = monthKey
+            )
+            monthlyMap[monthlyId] = prevMonthly.copy(
+                masukTunai = prevMonthly.masukTunai + delta.masukTunai,
+                keluarTunai = prevMonthly.keluarTunai + delta.keluarTunai,
+                masukQris = prevMonthly.masukQris + delta.masukQris,
+                keluarQris = prevMonthly.keluarQris + delta.keluarQris,
+                masukTransfer = prevMonthly.masukTransfer + delta.masukTransfer,
+                keluarTransfer = prevMonthly.keluarTransfer + delta.keluarTransfer,
+                masukPlatform = prevMonthly.masukPlatform + delta.masukPlatform,
+                keluarPlatform = prevMonthly.keluarPlatform + delta.keluarPlatform,
+                totalMasuk = prevMonthly.totalMasuk + delta.totalMasuk,
+                totalKeluar = prevMonthly.totalKeluar + delta.totalKeluar,
+                laba = prevMonthly.laba + delta.laba,
+                txCount = (prevMonthly.txCount + delta.txCount).coerceAtLeast(0L)
+            )
+        }
+        return dailyMap.values.toList() to monthlyMap.values.toList()
     }
 
     fun mergeDailySummaries(summaries: List<DailySummaryRecord>, dateKey: String): DailySummaryRecord {

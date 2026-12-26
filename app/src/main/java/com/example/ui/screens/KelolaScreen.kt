@@ -299,6 +299,8 @@ fun KelolaScreen(
     onLoadSampleData: () -> Unit = {},
     onDownloadBackupJson: () -> Unit = {},
     onWipeAllData: () -> Unit = {},
+    isRebuildingSummaries: Boolean = false,
+    onRebuildSummaries: () -> Unit = {},
     customers: List<CustomerRecord> = emptyList(),
     onSaveCustomer: (CustomerRecord?, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
     onDeleteCustomer: (String) -> Unit = {},
@@ -645,7 +647,9 @@ fun KelolaScreen(
                 onToggleLowPowerMode = onToggleLowPowerMode,
                 onLoadSampleData = onLoadSampleData,
                 onDownloadBackup = onDownloadBackupJson,
-                onWipeAllData = onWipeAllData
+                onWipeAllData = onWipeAllData,
+                isRebuildingSummaries = isRebuildingSummaries,
+                onRebuildSummaries = onRebuildSummaries
             )
         }
     }

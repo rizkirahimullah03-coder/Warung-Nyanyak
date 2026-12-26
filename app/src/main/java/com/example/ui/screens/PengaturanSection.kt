@@ -24,10 +24,12 @@ import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +77,8 @@ fun PengaturanSection(
     onLoadSampleData: () -> Unit,
     onDownloadBackup: () -> Unit,
     onWipeAllData: () -> Unit,
+    isRebuildingSummaries: Boolean = false,
+    onRebuildSummaries: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (userRole == UserRole.STAF) {
@@ -398,13 +402,33 @@ fun PengaturanSection(
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = palette.expenseText
                         )
+                        OutlinedButton(
+                            onClick = onRebuildSummaries,
+                            enabled = !isSaving && !isRebuildingSummaries,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("rebuild_summaries_button")
+                        ) {
+                            if (isRebuildingSummaries) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Menghitung Ulang...", maxLines = 1)
+                            } else {
+                                Icon(Icons.Outlined.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Hitung Ulang Ringkasan", maxLines = 1)
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             OutlinedButton(
                                 onClick = { showSampleConfirm = true },
-                                enabled = !isSaving,
+                                enabled = !isSaving && !isRebuildingSummaries,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("load_sample_data_button")
@@ -415,7 +439,7 @@ fun PengaturanSection(
                             }
                             Button(
                                 onClick = { wipeStep = 1; wipeConfirmText = "" },
-                                enabled = !isSaving,
+                                enabled = !isSaving && !isRebuildingSummaries,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = palette.expense,
                                     contentColor = MaterialTheme.colorScheme.surface

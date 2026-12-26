@@ -81,7 +81,14 @@ object DailyWalletAnalytics {
             .filter { it.entryKindEnum == EntryKind.PINDAH_DANA }
             .sortedByDescending { it.transactionAtMillis }
 
-        val flowTx = dayTx.filter { it.entryKindEnum != EntryKind.PINDAH_DANA }
+        val flowTx = dayTx.filter {
+            it.entryKindEnum == EntryKind.OPERASIONAL &&
+                it.paymentMethodEnum != PaymentMethod.UANG_LACI
+        }
+        val laciTx = dayTx.filter {
+            it.entryKindEnum != EntryKind.PINDAH_DANA &&
+                it.paymentMethodEnum == PaymentMethod.UANG_LACI
+        }
 
         val masukMap = mutableMapOf<PaymentMethod, Long>()
         val keluarMap = mutableMapOf<PaymentMethod, Long>()
@@ -95,6 +102,15 @@ object DailyWalletAnalytics {
                 keluarMap[method] = (keluarMap[method] ?: 0L) + tx.amount
             }
             countMap[method] = (countMap[method] ?: 0) + 1
+        }
+
+        laciTx.forEach { tx ->
+            if (tx.transactionType == TransactionType.PEMASUKAN) {
+                masukMap[PaymentMethod.UANG_LACI] = (masukMap[PaymentMethod.UANG_LACI] ?: 0L) + tx.amount
+            } else {
+                keluarMap[PaymentMethod.UANG_LACI] = (keluarMap[PaymentMethod.UANG_LACI] ?: 0L) + tx.amount
+            }
+            countMap[PaymentMethod.UANG_LACI] = (countMap[PaymentMethod.UANG_LACI] ?: 0) + 1
         }
 
         dayDrawerMoves.forEach { move ->

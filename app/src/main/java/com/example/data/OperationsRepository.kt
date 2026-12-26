@@ -1,16 +1,21 @@
 package com.example.data
 
+import android.util.Log
 import com.example.model.ALL_CABANG_ID
 import com.example.model.AppThemeSettings
 import com.example.model.CustomerRecord
 import com.example.model.DEFAULT_CABANG_ID
+import com.example.model.DailySummaryRecord
 import com.example.model.DiscountMode
 import com.example.model.DiscountPromo
 import com.example.model.EntryKind
 import com.example.model.FeeInputMode
+import com.example.model.MonthlySummaryRecord
 import com.example.model.PaymentMethod
 import com.example.model.ReturnRecord
 import com.example.model.StockItem
+import com.example.model.SummaryDelta
+import com.example.model.SummaryDeltaCalculator
 import com.example.model.SupplierRecord
 import com.example.model.TransactionType
 import com.example.model.UserRole
@@ -20,6 +25,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -39,6 +45,35 @@ class OperationsRepository(
 
     private fun cleanCabang(cabangId: String): String =
         if (cabangId == ALL_CABANG_ID || cabangId.isBlank()) DEFAULT_CABANG_ID else cabangId.trim()
+
+    private fun applySummaryDeltaBestEffort(
+        cabangId: String,
+        dateKey: String,
+        delta: SummaryDelta
+    ) {
+        if (delta.isZero || dateKey.length < 7) return
+        val safeCabang = cleanCabang(cabangId)
+        val monthKey = DailySummaryRecord.monthKeyOf(dateKey)
+        val now = System.currentTimeMillis()
+        try {
+            val dailyId = DailySummaryRecord.docId(safeCabang, dateKey)
+            db.collection("ringkasan_harian")
+                .document(dailyId)
+                .set(delta.toDailyFirestoreUpdates(safeCabang, dateKey, now), SetOptions.merge())
+                .addOnFailureListener { err ->
+                    Log.w("OpsRepo", "Gagal memperbarui ringkasan_harian/$dailyId", err)
+                }
+            val monthlyId = MonthlySummaryRecord.docId(safeCabang, monthKey)
+            db.collection("ringkasan_bulanan")
+                .document(monthlyId)
+                .set(delta.toMonthlyFirestoreUpdates(safeCabang, monthKey, now), SetOptions.merge())
+                .addOnFailureListener { err ->
+                    Log.w("OpsRepo", "Gagal memperbarui ringkasan_bulanan/$monthlyId", err)
+                }
+        } catch (err: Exception) {
+            Log.w("OpsRepo", "Gagal menyiapkan pembaruan ringkasan ($safeCabang/$dateKey)", err)
+        }
+    }
 
     // --- Pengaturan Tema & Webhook ---
     fun observeThemeSettings(cabangId: String): Flow<AppThemeSettings?> = flow {
@@ -295,6 +330,17 @@ class OperationsRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            applySummaryDeltaBestEffort(
+                cabangId = cId,
+                dateKey = today,
+                delta = SummaryDeltaCalculator.deltaFor(
+                    entryKind = EntryKind.OPERASIONAL,
+                    type = TransactionType.PENGELUARAN,
+                    paymentMethod = safeWallet,
+                    amount = refundAmount,
+                    sign = 1L
+                )
+            )
             linkedTxId = txRef.id
         }
 
@@ -475,6 +521,20 @@ class OperationsRepository(
             )
         )
         batch.commit().await()
+        sampleTx.forEachIndexed { idx, (type, _, amount) ->
+            val method = if (idx == 1) PaymentMethod.SALDO_PLATFORM else PaymentMethod.TUNAI
+            applySummaryDeltaBestEffort(
+                cabangId = cId,
+                dateKey = today,
+                delta = SummaryDeltaCalculator.deltaFor(
+                    entryKind = EntryKind.OPERASIONAL,
+                    type = type,
+                    paymentMethod = method,
+                    amount = amount,
+                    sign = 1L
+                )
+            )
+        }
         "Data contoh berhasil dimuat (4 menu, 3 transaksi, 1 stok)."
     }
 

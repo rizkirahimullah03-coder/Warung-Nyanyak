@@ -573,6 +573,8 @@ private fun WarungAuthenticatedShell(
 
     val accessStatus by viewModel.accessStatus.collectAsStateWithLifecycle()
     val transactionsState by viewModel.transactionsState.collectAsStateWithLifecycle()
+    val todayDailySummaryUiState by viewModel.todayDailySummaryUiState.collectAsStateWithLifecycle()
+    val isRebuildingSummaries by viewModel.isRebuildingSummaries.collectAsStateWithLifecycle()
     val categories by viewModel.categoriesState.collectAsStateWithLifecycle()
     val platforms by viewModel.platformsState.collectAsStateWithLifecycle()
     val cashClosings by viewModel.cashClosingsState.collectAsStateWithLifecycle()
@@ -1578,11 +1580,25 @@ private fun WarungAuthenticatedShell(
 
                                 is UiState.Success -> {
                                     val allTransactions = txState.data
+                                    LaunchedEffect(allTransactions, todayDailySummaryUiState, currentTodayKey) {
+                                        viewModel.reconcileTodaySummaryIfNeeded(
+                                            transactions = allTransactions,
+                                            dailySummaryState = todayDailySummaryUiState,
+                                            todayKey = currentTodayKey
+                                        )
+                                    }
                                     val deletedCount = remember(allTransactions) {
                                         allTransactions.count { it.softDeleted }
                                     }
                                     val summary = remember(allTransactions, currentTodayKey) {
                                         viewModel.computeDashboardSummary(allTransactions, currentTodayKey)
+                                    }
+                                    val labaErrorMessage = remember(todayDailySummaryUiState, summary.transaksiHariIniCount) {
+                                        if (todayDailySummaryUiState is UiState.Error && summary.transaksiHariIniCount == 0) {
+                                            "Gagal memuat laba, coba lagi"
+                                        } else {
+                                            null
+                                        }
                                     }
                                     val todayTunaiInOut = remember(allTransactions, currentTodayKey) {
                                         viewModel.computeTodayTunaiInOut(allTransactions, currentTodayKey)
@@ -1747,7 +1763,12 @@ private fun WarungAuthenticatedShell(
                                                 } else null,
                                                 headerState = berandaHeaderState,
                                                 todayDateKey = currentTodayKey,
-                                                dashboardKpi = dashboardKpi
+                                                dashboardKpi = dashboardKpi,
+                                                labaErrorMessage = labaErrorMessage,
+                                                onRetryLaba = {
+                                                    viewModel.retryTodaySummary()
+                                                    viewModel.retryAccessCheck()
+                                                }
                                             )
                                         }
 
@@ -2425,6 +2446,10 @@ private fun WarungAuthenticatedShell(
                                                 },
                                                 onWipeAllData = {
                                                     opsViewModel.wipeAllData()
+                                                },
+                                                isRebuildingSummaries = isRebuildingSummaries,
+                                                onRebuildSummaries = {
+                                                    viewModel.rebuildAllSummaries()
                                                 },
                                                 customers = opsCustomers,
                                                 onSaveCustomer = { existing, name, phone, address, note ->

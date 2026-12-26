@@ -14,6 +14,7 @@ import com.example.model.CashClosingRecord
 import com.example.model.DEFAULT_CABANG_ID
 import com.example.model.DEFAULT_CABANG_NAME
 import com.example.model.DailyDrawerModal
+import com.example.model.DailySummaryRecord
 import com.example.model.DebtKind
 import com.example.model.DebtRecord
 import com.example.model.DrawerMovement
@@ -22,6 +23,7 @@ import com.example.model.ResolvedDailyDrawerModal
 import com.example.model.EntryKind
 import com.example.model.FIRST_CEO_EMAIL
 import com.example.model.FeeInputMode
+import com.example.model.SummaryDeltaCalculator
 import com.example.model.InterBranchTransfer
 import com.example.model.MakolPlatform
 import com.example.model.NotificationKind
@@ -207,6 +209,11 @@ class WarungViewModel(
     // Tanggal "Hari Ini" aktif (WIB / Asia/Jakarta) — otomatis berganti tepat jam 00:00
     private val _todayDateKey = MutableStateFlow(Formatters.todayDateKey())
     val todayDateKey: StateFlow<String> = _todayDateKey.asStateFlow()
+
+    private val _summaryRetryTrigger = MutableStateFlow(0)
+    private val _isRebuildingSummaries = MutableStateFlow(false)
+    val isRebuildingSummaries: StateFlow<Boolean> = _isRebuildingSummaries.asStateFlow()
+    private var lastReconciledSignature: String = ""
 
     init {
         if (isFirstCeo) {
@@ -495,28 +502,109 @@ class WarungViewModel(
             initialValue = UiState.Loading
         )
 
-    /** Ringkasan harian O(1) dari `ringkasan_harian` untuk kartu Beranda. */
-    val todayDailySummaryState: StateFlow<com.example.model.DailySummaryRecord?> = combine(
+    /** Status ringkasan harian O(1) dari `ringkasan_harian` (menjaga status error agar tidak tampil 0). */
+    val todayDailySummaryUiState: StateFlow<UiState<DailySummaryRecord?>> = combine(
         accessStatus,
         _selectedCabangId,
-        _todayDateKey
-    ) { status, cabangId, todayKey -> Triple(status, cabangId, todayKey) }
+        _todayDateKey,
+        _summaryRetryTrigger
+    ) { status, cabangId, todayKey, _ -> Triple(status, cabangId, todayKey) }
         .flatMapLatest { (status, cabangId, todayKey) ->
             if (status is AccessStatus.Authorized) {
-                val queryCabang = if (status.role == UserRole.STAF) {
-                    status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
-                } else cabangId.ifBlank { DEFAULT_CABANG_ID }
+                val queryCabang = when (status.role) {
+                    UserRole.STAF -> status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
+                    UserRole.OWNER -> cabangId.takeIf { it in status.currentUser.assignedCabangIds() }
+                        ?: status.currentUser.assignedCabangIds().firstOrNull()
+                        ?: DEFAULT_CABANG_ID
+                    UserRole.CEO -> cabangId.ifBlank { DEFAULT_CABANG_ID }
+                }
                 repository.observeDailySummary(status.role, queryCabang, todayKey)
-                    .catch { emit(null) }
+                    .map<DailySummaryRecord?, UiState<DailySummaryRecord?>> { UiState.Success(it) }
+                    .catch { error ->
+                        Log.w(TAG, "Gagal memuat ringkasan harian", error)
+                        emit(UiState.Error("Gagal memuat laba, coba lagi"))
+                    }
             } else {
-                flowOf(null)
+                flowOf(UiState.Loading)
             }
         }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    /** Ringkasan harian O(1) dari `ringkasan_harian` untuk kartu Beranda. */
+    val todayDailySummaryState: StateFlow<DailySummaryRecord?> = todayDailySummaryUiState
+        .map { (it as? UiState.Success)?.data }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = null
         )
+
+    fun retryTodaySummary() {
+        _summaryRetryTrigger.value += 1
+    }
+
+    /**
+     * Jika `ringkasan_harian` hari ini belum ada atau tidak cocok dengan transaksi aktif hari ini
+     * (misalnya dokumen lama sebelum sinkronisasi ringkasan), sinkronkan ulang secara otomatis.
+     */
+    fun reconcileTodaySummaryIfNeeded(
+        transactions: List<WarungTransaction>,
+        dailySummaryState: UiState<DailySummaryRecord?>,
+        todayKey: String = _todayDateKey.value
+    ) {
+        val status = accessStatus.value as? AccessStatus.Authorized ?: return
+        val successState = dailySummaryState as? UiState.Success ?: return
+        val queryCabang = when (status.role) {
+            UserRole.STAF -> status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
+            UserRole.OWNER -> _selectedCabangId.value.takeIf { it in status.currentUser.assignedCabangIds() }
+                ?: status.currentUser.assignedCabangIds().firstOrNull()
+                ?: DEFAULT_CABANG_ID
+            UserRole.CEO -> _selectedCabangId.value.ifBlank { DEFAULT_CABANG_ID }
+        }
+        if (queryCabang == ALL_CABANG_ID) return
+        val expected = SummaryDeltaCalculator.aggregateDay(queryCabang, todayKey, transactions)
+        if (expected.txCount == 0L && successState.data == null) return
+        val actual = successState.data
+        val isOutOfSync = actual == null ||
+            actual.totalMasuk != expected.totalMasuk ||
+            actual.totalKeluar != expected.totalKeluar ||
+            actual.laba != expected.laba ||
+            actual.txCount != expected.txCount
+        if (!isOutOfSync) return
+        val sig = "$queryCabang|$todayKey|${expected.totalMasuk}|${expected.totalKeluar}|${expected.txCount}"
+        if (sig == lastReconciledSignature) return
+        lastReconciledSignature = sig
+        viewModelScope.launch {
+            repository.syncDailySummaryFromTransactions(queryCabang, todayKey, transactions)
+                .onFailure { lastReconciledSignature = "" }
+        }
+    }
+
+    fun rebuildAllSummaries() {
+        val role = currentRole()
+        if (role != UserRole.CEO) {
+            _actionMessage.value = "Hanya CEO yang dapat menghitung ulang ringkasan."
+            return
+        }
+        if (_isRebuildingSummaries.value) return
+        viewModelScope.launch {
+            _isRebuildingSummaries.value = true
+            val result = repository.rebuildAllSummaries(role)
+            _isRebuildingSummaries.value = false
+            result.onSuccess { stats ->
+                lastReconciledSignature = ""
+                _summaryRetryTrigger.value += 1
+                _actionMessage.value =
+                    "Ringkasan berhasil dihitung ulang (${stats.transactionCount} transaksi → ${stats.dailyCount} harian, ${stats.monthlyCount} bulanan)."
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menghitung ulang ringkasan."
+            }
+        }
+    }
 
     /** Ringkasan harian 30 hari terakhir (maks 60 dok kecil) untuk geser hari Beranda. */
     val recentDailySummariesState: StateFlow<Map<String, com.example.model.DailySummaryRecord>> = combine(

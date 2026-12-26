@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.util.Log
 import com.example.model.ALL_CABANG_ID
 import com.example.model.DEFAULT_CABANG_ID
 import com.example.model.DailySummaryRecord
@@ -90,13 +91,22 @@ class ScheduledOrderRepository(
         val monthKey = DailySummaryRecord.monthKeyOf(dateKey)
         val now = System.currentTimeMillis()
         try {
+            val dailyId = DailySummaryRecord.docId(safeCabang, dateKey)
             db.collection("ringkasan_harian")
-                .document(DailySummaryRecord.docId(safeCabang, dateKey))
+                .document(dailyId)
                 .set(delta.toDailyFirestoreUpdates(safeCabang, dateKey, now), SetOptions.merge())
+                .addOnFailureListener { err ->
+                    Log.w("ScheduledOrderRepo", "Gagal memperbarui ringkasan_harian/$dailyId", err)
+                }
+            val monthlyId = MonthlySummaryRecord.docId(safeCabang, monthKey)
             db.collection("ringkasan_bulanan")
-                .document(MonthlySummaryRecord.docId(safeCabang, monthKey))
+                .document(monthlyId)
                 .set(delta.toMonthlyFirestoreUpdates(safeCabang, monthKey, now), SetOptions.merge())
-        } catch (_: Exception) {
+                .addOnFailureListener { err ->
+                    Log.w("ScheduledOrderRepo", "Gagal memperbarui ringkasan_bulanan/$monthlyId", err)
+                }
+        } catch (err: Exception) {
+            Log.w("ScheduledOrderRepo", "Gagal menyiapkan pembaruan ringkasan ($safeCabang/$dateKey)", err)
         }
     }
 

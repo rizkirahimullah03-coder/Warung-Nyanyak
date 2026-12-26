@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import android.util.Log
 import com.example.R
 import com.example.model.ALL_CABANG_ID
 import com.example.model.ActivityLogEntry
@@ -26,10 +27,12 @@ import com.example.model.NotificationPreferences
 import com.example.model.NotificationTargetKind
 import com.example.model.PaymentMethod
 import com.example.model.MonthlySummaryRecord
+import com.example.model.RebuildSummaryResult
 import com.example.model.SECOND_CABANG_ID
 import com.example.model.SECOND_CABANG_NAME
 import com.example.model.SummaryDelta
 import com.example.model.SummaryDeltaCalculator
+import com.example.model.TransactionParsing
 import com.example.model.TransactionType
 import com.example.model.TransferItemKind
 import com.example.model.UserRole
@@ -609,13 +612,12 @@ class WarungRepository(
             query
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(
-                        WarungTransaction::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedWith(
-                        compareByDescending<WarungTransaction> { it.dateKey }
-                            .thenByDescending { it.transactionAtMillis }
-                    )
+                    snapshot.documents
+                        .mapNotNull { doc -> TransactionParsing.fromDocumentSnapshot(doc) }
+                        .sortedWith(
+                            compareByDescending<WarungTransaction> { it.dateKey }
+                                .thenByDescending { it.transactionAtMillis }
+                        )
                 }
                 .catch { error ->
                     unwrapAndThrowFirestore(error, uid, OperationType.LIST, path)
@@ -662,7 +664,7 @@ class WarungRepository(
         val hasMore = docs.size > pageSize
         val pageDocs = if (hasMore) docs.take(pageSize.toInt()) else docs
         val items = pageDocs.mapNotNull { doc ->
-            doc.toObject(WarungTransaction::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            TransactionParsing.fromDocumentSnapshot(doc)
         }.sortedWith(
             compareByDescending<WarungTransaction> { it.dateKey }
                 .thenByDescending { it.transactionAtMillis }
@@ -682,7 +684,7 @@ class WarungRepository(
         cabangId: String,
         dateKey: String
     ): Flow<DailySummaryRecord?> = flow {
-        requireUserId()
+        val uid = requireUserId()
         if (cabangId == ALL_CABANG_ID) {
             if (role == UserRole.STAF) {
                 emit(null)
@@ -693,29 +695,29 @@ class WarungRepository(
                     .whereEqualTo("dateKey", dateKey)
                     .snapshots()
                     .map { snap ->
-                        val records = snap.toObjects(
-                            DailySummaryRecord::class.java,
-                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                        )
+                        val records = snap.documents.mapNotNull { DailySummaryRecord.fromSnapshot(it) }
                         if (records.isEmpty()) null else SummaryDeltaCalculator.mergeDailySummaries(records, dateKey)
                     }
-                    .catch { emit(null) }
+                    .catch { error ->
+                        Log.w("WarungRepo", "Gagal memuat ringkasan harian semua cabang ($dateKey)", error)
+                        unwrapAndThrowFirestore(error, uid, OperationType.LIST, "ringkasan_harian")
+                    }
             )
             return@flow
         }
-        val docId = DailySummaryRecord.docId(cabangId, dateKey)
+        val safeCabang = cabangId.ifBlank { DEFAULT_CABANG_ID }
+        val docId = DailySummaryRecord.docId(safeCabang, dateKey)
         emitAll(
             db.collection("ringkasan_harian")
                 .document(docId)
                 .snapshots()
                 .map { snap ->
-                    if (!snap.exists()) null
-                    else snap.toObject(
-                        DailySummaryRecord::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
+                    DailySummaryRecord.fromSnapshot(snap)
                 }
-                .catch { emit(null) }
+                .catch { error ->
+                    Log.w("WarungRepo", "Gagal memuat ringkasan harian ($docId)", error)
+                    unwrapAndThrowFirestore(error, uid, OperationType.GET, "ringkasan_harian/$docId")
+                }
         )
     }
 
@@ -745,10 +747,7 @@ class WarungRepository(
         emitAll(
             query.snapshots()
                 .map { snap ->
-                    val records = snap.toObjects(
-                        DailySummaryRecord::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
+                    val records = snap.documents.mapNotNull { DailySummaryRecord.fromSnapshot(it) }
                     if (cabangId == ALL_CABANG_ID) {
                         records.groupBy { it.dateKey }.mapValues { (dk, list) ->
                             SummaryDeltaCalculator.mergeDailySummaries(list, dk)
@@ -757,7 +756,10 @@ class WarungRepository(
                         records.associateBy { it.dateKey }
                     }
                 }
-                .catch { emit(emptyMap()) }
+                .catch { error ->
+                    Log.w("WarungRepo", "Gagal memuat riwayat ringkasan harian", error)
+                    emit(emptyMap())
+                }
         )
     }
 
@@ -832,13 +834,112 @@ class WarungRepository(
         val monthKey = DailySummaryRecord.monthKeyOf(dateKey)
         val now = System.currentTimeMillis()
         try {
-            val dailyRef = db.collection("ringkasan_harian").document(DailySummaryRecord.docId(safeCabang, dateKey))
+            val dailyId = DailySummaryRecord.docId(safeCabang, dateKey)
+            val dailyRef = db.collection("ringkasan_harian").document(dailyId)
             dailyRef.set(delta.toDailyFirestoreUpdates(safeCabang, dateKey, now), SetOptions.merge())
-            val monthlyRef = db.collection("ringkasan_bulanan").document(MonthlySummaryRecord.docId(safeCabang, monthKey))
+                .addOnFailureListener { err ->
+                    Log.w("WarungRepo", "Gagal memperbarui ringkasan_harian/$dailyId", err)
+                }
+            val monthlyId = MonthlySummaryRecord.docId(safeCabang, monthKey)
+            val monthlyRef = db.collection("ringkasan_bulanan").document(monthlyId)
             monthlyRef.set(delta.toMonthlyFirestoreUpdates(safeCabang, monthKey, now), SetOptions.merge())
-        } catch (_: Exception) {
-            // Best-effort aggregate sync (tidak menghambat pencatatan transaksi offline)
+                .addOnFailureListener { err ->
+                    Log.w("WarungRepo", "Gagal memperbarui ringkasan_bulanan/$monthlyId", err)
+                }
+        } catch (err: Exception) {
+            Log.w("WarungRepo", "Gagal menyiapkan pembaruan ringkasan ($safeCabang/$dateKey)", err)
         }
+    }
+
+    /**
+     * Sinkronkan dokumen `ringkasan_harian` untuk satu cabang & tanggal bila belum ada
+     * atau tidak cocok dengan transaksi aktif hari itu.
+     */
+    suspend fun syncDailySummaryFromTransactions(
+        cabangId: String,
+        dateKey: String,
+        transactions: List<WarungTransaction>
+    ): Result<DailySummaryRecord> = try {
+        requireUserId()
+        val safeCabang = cabangId.ifBlank { DEFAULT_CABANG_ID }
+        val record = SummaryDeltaCalculator.aggregateDay(safeCabang, dateKey, transactions)
+        val now = System.currentTimeMillis()
+        db.collection("ringkasan_harian")
+            .document(DailySummaryRecord.docId(safeCabang, dateKey))
+            .set(record.toFirestoreMap(now))
+            .await()
+        Result.success(record)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("WarungRepo", "Gagal menyinkronkan ringkasan_harian ($cabangId/$dateKey)", e)
+        Result.failure(e)
+    }
+
+    /**
+     * Hitung ulang seluruh `ringkasan_harian` dan `ringkasan_bulanan` dari semua transaksi (khusus CEO).
+     */
+    suspend fun rebuildAllSummaries(actorRole: UserRole): Result<RebuildSummaryResult> = try {
+        requireUserId()
+        require(actorRole == UserRole.CEO) {
+            "Hanya CEO yang dapat menghitung ulang seluruh ringkasan."
+        }
+        val txSnap = db.collection("transactions").get().await()
+        val allTx = txSnap.documents.mapNotNull { TransactionParsing.fromDocumentSnapshot(it) }
+        val (dailyRecords, monthlyRecords) = SummaryDeltaCalculator.rebuildAll(allTx)
+        val dailyIds = dailyRecords.map { it.id }.toSet()
+        val monthlyIds = monthlyRecords.map { it.id }.toSet()
+        val now = System.currentTimeMillis()
+
+        // Tulis ulang seluruh dokumen ringkasan harian dalam batch <= 400 operasi
+        dailyRecords.chunked(350).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { rec ->
+                batch.set(db.collection("ringkasan_harian").document(rec.id), rec.toFirestoreMap(now))
+            }
+            batch.commit().await()
+        }
+
+        // Tulis ulang seluruh dokumen ringkasan bulanan dalam batch <= 400 operasi
+        monthlyRecords.chunked(350).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { rec ->
+                batch.set(db.collection("ringkasan_bulanan").document(rec.id), rec.toFirestoreMap(now))
+            }
+            batch.commit().await()
+        }
+
+        // Hapus dokumen ringkasan lama yang sudah tidak punya transaksi aktif
+        val existingDaily = db.collection("ringkasan_harian").get().await()
+        existingDaily.documents.filter { it.id !in dailyIds }.chunked(350).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+        }
+        val existingMonthly = db.collection("ringkasan_bulanan").get().await()
+        existingMonthly.documents.filter { it.id !in monthlyIds }.chunked(350).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+        }
+
+        logActivity(
+            action = "HITUNG_ULANG_RINGKASAN",
+            detail = "Hitung ulang ${allTx.size} transaksi → ${dailyRecords.size} harian, ${monthlyRecords.size} bulanan",
+            actorRole = actorRole
+        )
+        Result.success(
+            RebuildSummaryResult(
+                transactionCount = allTx.size,
+                dailyCount = dailyRecords.size,
+                monthlyCount = monthlyRecords.size
+            )
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e("WarungRepo", "Gagal menghitung ulang ringkasan", e)
+        Result.failure(e)
     }
 
     fun observeCashClosings(
@@ -1829,10 +1930,7 @@ class WarungRepository(
             val docRef = db.collection("transactions").document(transactionId)
             docPath = docRef.path
             val previousTx = try {
-                docRef.get().await().toObject(
-                    WarungTransaction::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                )
+                TransactionParsing.fromDocumentSnapshot(docRef.get().await())
             } catch (_: Exception) {
                 null
             }
@@ -1930,10 +2028,7 @@ class WarungRepository(
             val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
             val docRef = db.collection("transactions").document(transactionId)
             val prevTx = try {
-                docRef.get().await().toObject(
-                    WarungTransaction::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                )
+                TransactionParsing.fromDocumentSnapshot(docRef.get().await())
             } catch (_: Exception) {
                 null
             }
@@ -2003,10 +2098,7 @@ class WarungRepository(
             val safeCabangId = cabangId.ifBlank { DEFAULT_CABANG_ID }
             val docRef = db.collection("transactions").document(transactionId)
             val prevTx = try {
-                docRef.get().await().toObject(
-                    WarungTransaction::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                )
+                TransactionParsing.fromDocumentSnapshot(docRef.get().await())
             } catch (_: Exception) {
                 null
             }
@@ -2065,7 +2157,20 @@ class WarungRepository(
         return try {
             requireUserId()
             require(transactionId.isNotBlank()) { "ID transaksi tidak valid." }
-            db.collection("transactions").document(transactionId).delete().await()
+            val docRef = db.collection("transactions").document(transactionId)
+            val prevTx = try {
+                TransactionParsing.fromDocumentSnapshot(docRef.get().await())
+            } catch (_: Exception) {
+                null
+            }
+            docRef.delete().await()
+            if (prevTx != null && !prevTx.softDeleted) {
+                applySummaryDeltaBestEffort(
+                    cabangId = prevTx.effectiveCabangId,
+                    dateKey = prevTx.dateKey,
+                    delta = SummaryDeltaCalculator.deltaForTransaction(prevTx, sign = -1L)
+                )
+            }
             logActivity("HAPUS_PERMANEN", "Hapus permanen: $summary", actorRole)
             Result.success(Unit)
         } catch (e: CancellationException) {

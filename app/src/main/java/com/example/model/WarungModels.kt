@@ -1,8 +1,10 @@
 package com.example.model
 
 import androidx.annotation.Keep
+import com.example.util.Formatters
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 import org.json.JSONArray
@@ -49,8 +51,13 @@ enum class TransactionType(val value: String, val label: String) {
     PENGELUARAN("PENGELUARAN", "Pengeluaran");
 
     companion object {
-        fun fromRaw(raw: String): TransactionType =
-            entries.firstOrNull { it.value == raw } ?: PEMASUKAN
+        fun fromRaw(raw: String): TransactionType {
+            val clean = raw.trim()
+            return entries.firstOrNull {
+                it.value.equals(clean, ignoreCase = true) ||
+                    it.label.equals(clean, ignoreCase = true)
+            } ?: PEMASUKAN
+        }
     }
 }
 
@@ -64,11 +71,14 @@ enum class PaymentMethod(val label: String, val walletTitle: String) {
     companion object {
         val operationalMethods: List<PaymentMethod> = listOf(TUNAI, QRIS, TRANSFER, SALDO_PLATFORM)
 
-        fun fromRaw(raw: String): PaymentMethod =
-            entries.firstOrNull {
-                it.label.equals(raw, ignoreCase = true) ||
-                    it.walletTitle.equals(raw, ignoreCase = true)
+        fun fromRaw(raw: String): PaymentMethod {
+            val clean = raw.trim()
+            return entries.firstOrNull {
+                it.label.equals(clean, ignoreCase = true) ||
+                    it.walletTitle.equals(clean, ignoreCase = true) ||
+                    it.name.equals(clean, ignoreCase = true)
             } ?: TUNAI
+        }
     }
 }
 
@@ -91,8 +101,13 @@ enum class EntryKind(val value: String, val label: String) {
     KASBON_MUTASI("KASBON_MUTASI", "Mutasi Kasbon/Utang");
 
     companion object {
-        fun fromRaw(raw: String): EntryKind =
-            entries.firstOrNull { it.value == raw } ?: OPERASIONAL
+        fun fromRaw(raw: String): EntryKind {
+            val clean = raw.trim()
+            return entries.firstOrNull {
+                it.value.equals(clean, ignoreCase = true) ||
+                    it.label.equals(clean, ignoreCase = true)
+            } ?: OPERASIONAL
+        }
     }
 }
 
@@ -259,6 +274,109 @@ data class WarungTransaction(
 
     val effectiveCabangId: String
         get() = cabangId.ifBlank { DEFAULT_CABANG_ID }
+}
+
+/**
+ * Helper deserialisasi & normalisasi transaksi tahan banting terhadap dokumen lama:
+ * - Nominal bertipe teks bertitik/berspasi (mis. "1.000.000" atau "Rp 300 000") diubah jadi Long.
+ * - `type` dan `entryKind` dinormalisasi tanpa membedakan huruf besar/kecil.
+ * - `cabangId` kosong/hilang dianggap milik `cabang_1`.
+ * - `dateKey` divalidasi `yyyy-MM-dd` dan dihitung ulang memakai zona waktu Asia/Jakarta bila kosong.
+ */
+object TransactionParsing {
+    private val DATE_KEY_REGEX = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+
+    fun parseAmountLong(raw: Any?): Long = when (raw) {
+        null -> 0L
+        is Long -> raw
+        is Int -> raw.toLong()
+        is Short -> raw.toLong()
+        is Byte -> raw.toLong()
+        is Double -> if (raw.isFinite()) kotlin.math.round(raw).toLong() else 0L
+        is Float -> if (raw.isFinite()) kotlin.math.round(raw.toDouble()).toLong() else 0L
+        is Number -> raw.toLong()
+        is String -> parseFormattedAmountString(raw)
+        else -> 0L
+    }
+
+    fun parseFormattedAmountString(raw: String): Long {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return 0L
+        val isNegative = trimmed.startsWith("-")
+        // Abaikan pemisah ribuan titik/spasi/koma serta awalan "Rp"
+        val digitsOnly = buildString {
+            for (ch in trimmed) {
+                if (ch in '0'..'9') append(ch)
+            }
+        }
+        val value = digitsOnly.toLongOrNull() ?: return 0L
+        return if (isNegative) -value else value
+    }
+
+    fun normalizeDateKey(raw: String?, fallbackMillis: Long): String {
+        val clean = raw?.trim().orEmpty()
+        if (DATE_KEY_REGEX.matches(clean)) return clean
+        val millis = if (fallbackMillis > 0L) fallbackMillis else System.currentTimeMillis()
+        return Formatters.dateKeyFromMillis(millis)
+    }
+
+    fun normalizeCabangId(raw: String?): String =
+        raw?.trim().orEmpty().ifBlank { DEFAULT_CABANG_ID }
+
+    fun fromDocumentSnapshot(doc: DocumentSnapshot): WarungTransaction? {
+        if (!doc.exists()) return null
+        val data = doc.data ?: return null
+        val rawCreatedAt = data["createdAt"] as? Timestamp
+        val rawUpdatedAt = data["updatedAt"] as? Timestamp
+        val fallbackMillis = parseAmountLong(data["transactionAtMillis"]).let {
+            if (it > 0L) it else rawCreatedAt?.toDate()?.time ?: 0L
+        }
+        val rawDateKey = data["dateKey"] as? String
+        val normalizedDateKey = normalizeDateKey(rawDateKey, fallbackMillis)
+        val rawLampiran = (data["lampiranIds"] as? List<*>)
+            ?.mapNotNull { (it as? String)?.takeIf { s -> s.isNotBlank() } }
+            ?: emptyList()
+        val parsedType = TransactionType.fromRaw((data["type"] as? String).orEmpty())
+        val parsedEntryKind = EntryKind.fromRaw((data["entryKind"] as? String).orEmpty())
+        val parsedMethod = PaymentMethod.fromRaw((data["paymentMethod"] as? String).orEmpty())
+        val rawTargetMethod = (data["targetPaymentMethod"] as? String).orEmpty().trim()
+        val parsedTarget = if (rawTargetMethod.isBlank()) "" else PaymentMethod.fromRaw(rawTargetMethod).label
+
+        return WarungTransaction(
+            id = doc.id,
+            warungId = (data["warungId"] as? String).orEmpty().ifBlank { WARUNG_ID },
+            cabangId = normalizeCabangId(data["cabangId"] as? String),
+            createdByUid = (data["createdByUid"] as? String).orEmpty(),
+            createdByEmail = (data["createdByEmail"] as? String).orEmpty(),
+            createdByName = (data["createdByName"] as? String).orEmpty(),
+            createdByRole = (data["createdByRole"] as? String).orEmpty().ifBlank { UserRole.CEO.value },
+            updatedByEmail = (data["updatedByEmail"] as? String).orEmpty(),
+            updatedByName = (data["updatedByName"] as? String).orEmpty(),
+            entryKind = parsedEntryKind.value,
+            type = parsedType.value,
+            amount = parseAmountLong(data["amount"]).coerceAtLeast(0L),
+            grossAmount = parseAmountLong(data["grossAmount"]).coerceAtLeast(0L),
+            platformFee = parseAmountLong(data["platformFee"]).coerceAtLeast(0L),
+            platformName = (data["platformName"] as? String).orEmpty(),
+            feeInputMode = (data["feeInputMode"] as? String).orEmpty(),
+            feeInputValue = parseAmountLong(data["feeInputValue"]).coerceAtLeast(0L),
+            category = (data["category"] as? String).orEmpty().ifBlank { "Lainnya" },
+            paymentMethod = parsedMethod.label,
+            targetPaymentMethod = parsedTarget,
+            note = (data["note"] as? String).orEmpty(),
+            receiptPhotoBase64 = (data["receiptPhotoBase64"] as? String).orEmpty(),
+            lampiranIds = rawLampiran,
+            viaStaffMode = (data["viaStaffMode"] as? Boolean) ?: false,
+            dateKey = normalizedDateKey,
+            transactionAtMillis = fallbackMillis,
+            updatedAtMillis = parseAmountLong(data["updatedAtMillis"]).coerceAtLeast(0L),
+            deletedAtMillis = parseAmountLong(data["deletedAtMillis"]).coerceAtLeast(0L),
+            deletedByEmail = (data["deletedByEmail"] as? String).orEmpty(),
+            deletedByName = (data["deletedByName"] as? String).orEmpty(),
+            createdAt = rawCreatedAt,
+            updatedAt = rawUpdatedAt
+        )
+    }
 }
 
 @Keep

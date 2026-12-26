@@ -1,8 +1,10 @@
 package com.example.data
 
+import android.util.Log
 import com.example.model.ALL_CABANG_ID
 import com.example.model.DEFAULT_CABANG_ID
 import com.example.model.DEFAULT_CABANG_NAME
+import com.example.model.DailySummaryRecord
 import com.example.model.DebtKind
 import com.example.model.DebtPaymentEntry
 import com.example.model.DebtRecord
@@ -13,7 +15,10 @@ import com.example.model.InvoiceItemsCodec
 import com.example.model.InvoiceNumbering
 import com.example.model.InvoiceRecord
 import com.example.model.InvoiceStatus
+import com.example.model.MonthlySummaryRecord
 import com.example.model.PaymentMethod
+import com.example.model.SummaryDelta
+import com.example.model.SummaryDeltaCalculator
 import com.example.model.TransactionType
 import com.example.model.UserRole
 import com.example.model.WARUNG_ID
@@ -26,6 +31,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -405,6 +411,17 @@ class InvoiceRepository(
                 linkedTransactionId = txId
                 settledAtMillis = now
                 db.collection("transactions").document(txId).set(txToMap(tx)).await()
+                applySummaryDeltaBestEffort(
+                    cabangId = effectiveCabang,
+                    dateKey = dateKey,
+                    delta = SummaryDeltaCalculator.deltaFor(
+                        entryKind = EntryKind.OPERASIONAL,
+                        type = TransactionType.PEMASUKAN,
+                        paymentMethod = paymentMethod,
+                        amount = total,
+                        sign = 1L
+                    )
+                )
             }
 
             val finalRecord = draftRecord.copy(
@@ -516,6 +533,18 @@ class InvoiceRepository(
                 }
             }.await()
 
+            applySummaryDeltaBestEffort(
+                cabangId = invoice.effectiveCabangId,
+                dateKey = todayKey,
+                delta = SummaryDeltaCalculator.deltaFor(
+                    entryKind = EntryKind.OPERASIONAL,
+                    type = TransactionType.PEMASUKAN,
+                    paymentMethod = safeMethod,
+                    amount = invoice.totalAmount,
+                    sign = 1L
+                )
+            )
+
             Result.success(
                 invoice.copy(
                     status = InvoiceStatus.LUNAS.value,
@@ -616,6 +645,35 @@ class InvoiceRepository(
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
+
+    private fun applySummaryDeltaBestEffort(
+        cabangId: String,
+        dateKey: String,
+        delta: SummaryDelta
+    ) {
+        if (delta.isZero || dateKey.length < 7) return
+        val safeCabang = cabangId.ifBlank { DEFAULT_CABANG_ID }
+        val monthKey = DailySummaryRecord.monthKeyOf(dateKey)
+        val now = System.currentTimeMillis()
+        try {
+            val dailyId = DailySummaryRecord.docId(safeCabang, dateKey)
+            db.collection("ringkasan_harian")
+                .document(dailyId)
+                .set(delta.toDailyFirestoreUpdates(safeCabang, dateKey, now), SetOptions.merge())
+                .addOnFailureListener { err ->
+                    Log.w("InvoiceRepo", "Gagal memperbarui ringkasan_harian/$dailyId", err)
+                }
+            val monthlyId = MonthlySummaryRecord.docId(safeCabang, monthKey)
+            db.collection("ringkasan_bulanan")
+                .document(monthlyId)
+                .set(delta.toMonthlyFirestoreUpdates(safeCabang, monthKey, now), SetOptions.merge())
+                .addOnFailureListener { err ->
+                    Log.w("InvoiceRepo", "Gagal memperbarui ringkasan_bulanan/$monthlyId", err)
+                }
+        } catch (err: Exception) {
+            Log.w("InvoiceRepo", "Gagal menyiapkan pembaruan ringkasan Bon ($safeCabang/$dateKey)", err)
+        }
+    }
 
     private fun txToMap(tx: WarungTransaction): HashMap<String, Any> = hashMapOf(
         "warungId" to tx.warungId,
