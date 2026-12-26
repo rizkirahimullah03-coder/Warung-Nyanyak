@@ -167,19 +167,7 @@ import com.example.ui.components.DrawerInitialModalDialog
 import com.example.ui.components.DrawerMovementDialog
 import com.example.ui.components.KasirCartSheet
 import com.example.ui.components.KasirOrdersSheet
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.graphics.Color
-import com.example.model.CashierPanelCalculations
-import com.example.model.DiscountMode
-import com.example.model.FeeInputMode
-import com.example.model.MenuStockStatus
 import com.example.ui.components.LampiranViewerDialog
-import com.example.ui.components.ModernCashierPanel
-import com.example.ui.components.ModernNavRail
-import com.example.ui.components.ModernRailItem
 import com.example.ui.components.NotificationCenterSheet
 import com.example.ui.components.PrintFormatDialog
 import com.example.ui.components.PrintTarget
@@ -201,7 +189,6 @@ import com.example.ui.screens.KasirScreen
 import com.example.ui.screens.KelolaScreen
 import com.example.ui.screens.KelolaSubTab
 import com.example.ui.screens.LaporanScreen
-import com.example.ui.screens.ModernDasborScreen
 import com.example.ui.screens.RiwayatScreen
 import com.example.ui.theme.KasWarungTheme
 import com.example.ui.theme.LocalWarungColors
@@ -1075,8 +1062,9 @@ private fun WarungAuthenticatedShell(
                 val isWideScreen = maxWidth >= 600.dp
                 val isDrawerPermanent = maxWidth >= 840.dp
                 val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-                val openDrawerAction: () -> Unit = { scope.launch { drawerState.open() } }
-                var showDasborPanelSheet by remember { mutableStateOf(false) }
+                val openDrawerAction: (() -> Unit)? = if (!isDrawerPermanent) {
+                    { scope.launch { drawerState.open() } }
+                } else null
 
                 val activeDrawerMenuId = remember(currentRoute, kelolaSubTab) {
                     when (currentRoute) {
@@ -1102,7 +1090,9 @@ private fun WarungAuthenticatedShell(
                 }
 
                 val handleDrawerSelect: (String) -> Unit = { menuId ->
-                    scope.launch { drawerState.close() }
+                    if (!isDrawerPermanent) {
+                        scope.launch { drawerState.close() }
+                    }
                     when (menuId) {
                         "dasbor" -> navigateTo(ROUTE_BERANDA)
                         "kasir" -> navigateTo(ROUTE_KASIR)
@@ -1234,7 +1224,9 @@ private fun WarungAuthenticatedShell(
                         makolActiveCount = makolActiveCount,
                         onSelectItem = handleDrawerSelect,
                         onLogout = {
-                            scope.launch { drawerState.close() }
+                            if (!isDrawerPermanent) {
+                                scope.launch { drawerState.close() }
+                            }
                             if (isStaffModeActive) {
                                 showStaffUnlockDialog = true
                             } else {
@@ -1260,14 +1252,16 @@ private fun WarungAuthenticatedShell(
                                     actionIconContentColor = onPrimaryHeaderFg
                                 ),
                                 navigationIcon = {
-                                    IconButton(
-                                        onClick = openDrawerAction,
-                                        modifier = Modifier.testTag("topbar_open_drawer_button")
-                                    ) {
+                                    if (openDrawerAction != null) {
+                                        IconButton(
+                                            onClick = openDrawerAction,
+                                            modifier = Modifier.testTag("topbar_open_drawer_button")
+                                        ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Menu,
                                                 contentDescription = "Buka menu samping"
                                             )
+                                        }
                                     }
                                 },
                                 title = {
@@ -1571,30 +1565,42 @@ private fun WarungAuthenticatedShell(
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        if (isWideScreen && !hideShellBars) {
-                            val modernRailItems = remember(navItems, makolActiveCount) {
-                                navItems.map { (route, label, icons) ->
-                                    ModernRailItem(
-                                        route = route,
-                                        label = label,
-                                        icon = icons.first,
-                                        badgeCount = if (route == ROUTE_MAKOL) makolActiveCount else 0
+                        if (isWideScreen && !isDrawerPermanent && !hideShellBars) {
+                            NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                navItems.forEach { (route, label, icons) ->
+                                    val selected = currentRoute == route
+                                    NavigationRailItem(
+                                        selected = selected,
+                                        onClick = { navigateTo(route) },
+                                        icon = {
+                                            if (route == ROUTE_MAKOL && makolActiveCount > 0) {
+                                                BadgedBox(
+                                                    badge = {
+                                                        Badge(
+                                                            containerColor = NyanyakPalette.BellDotRed,
+                                                            contentColor = PutihBersih
+                                                        ) {
+                                                            Text(makolActiveCount.toString())
+                                                        }
+                                                    }
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (selected) icons.first else icons.second,
+                                                        contentDescription = label
+                                                    )
+                                                }
+                                            } else {
+                                                Icon(
+                                                    imageVector = if (selected) icons.first else icons.second,
+                                                    contentDescription = label
+                                                )
+                                            }
+                                        },
+                                        label = { Text(label) }
                                     )
                                 }
                             }
-                            ModernNavRail(
-                                items = modernRailItems,
-                                selectedRoute = currentRoute,
-                                onSelectRoute = { route -> navigateTo(route) },
-                                onOpenFullDrawer = openDrawerAction,
-                                onLogout = {
-                                    if (isStaffModeActive) {
-                                        showStaffUnlockDialog = true
-                                    } else {
-                                        showAccessSheet = true
-                                    }
-                                }
-                            )
                         }
 
                         Box(
@@ -1743,7 +1749,7 @@ private fun WarungAuthenticatedShell(
                                         exitTransition = { fadeOut(tween(180)) },
                                         popEnterTransition = { fadeIn(tween(200)) },
                                         popExitTransition = { fadeOut(tween(180)) },
-                                        modifier = if (currentRoute == ROUTE_KASIR || currentRoute == ROUTE_BERANDA) {
+                                        modifier = if (currentRoute == ROUTE_KASIR) {
                                             Modifier.fillMaxSize()
                                         } else {
                                             Modifier
@@ -1752,287 +1758,108 @@ private fun WarungAuthenticatedShell(
                                         }
                                     ) {
                                         composable(ROUTE_BERANDA) {
-                                            val todayDailySummary = (todayDailySummaryUiState as? UiState.Success)?.data
-                                            val berandaMenus = remember(menus, menuCabangOverrides, isAllCabangSelected) {
-                                                if (isAllCabangSelected || menuCabangOverrides.isEmpty()) {
-                                                    menus
-                                                } else {
-                                                    menus.filter { menuCabangOverrides[it.id]?.enabled != false }
-                                                }
+                                            val dashboardKpi = remember(currentTodayKey, salesOrders, scheduledOrders, menus, isStaffModeActive) {
+                                                if (isStaffModeActive || role == UserRole.STAF) null
+                                                else DashboardKpiSummary.compute(currentTodayKey, salesOrders, scheduledOrders, menus)
                                             }
-                                            val todayPaidOrders = remember(salesOrders, currentTodayKey) {
-                                                salesOrders.filter {
-                                                    it.dateKey == currentTodayKey && it.orderStatusEnum != OrderStatus.DRAFT
-                                                }.sortedByDescending { it.orderAtMillis }
-                                            }
-                                            val activeMenuCount = remember(berandaMenus) {
-                                                berandaMenus.count { CashierPanelCalculations.resolveStockStatus(it) != MenuStockStatus.HABIS }
-                                            }
-                                            val isPrinterConnected = remember(showPrinterSettingsDialog, currentRoute) {
-                                                BluetoothPrinterHelper.getSavedPrinter(context) != null
-                                            }
-                                            val isDeviceOnline = remember(currentTodayKey, salesOrders.size, allTransactions.size) {
-                                                runCatching {
-                                                    val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
-                                                    val net = cm?.activeNetwork
-                                                    val caps = if (net != null) cm.getNetworkCapabilities(net) else null
-                                                    caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-                                                }.getOrDefault(true)
-                                            }
-                                            val totalCartCount = remember(cartItems) { cartItems.sumOf { it.qty.coerceAtLeast(0) } }
-
-                                            val handlePanelPayAndPrint: (com.example.ui.components.ModernQuickCheckoutPayload) -> Unit = { payload ->
-                                                val subtotal = cartItems.sumOf { it.lineTotal }
-                                                posViewModel.completeOrderPayment(
-                                                    orderType = OrderType.MAKAN_DI_TEMPAT,
-                                                    tableNumber = "",
-                                                    platformName = "",
-                                                    platformFee = 0L,
-                                                    feeInputMode = FeeInputMode.NONE,
-                                                    feeInputValue = 0L,
-                                                    pickupDateKey = currentTodayKey,
-                                                    downPayment = 0L,
-                                                    discountMode = DiscountMode.NONE,
-                                                    discountValue = 0L,
-                                                    discountAmount = 0L,
-                                                    subtotal = subtotal,
-                                                    finalTotal = payload.finalTotal,
-                                                    cashTenderedOrPaid = payload.cashTenderedOrPaid,
-                                                    changeAmount = payload.changeAmount,
-                                                    paymentSummaryLabel = payload.paymentSummaryLabel,
-                                                    walletSplits = payload.walletSplits,
-                                                    note = "",
-                                                    lampiranIds = emptyList(),
-                                                    viaStaffMode = isStaffModeActive,
-                                                    onPaid = { paidOrder ->
-                                                        showDasborPanelSheet = false
-                                                        OrderSuccessSoundPlayer.play(context)
-                                                        suiteViewModel.recordRecipeDeductionForCheckout(
-                                                            cabangName = selectedCabangLabel,
-                                                            soldItems = paidOrder.parseItems(),
-                                                            stockItems = opsStockItems,
-                                                            menus = menus
-                                                        )
-                                                        suiteViewModel.createKitchenTicket(
-                                                            cabangName = selectedCabangLabel,
-                                                            orderType = paidOrder.orderTypeEnum,
-                                                            tableNumber = paidOrder.tableNumber,
-                                                            items = paidOrder.parseItems(),
-                                                            note = paidOrder.note,
-                                                            sourceOrderId = paidOrder.id,
-                                                            existingQueueNumber = paidOrder.queueNumber
-                                                        ) { ticket ->
-                                                            if (suiteState.billingSettings.autoPrintKitchenTicket) {
-                                                                KitchenTicketPrinter.printKitchenTicket(context, ticket)
-                                                            }
-                                                        }
-                                                        if (PrinterSettingsManager.isAutoPrintEnabled(context)) {
-                                                            scope.launch {
-                                                                val printRes = withContext(Dispatchers.IO) {
-                                                                    BluetoothPrinterHelper.printPosOrderDirect(context, paidOrder, cabang = selectedCabang)
-                                                                }
-                                                                if (printRes.isSuccess) {
-                                                                    unprintedOrderBanner = null
-                                                                    snackbarHostState.showSnackbar("Pembayaran berhasil & struk dicetak")
-                                                                } else {
-                                                                    unprintedOrderBanner = paidOrder
-                                                                    snackbarHostState.showSnackbar("Pembayaran berhasil (printer belum terhubung)")
-                                                                }
-                                                            }
-                                                        } else {
-                                                            unprintedOrderBanner = null
-                                                            justPaidOrder = paidOrder
-                                                        }
-                                                    }
-                                                )
-                                            }
-                                            val handlePanelReprint: (SalesOrder) -> Unit = { order ->
-                                                if (BluetoothPrinterHelper.getSavedPrinter(context) != null) {
-                                                    scope.launch {
-                                                        val res = withContext(Dispatchers.IO) {
-                                                            BluetoothPrinterHelper.printPosOrderDirect(context, order, cabang = selectedCabang)
-                                                        }
-                                                        if (res.isSuccess) {
-                                                            snackbarHostState.showSnackbar("Struk dicetak")
-                                                        } else {
-                                                            printTarget = PrintTarget.PosReceipt(order)
-                                                        }
-                                                    }
-                                                } else {
-                                                    printTarget = PrintTarget.PosReceipt(order)
-                                                }
-                                            }
-                                            val handlePanelShare: (SalesOrder) -> Unit = { order ->
-                                                scope.launch {
-                                                    try {
-                                                        val pdf = withContext(Dispatchers.IO) {
-                                                            PrintHelper.generatePosOrderPdf(context, order, PrintPaperFormat.THERMAL_58MM, selectedCabang)
-                                                        }
-                                                        KitchenTicketPrinter.shareFileToWhatsAppOrChooser(
-                                                            context = context,
-                                                            file = pdf,
-                                                            mimeType = KitchenTicketPrinter.MIME_PDF,
-                                                            captionText = "Struk Warung Nyanyak ${order.receiptNumber} - ${Formatters.formatRupiah(order.finalTotal)}"
-                                                        )
-                                                    } catch (e: Exception) {
-                                                        snackbarHostState.showSnackbar("Gagal membagikan struk: ${e.message}")
-                                                    }
-                                                }
-                                            }
-
-                                            Row(modifier = Modifier.fillMaxSize()) {
-                                                ModernDasborScreen(
-                                                    userRole = role,
-                                                    isStaffModeActive = isStaffModeActive,
-                                                    userDisplayName = berandaHeaderState.userDisplayName,
-                                                    userPhotoUrl = currentUserPhotoUrl.orEmpty(),
-                                                    branchLabel = selectedCabangLabel,
-                                                    summary = summary,
-                                                    todayDailySummary = todayDailySummary,
-                                                    todayDateKey = currentTodayKey,
-                                                    allTransactions = allTransactions,
-                                                    salesOrders = salesOrders,
-                                                    menus = berandaMenus,
-                                                    cartItemCount = totalCartCount,
-                                                    balancesVisible = balancesVisible,
-                                                    unreadNotificationCount = unreadNotificationCount,
-                                                    showDrawerButton = !isWideScreen,
-                                                    showOpenCartSheetButton = isWideScreen && !isDrawerPermanent,
-                                                    onToggleBalances = viewModel::toggleBalancesVisible,
-                                                    onOpenDrawer = openDrawerAction,
-                                                    onOpenNotifications = { showNotificationsSheet = true },
-                                                    onOpenProfile = {
-                                                        if (isStaffModeActive) {
-                                                            showStaffUnlockDialog = true
-                                                        } else {
-                                                            showAccessSheet = true
-                                                        }
-                                                    },
-                                                    onOpenKasir = { navigateTo(ROUTE_KASIR) },
-                                                    onOpenLaporan = {
-                                                        if (role.canViewReportsAndHistory) {
-                                                            navigateTo(ROUTE_LAPORAN)
-                                                        }
-                                                    },
-                                                    onOpenKelolaMenu = {
-                                                        kelolaSubTab = KelolaSubTab.MENU_PRODUK
-                                                        navigateTo(ROUTE_LAINNYA)
-                                                    },
-                                                    onOpenTransaksi = { navigateTo(ROUTE_TRANSAKSI) },
-                                                    onOpenCartSheet = { showDasborPanelSheet = true },
-                                                    onAddMenuToCart = { menu ->
-                                                        posViewModel.addToCart(menu)
-                                                        scope.launch {
-                                                            snackbarHostState.showSnackbar("${menu.name} ditambahkan ke Panel Kasir")
-                                                        }
-                                                    },
-                                                    onOpenReceipt = handlePanelReprint,
-                                                    onAddPemasukan = {
-                                                        editingTransaction = null
-                                                        formInitialType = TransactionType.PEMASUKAN
+                                            BerandaScreen(
+                                                userRole = role,
+                                                summary = summary,
+                                                balancesVisible = balancesVisible,
+                                                balanceCountdownSeconds = balanceCountdown,
+                                                onToggleBalances = viewModel::toggleBalancesVisible,
+                                                onAddPemasukan = {
+                                                    editingTransaction = null
+                                                    formInitialType = TransactionType.PEMASUKAN
+                                                    showFormSheet = true
+                                                },
+                                                onAddPengeluaran = {
+                                                    editingTransaction = null
+                                                    formInitialType = TransactionType.PENGELUARAN
+                                                    showFormSheet = true
+                                                },
+                                                onEditTransaction = { tx ->
+                                                    if (role.canEditOrSoftDelete) {
+                                                        editingTransaction = tx
+                                                        formInitialType = tx.transactionType
                                                         showFormSheet = true
-                                                    },
-                                                    onAddPengeluaran = {
-                                                        editingTransaction = null
-                                                        formInitialType = TransactionType.PENGELUARAN
-                                                        showFormSheet = true
-                                                    },
-                                                    onOpenDapur = {
-                                                        kelolaSubTab = KelolaSubTab.DAPUR
-                                                        navigateTo(ROUTE_LAINNYA)
-                                                    },
-                                                    onOpenMeja = {
-                                                        kelolaSubTab = KelolaSubTab.MEJA
-                                                        navigateTo(ROUTE_LAINNYA)
-                                                    },
-                                                    onOpenTerjadwal = {
-                                                        kelolaSubTab = KelolaSubTab.PESANAN_TERJADWAL
-                                                        navigateTo(ROUTE_LAINNYA)
-                                                    },
-                                                    onOpenUangLaci = {
-                                                        kelolaSubTab = KelolaSubTab.UANG_LACI
-                                                        navigateTo(ROUTE_LAINNYA)
-                                                    },
-                                                    uangLaciBalance = uangLaciBalance,
-                                                    salesTargetSlot = if (!isStaffModeActive && role.canManageCategoriesAndPlatforms) {
-                                                        {
-                                                            val monthPrefix = currentTodayKey.take(7)
-                                                            val monthlySales = remember(allTransactions, monthPrefix) {
-                                                                allTransactions.filter {
-                                                                    !it.softDeleted &&
-                                                                        it.dateKey.startsWith(monthPrefix) &&
-                                                                        it.entryKindEnum == EntryKind.OPERASIONAL &&
-                                                                        it.transactionType == TxTypeCheck.PEMASUKAN
-                                                                }.sumOf { it.amount }
-                                                            }
-                                                            SalesTargetBerandaCard(
-                                                                dailySales = summary.pemasukanHariIni,
-                                                                monthlySales = monthlySales,
-                                                                target = suiteState.targetSettings
-                                                            )
+                                                    }
+                                                },
+                                                onSoftDeleteTransaction = viewModel::softDeleteTransaction,
+                                                onPrintTransaction = { tx ->
+                                                    printTarget = PrintTarget.Transaction(tx)
+                                                },
+                                                onViewPhoto = { tx ->
+                                                    viewingPhotoTx = tx
+                                                },
+                                                onSeeAllHistory = { navigateTo(ROUTE_TRANSAKSI) },
+                                                onOpenKasir = { navigateTo(ROUTE_KASIR) },
+                                                onOpenKelolaTab = { sub ->
+                                                    kelolaSubTab = if (
+                                                        isStaffModeActive &&
+                                                        sub != KelolaSubTab.DAPUR &&
+                                                        sub != KelolaSubTab.MEJA &&
+                                                        sub != KelolaSubTab.BON_FAKTUR &&
+                                                        sub != KelolaSubTab.UANG_LACI &&
+                                                        sub != KelolaSubTab.PESANAN_TERJADWAL
+                                                    ) KelolaSubTab.TUTUP_KAS else sub
+                                                    navigateTo(ROUTE_LAINNYA)
+                                                },
+                                                uangLaciBalance = uangLaciBalance,
+                                                drawerInitialAmount = drawerInitialAmount,
+                                                onEditDrawerInitial = if (isExecutive && !isStaffModeActive) {
+                                                    { drawerModalDialogDateKey = currentTodayKey }
+                                                } else null,
+                                                onAddToDrawer = if (isExecutive && !isStaffModeActive) {
+                                                    { activeDrawerMovementKind = DrawerMovementKind.TAMBAH }
+                                                } else null,
+                                                onTakeFromDrawer = if (isExecutive && !isStaffModeActive) {
+                                                    { activeDrawerMovementKind = DrawerMovementKind.AMBIL }
+                                                } else null,
+                                                hideRecentHistory = isStaffModeActive,
+                                                allTransactions = allTransactions,
+                                                drawerMovements = drawerMovements,
+                                                cabangList = cabangList,
+                                                isAllCabangSelected = isAllCabangSelected,
+                                                drawerInitialByCabang = drawerInitialByCabang,
+                                                onHideBalances = viewModel::hideBalancesNow,
+                                                onOpenWalletDayTransactions = if (!isStaffModeActive && role.canViewReportsAndHistory) {
+                                                    { dateKey, paymentMethod ->
+                                                        viewModel.setTypeFilter(HistoryTypeFilter.SEMUA)
+                                                        viewModel.setPaymentFilter(paymentMethod)
+                                                        viewModel.setCategoryFilter(null)
+                                                        viewModel.setSearchQuery("")
+                                                        viewModel.setHistoryDateFilter(dateKey)
+                                                        navigateTo(ROUTE_TRANSAKSI)
+                                                    }
+                                                } else null,
+                                                headerState = berandaHeaderState,
+                                                todayDateKey = currentTodayKey,
+                                                dashboardKpi = dashboardKpi,
+                                                salesTargetSlot = if (!isStaffModeActive && role.canManageCategoriesAndPlatforms) {
+                                                    {
+                                                        val monthPrefix = currentTodayKey.take(7)
+                                                        val monthlySales = remember(allTransactions, monthPrefix) {
+                                                            allTransactions.filter {
+                                                                !it.softDeleted &&
+                                                                    it.dateKey.startsWith(monthPrefix) &&
+                                                                    it.entryKindEnum == EntryKind.OPERASIONAL &&
+                                                                    it.transactionType == TxTypeCheck.PEMASUKAN
+                                                            }.sumOf { it.amount }
                                                         }
-                                                    } else null,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-
-                                                if (isDrawerPermanent) {
-                                                    ModernCashierPanel(
-                                                        cartItems = cartItems,
-                                                        todayOrders = todayPaidOrders,
-                                                        activeMenuCount = activeMenuCount,
-                                                        branchName = selectedCabangLabel,
-                                                        isOnline = isDeviceOnline,
-                                                        isPrinterConnected = isPrinterConnected,
-                                                        balancesVisible = balancesVisible,
-                                                        isSaving = isPosSaving,
-                                                        onUpdateQty = posViewModel::updateCartItemQty,
-                                                        onSetQty = posViewModel::setCartItemQty,
-                                                        onUpdateItemNote = posViewModel::updateCartItemNote,
-                                                        onClearCart = posViewModel::clearCart,
-                                                        onPayAndPrint = handlePanelPayAndPrint,
-                                                        onReprintOrder = handlePanelReprint,
-                                                        onShareOrder = handlePanelShare,
-                                                        onOpenPrinterSettings = { showPrinterSettingsDialog = true },
-                                                        modifier = Modifier
-                                                            .width(360.dp)
-                                                            .fillMaxHeight()
-                                                            .padding(top = 12.dp, bottom = 12.dp, end = 12.dp)
-                                                    )
+                                                        SalesTargetBerandaCard(
+                                                            dailySales = summary.pemasukanHariIni,
+                                                            monthlySales = monthlySales,
+                                                            target = suiteState.targetSettings
+                                                        )
+                                                    }
+                                                } else null,
+                                                labaErrorMessage = labaErrorMessage,
+                                                onRetryLaba = {
+                                                    viewModel.retryTodaySummary()
+                                                    viewModel.retryAccessCheck()
                                                 }
-                                            }
-
-                                            if (showDasborPanelSheet && !isDrawerPermanent) {
-                                                ModalBottomSheet(
-                                                    onDismissRequest = { showDasborPanelSheet = false },
-                                                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                                                    containerColor = Color.Transparent,
-                                                    dragHandle = null
-                                                ) {
-                                                    ModernCashierPanel(
-                                                        cartItems = cartItems,
-                                                        todayOrders = todayPaidOrders,
-                                                        activeMenuCount = activeMenuCount,
-                                                        branchName = selectedCabangLabel,
-                                                        isOnline = isDeviceOnline,
-                                                        isPrinterConnected = isPrinterConnected,
-                                                        balancesVisible = balancesVisible,
-                                                        isSaving = isPosSaving,
-                                                        onUpdateQty = posViewModel::updateCartItemQty,
-                                                        onSetQty = posViewModel::setCartItemQty,
-                                                        onUpdateItemNote = posViewModel::updateCartItemNote,
-                                                        onClearCart = posViewModel::clearCart,
-                                                        onPayAndPrint = handlePanelPayAndPrint,
-                                                        onReprintOrder = handlePanelReprint,
-                                                        onShareOrder = handlePanelShare,
-                                                        onOpenPrinterSettings = { showPrinterSettingsDialog = true },
-                                                        onCloseSheet = { showDasborPanelSheet = false },
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .heightIn(max = 680.dp)
-                                                            .padding(8.dp)
-                                                    )
-                                                }
-                                            }
+                                            )
                                         }
 
                                         composable(ROUTE_KASIR) {
@@ -2964,12 +2791,18 @@ private fun WarungAuthenticatedShell(
                 }
                 }
 
-                ModalNavigationDrawer(
-                    drawerState = drawerState,
-                    gesturesEnabled = !hideShellBars && !isDrawerPermanent,
-                    drawerContent = drawerContentBlock
-                ) {
-                    mainScaffoldContent()
+                if (isDrawerPermanent && !hideShellBars) {
+                    PermanentNavigationDrawer(drawerContent = drawerContentBlock) {
+                        mainScaffoldContent()
+                    }
+                } else {
+                    ModalNavigationDrawer(
+                        drawerState = drawerState,
+                        gesturesEnabled = !hideShellBars,
+                        drawerContent = drawerContentBlock
+                    ) {
+                        mainScaffoldContent()
+                    }
                 }
             }
 
