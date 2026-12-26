@@ -99,6 +99,7 @@ fun SwipeableWalletCard(
     onOpenWalletDayTransactions: ((dateKey: String, paymentMethod: PaymentMethod?) -> Unit)? = null,
     showTotalUangCard: Boolean = canSwipeHistory,
     showUangMasukCard: Boolean = canSwipeHistory,
+    afterUangMasukContent: (@Composable (cardDateKey: String) -> Unit)? = null,
     branchLabel: String = "",
     tagPrefix: String = "wallet_card",
     todayKeyOverride: String? = null,
@@ -193,9 +194,6 @@ fun SwipeableWalletCard(
                         branchLabel = branchLabel,
                         balancesVisible = balancesVisible,
                         balanceCountdownSeconds = balanceCountdownSeconds,
-                        canSwipeHistory = canSwipeHistory && dateKeys.size > 1,
-                        currentPageIndex = pagerState.currentPage,
-                        totalPages = dateKeys.size,
                         onToggleBalances = onToggleBalances,
                         onOpenDetail = if (canSwipeHistory && onOpenWalletDayTransactions != null) {
                             { onOpenWalletDayTransactions(cardDateKey, null) }
@@ -215,6 +213,7 @@ fun SwipeableWalletCard(
                         onToggleBalances = onToggleBalances,
                         tagPrefix = tagPrefix
                     )
+                    afterUangMasukContent?.invoke(cardDateKey)
                 }
 
                 BankingDailyWalletFlowCard(
@@ -256,7 +255,7 @@ fun SwipeableWalletCard(
             }
         }
 
-        // Tombol cepat "Hari Ini" & petunjuk geser (penanda posisi vertikal ada di tepi kanan kartu Total Uang)
+        // Tombol cepat "Hari Ini" & petunjuk geser
         if (canSwipeHistory && dateKeys.size > 1) {
             Row(
                 modifier = Modifier
@@ -376,9 +375,6 @@ private fun TotalUangHeroCard(
     branchLabel: String,
     balancesVisible: Boolean,
     balanceCountdownSeconds: Int,
-    canSwipeHistory: Boolean,
-    currentPageIndex: Int,
-    totalPages: Int,
     onToggleBalances: () -> Unit,
     onOpenDetail: (() -> Unit)? = null,
     tagPrefix: String
@@ -414,43 +410,10 @@ private fun TotalUangHeroCard(
         onClick = onOpenDetail ?: onToggleBalances,
         modifier = Modifier.testTag("${tagPrefix}_total_uang_card")
     ) {
-        // Penanda geser vertikal (pil putih memanjang untuk hari aktif + titik abu transparan)
-        if (canSwipeHistory && totalPages > 1) {
-            val maxDots = 5
-            val windowStart = (currentPageIndex - maxDots / 2)
-                .coerceIn(0, (totalPages - maxDots).coerceAtLeast(0))
-            val windowEnd = (windowStart + maxDots - 1).coerceAtMost(totalPages - 1)
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 10.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF2B2220).copy(alpha = if (waveColors.isDark) 0.40f else 0.24f))
-                    .padding(horizontal = 4.dp, vertical = 7.dp)
-                    .testTag("${tagPrefix}_dots")
-            ) {
-                for (p in windowStart..windowEnd) {
-                    val isActive = p == currentPageIndex
-                    Box(
-                        modifier = Modifier
-                            .width(5.dp)
-                            .height(if (isActive) 18.dp else 5.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isActive) Color.White
-                                else Color.White.copy(alpha = 0.52f)
-                            )
-                    )
-                }
-            }
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 34.dp, top = 22.dp, bottom = 20.dp),
+                .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Bagian atas: judul "Total Uang >", cabang kecil (bila Semua Cabang), tanggal + ikon salin

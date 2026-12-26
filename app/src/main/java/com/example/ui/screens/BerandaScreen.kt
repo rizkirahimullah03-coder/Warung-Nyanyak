@@ -223,118 +223,8 @@ fun BerandaScreen(
                     { dateKey, _ -> cb(dateKey) }
                 }
 
-        // Kartu Saldo Dompet Bergaya Perbankan (Masuk/Keluar hari itu per metode bayar, tanpa total gabungan)
-        if (userRole == UserRole.CEO && isAllCabangSelected && cabangList.isNotEmpty()) {
-            val txByCabang = effectiveTransactions.groupBy { it.effectiveCabangId }
-            val drawerByCabang = drawerMovements.groupBy {
-                it.cabangId.ifBlank { com.example.model.DEFAULT_CABANG_ID }
-            }
-            items(
-                items = cabangList,
-                key = { "wallet_branch_${it.effectiveId}" },
-                contentType = { "wallet_branch_card" }
-            ) { cabang ->
-                val branchId = cabang.effectiveId
-                val branchTx = txByCabang[branchId].orEmpty()
-                val branchDrawerMovements = drawerByCabang[branchId].orEmpty()
-                SwipeableWalletCard(
-                    allTransactions = branchTx,
-                    drawerMovements = branchDrawerMovements,
-                    balancesVisible = balancesVisible,
-                    balanceCountdownSeconds = balanceCountdownSeconds,
-                    canSwipeHistory = true,
-                    showTotalUangCard = true,
-                    showUangMasukCard = true,
-                    onToggleBalances = onToggleBalances,
-                    onHideBalances = onHideBalances,
-                    onOpenWalletDayTransactions = effectiveOpenWalletDay,
-                    branchLabel = cabang.displayName,
-                    tagPrefix = "wallet_card_${branchId}",
-                    todayKeyOverride = todayKey
-                )
-            }
-            item(key = "wallet_all_branches_combined_row") {
-                val combinedAllBranches = cabangList.sumOf { cabang ->
-                    val branchId = cabang.effectiveId
-                    val branchTx = effectiveTransactions.filter { it.effectiveCabangId == branchId }
-                    DailyWalletAnalytics.calculateSnapshotForDate(todayKey, branchTx).totalUang
-                }
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = palette.goldContainer.copy(alpha = if (palette.isDark) 0.28f else 0.48f),
-                    border = BorderStroke(1.dp, palette.goldAccent),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onToggleBalances)
-                        .testTag("gabungan_semua_cabang_row")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Gabungan semua cabang",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${cabangList.size} cabang • Tanpa Uang Laci",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        AnimatedContent(
-                            targetState = balancesVisible,
-                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
-                            label = "gabungan_semua_cabang_anim"
-                        ) { revealed ->
-                            Text(
-                                text = if (revealed) Formatters.formatRupiah(combinedAllBranches) else MASKED_RUPIAH,
-                                style = rupiahTextStyle(
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    textAlign = TextAlign.End
-                                ),
-                                color = if (revealed && combinedAllBranches < 0L) palette.expenseText else palette.gold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.testTag("gabungan_semua_cabang_value")
-                            )
-                        }
-                    }
-                }
-            }
-        } else {
-            item {
-                SwipeableWalletCard(
-                    allTransactions = effectiveTransactions,
-                    drawerMovements = drawerMovements,
-                    balancesVisible = balancesVisible,
-                    balanceCountdownSeconds = balanceCountdownSeconds,
-                    canSwipeHistory = canSwipeHistory,
-                    showTotalUangCard = canSwipeHistory,
-                    showUangMasukCard = canSwipeHistory,
-                    onToggleBalances = onToggleBalances,
-                    onHideBalances = onHideBalances,
-                    onOpenWalletDayTransactions = effectiveOpenWalletDay,
-                    todayKeyOverride = todayKey
-                )
-            }
-        }
-
-        // Ringkasan Laba Hari Ini (tampil untuk CEO, Owner, dan Staf — gaya kartu gelombang putih seragam)
-        item {
+        val showAllBranchesWallet = userRole == UserRole.CEO && isAllCabangSelected && cabangList.isNotEmpty()
+        val renderLabaHariIniCard: @Composable () -> Unit = {
             val hasLabaError = !labaErrorMessage.isNullOrBlank()
             val labaWave = if (!hasLabaError && summary.labaHariIni >= 0L) {
                 WaveAccentVariant.LABA_POSITIVE
@@ -544,6 +434,126 @@ fun BerandaScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Kartu Saldo Dompet Bergaya Perbankan (Masuk/Keluar hari itu per metode bayar, tanpa total gabungan)
+        if (showAllBranchesWallet) {
+            val txByCabang = effectiveTransactions.groupBy { it.effectiveCabangId }
+            val drawerByCabang = drawerMovements.groupBy {
+                it.cabangId.ifBlank { com.example.model.DEFAULT_CABANG_ID }
+            }
+            items(
+                items = cabangList,
+                key = { "wallet_branch_${it.effectiveId}" },
+                contentType = { "wallet_branch_card" }
+            ) { cabang ->
+                val branchId = cabang.effectiveId
+                val branchTx = txByCabang[branchId].orEmpty()
+                val branchDrawerMovements = drawerByCabang[branchId].orEmpty()
+                SwipeableWalletCard(
+                    allTransactions = branchTx,
+                    drawerMovements = branchDrawerMovements,
+                    balancesVisible = balancesVisible,
+                    balanceCountdownSeconds = balanceCountdownSeconds,
+                    canSwipeHistory = true,
+                    showTotalUangCard = true,
+                    showUangMasukCard = true,
+                    onToggleBalances = onToggleBalances,
+                    onHideBalances = onHideBalances,
+                    onOpenWalletDayTransactions = effectiveOpenWalletDay,
+                    branchLabel = cabang.displayName,
+                    tagPrefix = "wallet_card_${branchId}",
+                    todayKeyOverride = todayKey
+                )
+            }
+            item(key = "wallet_all_branches_combined_row") {
+                val combinedAllBranches = cabangList.sumOf { cabang ->
+                    val branchId = cabang.effectiveId
+                    val branchTx = effectiveTransactions.filter { it.effectiveCabangId == branchId }
+                    DailyWalletAnalytics.calculateSnapshotForDate(todayKey, branchTx).totalUang
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.goldContainer.copy(alpha = if (palette.isDark) 0.28f else 0.48f),
+                    border = BorderStroke(1.dp, palette.goldAccent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onToggleBalances)
+                        .testTag("gabungan_semua_cabang_row")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Gabungan semua cabang",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${cabangList.size} cabang • Tanpa Uang Laci",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        AnimatedContent(
+                            targetState = balancesVisible,
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
+                            label = "gabungan_semua_cabang_anim"
+                        ) { revealed ->
+                            Text(
+                                text = if (revealed) Formatters.formatRupiah(combinedAllBranches) else MASKED_RUPIAH,
+                                style = rupiahTextStyle(
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    textAlign = TextAlign.End
+                                ),
+                                color = if (revealed && combinedAllBranches < 0L) palette.expenseText else palette.gold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.testTag("gabungan_semua_cabang_value")
+                            )
+                        }
+                    }
+                }
+            }
+            item(key = "laba_hari_ini_all_branches") {
+                renderLabaHariIniCard()
+            }
+        } else {
+            item {
+                SwipeableWalletCard(
+                    allTransactions = effectiveTransactions,
+                    drawerMovements = drawerMovements,
+                    balancesVisible = balancesVisible,
+                    balanceCountdownSeconds = balanceCountdownSeconds,
+                    canSwipeHistory = canSwipeHistory,
+                    showTotalUangCard = canSwipeHistory,
+                    showUangMasukCard = canSwipeHistory,
+                    afterUangMasukContent = if (canSwipeHistory) {
+                        { cardDateKey ->
+                            if (cardDateKey == todayKey) {
+                                renderLabaHariIniCard()
+                            }
+                        }
+                    } else null,
+                    onToggleBalances = onToggleBalances,
+                    onHideBalances = onHideBalances,
+                    onOpenWalletDayTransactions = effectiveOpenWalletDay,
+                    todayKeyOverride = todayKey
+                )
             }
         }
 
@@ -769,6 +779,11 @@ fun BerandaScreen(
                     valueTag = "today_expense_stat_value",
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+        if (!canSwipeHistory) {
+            item(key = "laba_hari_ini_staf") {
+                renderLabaHariIniCard()
             }
         }
 
