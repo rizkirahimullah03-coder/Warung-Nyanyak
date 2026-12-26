@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -64,6 +65,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -75,9 +77,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.DrawerMovement
 import com.example.model.PaymentMethod
+import com.example.model.ThemeColorMath
 import com.example.model.WarungTransaction
 import com.example.ui.theme.InterFamily
+import com.example.ui.theme.LocalLowPowerMode
 import com.example.ui.theme.LocalWarungColors
+import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
 import com.example.util.Formatters
 import com.example.viewmodel.DailyWalletAnalytics
@@ -380,10 +385,21 @@ private fun TotalUangHeroCard(
     tagPrefix: String
 ) {
     val palette = LocalWarungColors.current
-    val waveColors = rememberWaveCardColors(palette.isDark)
+    val lowPower = LocalLowPowerMode.current
+    val primary = MaterialTheme.colorScheme.primary
+    val primaryDark = palette.primaryDark
+    val accent = palette.goldAccent
+    val onCard = MaterialTheme.colorScheme.onPrimary
     val context = LocalContext.current
     val dateTitle = remember(snapshot.dateKey, todayKey) {
         formatBalanceCardDate(snapshot.dateKey, todayKey)
+    }
+
+    val gradStart = remember(primaryDark, palette.isDark) {
+        if (palette.isDark) ThemeColorMath.darken(primaryDark, 0.20f) else primaryDark
+    }
+    val gradEnd = remember(primary, accent) {
+        ThemeColorMath.blend(primary, accent, 0.22f)
     }
 
     val copySummary: () -> Unit = {
@@ -403,101 +419,129 @@ private fun TotalUangHeroCard(
         Toast.makeText(context, "Ringkasan saldo disalin", Toast.LENGTH_SHORT).show()
     }
 
-    WaveSurfaceCard(
-        colors = waveColors,
-        waveVariant = WaveAccentVariant.PRIMARY_HERO,
-        shape = NyanyakPalette.HeroCardShape,
-        onClick = onOpenDetail ?: onToggleBalances,
-        modifier = Modifier.testTag("${tagPrefix}_total_uang_card")
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = gradStart,
+        shadowElevation = if (lowPower) 0.dp else 4.dp,
+        border = BorderStroke(1.dp, onCard.copy(alpha = 0.14f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onOpenDetail ?: onToggleBalances)
+            .testTag("${tagPrefix}_total_uang_card")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .background(Brush.linearGradient(listOf(gradStart, gradEnd)))
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Bagian atas: judul "Total Uang >", cabang kecil (bila Semua Cabang), tanggal + ikon salin
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.fillMaxWidth(0.72f)
+            // Baris atas: ikon bulat transparan + judul "Total Uang >", cabang, tanggal + salin
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = onCard.copy(alpha = 0.18f),
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Text(
-                        text = "Total Uang",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        ),
-                        color = waveColors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        contentDescription = "Lihat rincian dompet",
-                        tint = waveColors.ink.copy(alpha = 0.75f),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    if (branchLabel.isNotBlank()) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            color = if (waveColors.isDark) NyanyakPalette.GoldBadgeBgDark else NyanyakPalette.GoldBadgeBg,
-                            shape = RoundedCornerShape(8.dp)
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = onCard,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Total Uang",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.2).sp
+                            ),
+                            color = onCard,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = "Lihat rincian dompet",
+                            tint = onCard.copy(alpha = 0.85f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        if (branchLabel.isNotBlank()) {
+                            Surface(
+                                color = accent.copy(alpha = 0.90f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = branchLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp
+                                    ),
+                                    color = ThemeColorMath.pickOnColor(accent),
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = dateTitle,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.5.sp
+                            ),
+                            color = onCard.copy(alpha = 0.84f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("${tagPrefix}_total_uang_date")
+                        )
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = copySummary)
+                                .testTag("${tagPrefix}_copy_summary_button"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = branchLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp
-                                ),
-                                color = if (waveColors.isDark) NyanyakPalette.SoftGold else NyanyakPalette.InkLight,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            Icon(
+                                imageVector = Icons.Outlined.ContentCopy,
+                                contentDescription = "Salin ringkasan saldo",
+                                tint = onCard.copy(alpha = 0.85f),
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }
                 }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(0.dp)
-                ) {
-                    Text(
-                        text = dateTitle,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 12.5.sp
-                        ),
-                        color = waveColors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("${tagPrefix}_total_uang_date")
-                    )
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = copySummary)
-                            .testTag("${tagPrefix}_copy_summary_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ContentCopy,
-                            contentDescription = "Salin ringkasan saldo",
-                            tint = waveColors.muted,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
             }
 
-            // Bagian bawah: angka saldo besar + ikon mata tipis + keterangan kecil
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Bagian bawah: angka saldo besar putih + pil mata + keterangan
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     AnimatedContent(
                         targetState = balancesVisible,
@@ -507,7 +551,7 @@ private fun TotalUangHeroCard(
                         Text(
                             text = if (revealed) Formatters.formatRupiah(snapshot.totalUang) else MASKED_RUPIAH,
                             style = rupiahTextStyle(
-                                fontSize = 30.sp,
+                                fontSize = 27.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 textAlign = TextAlign.Start
                             ).copy(
@@ -515,9 +559,9 @@ private fun TotalUangHeroCard(
                                 fontFeatureSettings = "tnum"
                             ),
                             color = if (revealed && snapshot.totalUang < 0L) {
-                                waveColors.negativeText
+                                Color(0xFFFFD5D5)
                             } else {
-                                waveColors.ink
+                                onCard
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -525,21 +569,29 @@ private fun TotalUangHeroCard(
                         )
                     }
 
-                    ThinEyeToggleButton(
-                        isVisible = balancesVisible,
-                        countdownSeconds = balanceCountdownSeconds,
-                        showCountdown = true,
-                        onToggle = onToggleBalances,
-                        tint = waveColors.muted,
-                        contentDescriptionLabel = if (balancesVisible) "Sembunyikan semua saldo" else "Tampilkan semua saldo",
-                        modifier = Modifier.testTag("${tagPrefix}_total_uang_eye_toggle")
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = onCard.copy(alpha = 0.16f)
+                    ) {
+                        ThinEyeToggleButton(
+                            isVisible = balancesVisible,
+                            countdownSeconds = balanceCountdownSeconds,
+                            showCountdown = true,
+                            onToggle = onToggleBalances,
+                            tint = onCard,
+                            contentDescriptionLabel = if (balancesVisible) "Sembunyikan semua saldo" else "Tampilkan semua saldo",
+                            modifier = Modifier.testTag("${tagPrefix}_total_uang_eye_toggle")
+                        )
+                    }
                 }
 
                 Text(
                     text = "Gabungan semua dompet",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = waveColors.muted,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = onCard.copy(alpha = 0.80f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -559,51 +611,77 @@ private fun UangMasukDayCard(
     tagPrefix: String
 ) {
     val palette = LocalWarungColors.current
-    val waveColors = rememberWaveCardColors(palette.isDark)
+    val lowPower = LocalLowPowerMode.current
+    val gradStart = if (palette.isDark) Color(0xFF1A7F5B) else Color(0xFF1E9B6E)
+    val gradEnd = if (palette.isDark) Color(0xFF115E42) else Color(0xFF147754)
     val dateTitle = remember(snapshot.dateKey, todayKey) {
         formatBalanceCardDate(snapshot.dateKey, todayKey)
     }
 
-    WaveSurfaceCard(
-        colors = waveColors,
-        waveVariant = WaveAccentVariant.INCOME_GREEN_GOLD,
-        onClick = onToggleBalances,
-        modifier = Modifier.testTag("${tagPrefix}_uang_masuk_card")
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = gradStart,
+        shadowElevation = if (lowPower) 0.dp else 3.dp,
+        border = BorderStroke(1.dp, PutihBersih.copy(alpha = 0.14f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onToggleBalances)
+            .testTag("${tagPrefix}_uang_masuk_card")
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .background(Brush.horizontalGradient(listOf(gradStart, gradEnd)))
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Surface(
+                shape = CircleShape,
+                color = PutihBersih.copy(alpha = 0.22f),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.TrendingUp,
+                        contentDescription = null,
+                        tint = PutihBersih,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth(0.75f)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = "Uang Masuk",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 16.sp,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 14.5.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = waveColors.ink,
+                        color = PutihBersih,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (branchLabel.isNotBlank()) {
                         Surface(
-                            color = NyanyakPalette.LeafGreen.copy(alpha = 0.14f),
+                            color = PutihBersih.copy(alpha = 0.22f),
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
                                 text = branchLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp
+                                    fontSize = 9.5.sp
                                 ),
-                                color = waveColors.incomeText,
+                                color = PutihBersih,
                                 maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                             )
@@ -612,18 +690,12 @@ private fun UangMasukDayCard(
                 }
                 Text(
                     text = "$dateTitle • Semua metode",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = waveColors.muted,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                    color = PutihBersih.copy(alpha = 0.85f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("${tagPrefix}_uang_masuk_date")
                 )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
                 AnimatedContent(
                     targetState = balancesVisible,
                     transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
@@ -632,26 +704,31 @@ private fun UangMasukDayCard(
                     Text(
                         text = if (revealed) Formatters.formatRupiah(snapshot.totalUangMasuk) else MASKED_RUPIAH,
                         style = rupiahTextStyle(
-                            fontSize = 23.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Start
                         ).copy(
                             fontFamily = InterFamily,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = if (revealed) waveColors.incomeText else waveColors.ink,
+                        color = PutihBersih,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("${tagPrefix}_uang_masuk_total")
                     )
                 }
+            }
 
+            Surface(
+                shape = CircleShape,
+                color = PutihBersih.copy(alpha = 0.18f)
+            ) {
                 ThinEyeToggleButton(
                     isVisible = balancesVisible,
                     countdownSeconds = balanceCountdownSeconds,
                     showCountdown = false,
                     onToggle = onToggleBalances,
-                    tint = waveColors.muted,
+                    tint = PutihBersih,
                     contentDescriptionLabel = if (balancesVisible) "Sembunyikan uang masuk" else "Tampilkan uang masuk",
                     modifier = Modifier.testTag("${tagPrefix}_uang_masuk_eye_toggle")
                 )
@@ -674,89 +751,117 @@ private fun BankingDailyWalletFlowCard(
     tagPrefix: String
 ) {
     val palette = LocalWarungColors.current
+    val lowPower = LocalLowPowerMode.current
     val waveColors = rememberWaveCardColors(palette.isDark)
     val dateTitle = remember(snapshot.dateKey, todayKey) {
         formatBalanceCardDate(snapshot.dateKey, todayKey)
     }
 
-    WaveSurfaceCard(
-        colors = waveColors,
-        waveVariant = WaveAccentVariant.WALLET_COMPACT,
-        modifier = Modifier.testTag("${tagPrefix}_day_${snapshot.dateKey}")
+    val headerStart = if (palette.isDark) Color(0xFF174368) else Color(0xFF1D5B8A)
+    val headerEnd = if (palette.isDark) Color(0xFF0F2E49) else Color(0xFF134063)
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.72f)),
+        shadowElevation = if (lowPower) 0.dp else 3.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("${tagPrefix}_day_${snapshot.dateKey}")
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Header kartu: judul, cabang, tanggal, kalender, dan ikon mata tipis
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Header gradasi biru-slate modern seperti seri kartu dashboard baru
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Brush.horizontalGradient(listOf(headerStart, headerEnd)))
+                    .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(11.dp),
+                        color = PutihBersih.copy(alpha = 0.18f),
+                        modifier = Modifier.size(36.dp)
                     ) {
-                        Text(
-                            text = "Saldo Dompet",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            ),
-                            color = waveColors.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (branchLabel.isNotBlank()) {
-                            Surface(
-                                color = if (waveColors.isDark) NyanyakPalette.GoldBadgeBgDark else NyanyakPalette.GoldBadgeBg,
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountBalanceWallet,
+                                contentDescription = null,
+                                tint = PutihBersih,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Saldo Dompet",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                color = PutihBersih,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (branchLabel.isNotBlank()) {
+                                Surface(
+                                    color = PutihBersih.copy(alpha = 0.22f),
+                                    shape = RoundedCornerShape(7.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Storefront,
-                                        contentDescription = null,
-                                        tint = if (waveColors.isDark) NyanyakPalette.SoftGold else NyanyakPalette.InkLight,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                    Text(
-                                        text = branchLabel,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = if (waveColors.isDark) NyanyakPalette.SoftGold else NyanyakPalette.InkLight,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Storefront,
+                                            contentDescription = null,
+                                            tint = PutihBersih,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Text(
+                                            text = branchLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 9.5.sp
+                                            ),
+                                            color = PutihBersih,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
+                        Text(
+                            text = "$dateTitle • Masuk - Keluar",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.5.sp
+                            ),
+                            color = PutihBersih.copy(alpha = 0.84f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("${tagPrefix}_date_label")
+                        )
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = dateTitle,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 12.sp
-                        ),
-                        color = waveColors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("${tagPrefix}_date_label")
-                    )
                 }
 
-                // Tombol kalender & mata dengan pil krem lembut agar tetap kontras di atas gelombang
+                // Pil aksi kalender & mata transparan kontras tinggi di atas header gelap
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = waveColors.cardBg.copy(alpha = 0.88f),
-                    border = BorderStroke(0.8.dp, waveColors.divider)
+                    color = PutihBersih.copy(alpha = 0.16f)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -770,8 +875,8 @@ private fun BankingDailyWalletFlowCard(
                                 Icon(
                                     imageVector = Icons.Outlined.CalendarMonth,
                                     contentDescription = "Pilih tanggal saldo dompet",
-                                    tint = waveColors.ink,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = PutihBersih,
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
@@ -780,7 +885,7 @@ private fun BankingDailyWalletFlowCard(
                             countdownSeconds = balanceCountdownSeconds,
                             showCountdown = false,
                             onToggle = onToggleBalances,
-                            tint = waveColors.ink,
+                            tint = PutihBersih,
                             contentDescriptionLabel = if (balancesVisible) "Sembunyikan saldo dompet" else "Tampilkan saldo dompet",
                             modifier = Modifier.testTag("${tagPrefix}_eye_toggle")
                         )
@@ -788,64 +893,67 @@ private fun BankingDailyWalletFlowCard(
                 }
             }
 
-            // Judul kolom kartu per dompet (Saldo bersih = Masuk - Keluar)
-            Row(
+            // Isi dompet dalam mini-tile berwarna lembut yang rapi
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "Dompet (hari ini saja)",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = waveColors.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                DailyWalletFlowRow(
+                    flow = snapshot.tunai,
+                    icon = Icons.Outlined.Payments,
+                    waveColors = waveColors,
+                    isVisible = balancesVisible,
+                    canOpenDetail = canOpenDetail,
+                    tileBg = if (palette.isDark) Color(0xFF152F26) else Color(0xFFEEF9F4),
+                    tileBorder = if (palette.isDark) Color(0xFF235241) else Color(0xFFCDECE0),
+                    iconTint = if (palette.isDark) Color(0xFF6EE7B7) else Color(0xFF1A7F5B),
+                    iconBgOverride = if (palette.isDark) Color(0xFF1D4436) else Color(0xFFD5F2E6),
+                    onClick = { onTapWalletRow(PaymentMethod.TUNAI) },
+                    tagPrefix = tagPrefix
                 )
-                Text(
-                    text = "Saldo (Masuk - Keluar)",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = waveColors.accentBrick,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                DailyWalletFlowRow(
+                    flow = snapshot.qris,
+                    icon = Icons.Outlined.QrCode2,
+                    waveColors = waveColors,
+                    isVisible = balancesVisible,
+                    canOpenDetail = canOpenDetail,
+                    tileBg = if (palette.isDark) Color(0xFF152940) else Color(0xFFEDF5FD),
+                    tileBorder = if (palette.isDark) Color(0xFF23466D) else Color(0xFFCCE1F8),
+                    iconTint = if (palette.isDark) Color(0xFF64B5F6) else Color(0xFF1565C0),
+                    iconBgOverride = if (palette.isDark) Color(0xFF1D3B5E) else Color(0xFFD7E9FC),
+                    onClick = { onTapWalletRow(PaymentMethod.QRIS) },
+                    tagPrefix = tagPrefix
                 )
-            }
+                DailyWalletFlowRow(
+                    flow = snapshot.transfer,
+                    icon = Icons.Outlined.AccountBalance,
+                    waveColors = waveColors,
+                    isVisible = balancesVisible,
+                    canOpenDetail = canOpenDetail,
+                    tileBg = if (palette.isDark) Color(0xFF1E2240) else Color(0xFFF0F2FD),
+                    tileBorder = if (palette.isDark) Color(0xFF31386B) else Color(0xFFD4DAF8),
+                    iconTint = if (palette.isDark) Color(0xFF9FA8DA) else Color(0xFF3949AB),
+                    iconBgOverride = if (palette.isDark) Color(0xFF2A315B) else Color(0xFFDCE1FA),
+                    onClick = { onTapWalletRow(PaymentMethod.TRANSFER) },
+                    tagPrefix = tagPrefix
+                )
+                DailyWalletFlowRow(
+                    flow = snapshot.saldoPlatform,
+                    icon = Icons.Outlined.DeliveryDining,
+                    waveColors = waveColors,
+                    isVisible = balancesVisible,
+                    canOpenDetail = canOpenDetail,
+                    tileBg = if (palette.isDark) Color(0xFF361D1C) else Color(0xFFFDF0EF),
+                    tileBorder = if (palette.isDark) Color(0xFF5D312F) else Color(0xFFF6D2CF),
+                    iconTint = if (palette.isDark) Color(0xFFEF9A9A) else Color(0xFFB3342F),
+                    iconBgOverride = if (palette.isDark) Color(0xFF4C2826) else Color(0xFFF9DDDB),
+                    onClick = { onTapWalletRow(PaymentMethod.SALDO_PLATFORM) },
+                    tagPrefix = tagPrefix
+                )
 
-            HorizontalDivider(color = waveColors.divider, thickness = 1.dp)
-
-            // Daftar per dompet — masing-masing berdiri sendiri, TANPA baris total gabungan
-            Column(modifier = Modifier.fillMaxWidth()) {
-                val operationalFlows = listOf(
-                    snapshot.tunai to Icons.Outlined.Payments,
-                    snapshot.qris to Icons.Outlined.QrCode2,
-                    snapshot.transfer to Icons.Outlined.AccountBalance,
-                    snapshot.saldoPlatform to Icons.Outlined.DeliveryDining
-                )
-                operationalFlows.forEachIndexed { idx, (flow, icon) ->
-                    DailyWalletFlowRow(
-                        flow = flow,
-                        icon = icon,
-                        waveColors = waveColors,
-                        isVisible = balancesVisible,
-                        canOpenDetail = canOpenDetail,
-                        onClick = { onTapWalletRow(flow.method) },
-                        tagPrefix = tagPrefix
-                    )
-                    if (idx < operationalFlows.lastIndex) {
-                        HorizontalDivider(
-                            color = waveColors.divider,
-                            thickness = 1.dp
-                        )
-                    }
-                }
-
-                // Pemisah tegas untuk Uang Laci (tetap tampil terpisah dari pemasukan harian)
-                HorizontalDivider(
-                    color = NyanyakPalette.SoftGold.copy(alpha = 0.65f),
-                    thickness = 1.2.dp,
-                    modifier = Modifier.padding(vertical = 2.dp)
-                )
+                // Uang Laci dipisahkan tegas dengan nuansa emas lembut
                 DailyWalletFlowRow(
                     flow = snapshot.uangLaci,
                     icon = Icons.Outlined.AccountBalanceWallet,
@@ -853,21 +961,24 @@ private fun BankingDailyWalletFlowCard(
                     isVisible = balancesVisible,
                     canOpenDetail = canOpenDetail,
                     subtitle = "Terpisah dari pemasukan harian",
-                    iconTint = if (waveColors.isDark) NyanyakPalette.SoftGold else Color(0xFF9A6B11),
-                    iconBgOverride = if (waveColors.isDark) NyanyakPalette.GoldBadgeBgDark else Color(0xFFFAF0D6),
+                    tileBg = if (palette.isDark) Color(0xFF352811) else Color(0xFFFDF6E4),
+                    tileBorder = if (palette.isDark) Color(0xFF5E471F) else Color(0xFFF0DCA9),
+                    iconTint = if (palette.isDark) Color(0xFFF2C86B) else Color(0xFF9A6B11),
+                    iconBgOverride = if (palette.isDark) Color(0xFF4C3A1A) else Color(0xFFF8E8BE),
                     onClick = { onTapWalletRow(PaymentMethod.UANG_LACI) },
                     tagPrefix = tagPrefix
                 )
-            }
 
-            if (canOpenDetail) {
-                Text(
-                    text = "Ketuk baris dompet untuk melihat transaksi hari ini.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = waveColors.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (canOpenDetail) {
+                    Text(
+                        text = "Ketuk kartu dompet untuk melihat transaksi hari ini.",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
     }
@@ -883,157 +994,166 @@ private fun DailyWalletFlowRow(
     onClick: () -> Unit,
     tagPrefix: String,
     subtitle: String? = null,
+    tileBg: Color,
+    tileBorder: Color,
     iconTint: Color = waveColors.accentBrick,
     iconBgOverride: Color? = null
 ) {
     val methodKey = flow.method.name.lowercase()
     val saldoColor = if (flow.saldo < 0L) waveColors.negativeText else waveColors.ink
-    Row(
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = tileBg,
+        border = BorderStroke(0.8.dp, tileBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 10.dp)
-            .testTag("${tagPrefix}_row_${methodKey}"),
-        verticalAlignment = Alignment.CenterVertically
+            .testTag("${tagPrefix}_row_${methodKey}")
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 58.dp)
+                .padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // Baris atas: ikon bulat krem + nama dompet (kiri) dan angka utama Saldo (kanan, besar)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(iconBgOverride ?: waveColors.iconBg),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = iconTint,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = flow.label,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                            color = waveColors.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (!subtitle.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(iconBgOverride ?: waveColors.iconBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                color = if (waveColors.isDark) NyanyakPalette.SoftGold else Color(0xFF8C6214),
+                                text = flow.label,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = waveColors.ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = iconTint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    AnimatedContent(
+                        targetState = isVisible,
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
+                        label = "saldo_amount_anim_$methodKey"
+                    ) { revealed ->
+                        Text(
+                            text = if (revealed) Formatters.formatRupiah(flow.saldo) else MASKED_RUPIAH,
+                            style = rupiahTextStyle(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.End
+                            ).copy(
+                                fontFamily = InterFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = if (revealed) saldoColor else waveColors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.testTag("${tagPrefix}_${methodKey}_saldo")
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                // Baris rincian kecil Masuk (hijau) dan Keluar (terakota)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 43.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Masuk",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = waveColors.incomeText.copy(alpha = 0.88f)
+                        )
+                        FlowAmountText(
+                            amount = flow.masuk,
+                            isVisible = isVisible,
+                            color = waveColors.incomeText,
+                            maskedColor = waveColors.muted,
+                            textTag = "${tagPrefix}_${methodKey}_masuk"
+                        )
+                    }
 
-                AnimatedContent(
-                    targetState = isVisible,
-                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
-                    label = "saldo_amount_anim_$methodKey"
-                ) { revealed ->
-                    Text(
-                        text = if (revealed) Formatters.formatRupiah(flow.saldo) else MASKED_RUPIAH,
-                        style = rupiahTextStyle(
-                            fontSize = 16.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            textAlign = TextAlign.End
-                        ).copy(
-                            fontFamily = InterFamily,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = if (revealed) saldoColor else waveColors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.testTag("${tagPrefix}_${methodKey}_saldo")
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Keluar",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = waveColors.expenseText.copy(alpha = 0.88f)
+                        )
+                        FlowAmountText(
+                            amount = flow.keluar,
+                            isVisible = isVisible,
+                            color = waveColors.expenseText,
+                            maskedColor = waveColors.muted,
+                            textTag = "${tagPrefix}_${methodKey}_keluar"
+                        )
+                    }
                 }
             }
 
-            // Baris bawah: rincian kecil Masuk (hijau daun) dan Keluar (terakota)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 46.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "Masuk",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        color = waveColors.incomeText.copy(alpha = 0.85f)
-                    )
-                    FlowAmountText(
-                        amount = flow.masuk,
-                        isVisible = isVisible,
-                        color = waveColors.incomeText,
-                        maskedColor = waveColors.muted,
-                        textTag = "${tagPrefix}_${methodKey}_masuk"
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "Keluar",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium
-                        ),
-                        color = waveColors.expenseText.copy(alpha = 0.85f)
-                    )
-                    FlowAmountText(
-                        amount = flow.keluar,
-                        isVisible = isVisible,
-                        color = waveColors.expenseText,
-                        maskedColor = waveColors.muted,
-                        textTag = "${tagPrefix}_${methodKey}_keluar"
-                    )
-                }
+            if (canOpenDetail) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = "Lihat transaksi ${flow.label}",
+                    tint = waveColors.muted.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .size(16.dp)
+                )
             }
-        }
-
-        if (canOpenDetail) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = "Lihat transaksi ${flow.label}",
-                tint = waveColors.muted.copy(alpha = 0.70f),
-                modifier = Modifier
-                    .padding(start = 4.dp)
-                    .size(16.dp)
-            )
         }
     }
 }

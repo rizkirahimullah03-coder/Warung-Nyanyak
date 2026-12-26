@@ -31,10 +31,12 @@ import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.CreditScore
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Kitchen
 import androidx.compose.material.icons.outlined.LocalShipping
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.outlined.LockClock
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Percent
 import androidx.compose.material.icons.outlined.PointOfSale
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.RestaurantMenu
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingBag
@@ -232,25 +235,34 @@ fun BukaKasirBannerCard(
 }
 
 /**
- * Seksi "Ringkasan Hari Ini" bergaya kartu warna penuh seperti referensi dashboard:
- * - Kartu lebar "Uang di Kasir Sekarang" (Uang Laci modal kembalian)
- * - Grid 2×2: Penjualan (Hijau), Transaksi (Biru), Stok Menipis (Amber), Pengeluaran (Merah/Terakota)
+ * Seksi "Ringkasan Hari Ini" bergaya kartu warna penuh:
+ * - Kartu lebar "Uang di Kasir Sekarang" (Uang Laci + tombol aksi cepat terintegrasi agar tidak dobel)
+ * - CEO/Owner (sudah punya kartu Uang Masuk): 3 kartu sejajar (Transaksi, Stok Menipis, Pengeluaran)
+ * - Staf (tidak punya kartu Uang Masuk): grid 2×2 (Uang Masuk Hari Ini, Transaksi, Stok Menipis, Uang Keluar Hari Ini)
  */
 @Composable
 fun RingkasanHariIniGrid(
     uangLaciBalance: Long,
+    drawerInitialAmount: Long = 0L,
     pemasukanHariIni: Long,
     pengeluaranHariIni: Long,
     transaksiHariIniCount: Int,
     lowStockCount: Int,
     balancesVisible: Boolean,
     isStaf: Boolean,
+    showUangLaciCard: Boolean = true,
+    showIncomeTile: Boolean = isStaf,
     onToggleBalances: () -> Unit,
     onOpenUangLaci: () -> Unit,
     onOpenPenjualan: () -> Unit,
     onOpenTransaksi: () -> Unit,
     onOpenStok: () -> Unit,
     onOpenPengeluaran: () -> Unit,
+    onEditDrawerInitial: (() -> Unit)? = null,
+    onAddToDrawer: (() -> Unit)? = null,
+    onTakeFromDrawer: (() -> Unit)? = null,
+    onOpenTransfer: (() -> Unit)? = null,
+    onOpenTutupKas: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalWarungColors.current.isDark
@@ -287,172 +299,343 @@ fun RingkasanHariIniGrid(
             )
         }
 
-        // Kartu lebar: Uang di Kasir Sekarang (Uang Laci)
-        ColoredSummaryWideCard(
-            title = "Uang di Kasir Sekarang",
-            value = if (balancesVisible) Formatters.formatRupiah(uangLaciBalance) else MASKED_RUPIAH,
-            subtitle = "Modal kembalian laci",
-            icon = Icons.Outlined.AccountBalanceWallet,
-            gradientStart = if (isDark) SummaryTileColors.TealStartDark else SummaryTileColors.TealStartLight,
-            gradientEnd = if (isDark) SummaryTileColors.TealEndDark else SummaryTileColors.TealEndLight,
-            onClick = if (isStaf) onToggleBalances else onOpenUangLaci,
-            testTag = "ringkasan_uang_kasir_card"
-        )
-
-        // Baris 1: Penjualan & Transaksi
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ColoredSummaryTile(
-                title = "Penjualan",
-                value = if (balancesVisible) Formatters.formatRupiah(pemasukanHariIni) else MASKED_RUPIAH,
-                icon = Icons.AutoMirrored.Outlined.TrendingUp,
-                gradientStart = if (isDark) SummaryTileColors.GreenStartDark else SummaryTileColors.GreenStartLight,
-                gradientEnd = if (isDark) SummaryTileColors.GreenEndDark else SummaryTileColors.GreenEndLight,
-                onClick = if (balancesVisible) onOpenPenjualan else onToggleBalances,
-                testTag = "ringkasan_penjualan_card",
-                modifier = Modifier.weight(1f)
-            )
-            ColoredSummaryTile(
-                title = "Transaksi",
-                value = "$transaksiHariIniCount transaksi",
-                icon = Icons.AutoMirrored.Outlined.ReceiptLong,
-                gradientStart = if (isDark) SummaryTileColors.BlueStartDark else SummaryTileColors.BlueStartLight,
-                gradientEnd = if (isDark) SummaryTileColors.BlueEndDark else SummaryTileColors.BlueEndLight,
-                onClick = onOpenTransaksi,
-                testTag = "ringkasan_transaksi_card",
-                modifier = Modifier.weight(1f)
+        // Kartu lebar tunggal: Uang di Kasir Sekarang (Uang Laci + aksi terintegrasi)
+        if (showUangLaciCard) {
+            UangDiKasirActionCard(
+                uangLaciBalance = uangLaciBalance,
+                drawerInitialAmount = drawerInitialAmount,
+                balancesVisible = balancesVisible,
+                isStaf = isStaf,
+                gradientStart = if (isDark) SummaryTileColors.TealStartDark else SummaryTileColors.TealStartLight,
+                gradientEnd = if (isDark) SummaryTileColors.TealEndDark else SummaryTileColors.TealEndLight,
+                onClick = if (isStaf) onToggleBalances else onOpenUangLaci,
+                onEditDrawerInitial = onEditDrawerInitial,
+                onAddToDrawer = onAddToDrawer,
+                onTakeFromDrawer = onTakeFromDrawer,
+                onOpenTransfer = onOpenTransfer,
+                onOpenTutupKas = onOpenTutupKas
             )
         }
 
-        // Baris 2: Stok Menipis & Pengeluaran
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ColoredSummaryTile(
-                title = "Stok Menipis",
-                value = if (lowStockCount > 0) "$lowStockCount produk" else "Aman",
-                icon = Icons.Outlined.WarningAmber,
-                gradientStart = if (isDark) SummaryTileColors.AmberStartDark else SummaryTileColors.AmberStartLight,
-                gradientEnd = if (isDark) SummaryTileColors.AmberEndDark else SummaryTileColors.AmberEndLight,
-                onClick = onOpenStok,
-                testTag = "ringkasan_stok_card",
-                modifier = Modifier.weight(1f)
-            )
-            ColoredSummaryTile(
-                title = "Pengeluaran",
-                value = if (balancesVisible) Formatters.formatRupiah(pengeluaranHariIni) else MASKED_RUPIAH,
-                icon = Icons.AutoMirrored.Outlined.TrendingDown,
-                gradientStart = if (isDark) SummaryTileColors.RedStartDark else SummaryTileColors.RedStartLight,
-                gradientEnd = if (isDark) SummaryTileColors.RedEndDark else SummaryTileColors.RedEndLight,
-                onClick = if (balancesVisible) onOpenPengeluaran else onToggleBalances,
-                testTag = "ringkasan_pengeluaran_card",
-                modifier = Modifier.weight(1f)
-            )
+        if (showIncomeTile) {
+            // Mode Staf (belum punya kartu Uang Masuk terpisah): tampilkan 2×2 lengkap
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ColoredSummaryTile(
+                    title = "Uang Masuk Hari Ini",
+                    value = Formatters.formatRupiah(pemasukanHariIni),
+                    icon = Icons.AutoMirrored.Outlined.TrendingUp,
+                    gradientStart = if (isDark) SummaryTileColors.GreenStartDark else SummaryTileColors.GreenStartLight,
+                    gradientEnd = if (isDark) SummaryTileColors.GreenEndDark else SummaryTileColors.GreenEndLight,
+                    onClick = onOpenPenjualan,
+                    testTag = "today_income_stat_card",
+                    valueTag = "today_income_stat_value",
+                    modifier = Modifier.weight(1f)
+                )
+                ColoredSummaryTile(
+                    title = "Uang Keluar Hari Ini",
+                    value = Formatters.formatRupiah(pengeluaranHariIni),
+                    icon = Icons.AutoMirrored.Outlined.TrendingDown,
+                    gradientStart = if (isDark) SummaryTileColors.RedStartDark else SummaryTileColors.RedStartLight,
+                    gradientEnd = if (isDark) SummaryTileColors.RedEndDark else SummaryTileColors.RedEndLight,
+                    onClick = onOpenPengeluaran,
+                    testTag = "today_expense_stat_card",
+                    valueTag = "today_expense_stat_value",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ColoredSummaryTile(
+                    title = "Transaksi",
+                    value = "$transaksiHariIniCount transaksi",
+                    icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                    gradientStart = if (isDark) SummaryTileColors.BlueStartDark else SummaryTileColors.BlueStartLight,
+                    gradientEnd = if (isDark) SummaryTileColors.BlueEndDark else SummaryTileColors.BlueEndLight,
+                    onClick = onOpenTransaksi,
+                    testTag = "ringkasan_transaksi_card",
+                    modifier = Modifier.weight(1f)
+                )
+                ColoredSummaryTile(
+                    title = "Stok Menipis",
+                    value = if (lowStockCount > 0) "$lowStockCount produk" else "Aman",
+                    icon = Icons.Outlined.WarningAmber,
+                    gradientStart = if (isDark) SummaryTileColors.AmberStartDark else SummaryTileColors.AmberStartLight,
+                    gradientEnd = if (isDark) SummaryTileColors.AmberEndDark else SummaryTileColors.AmberEndLight,
+                    onClick = onOpenStok,
+                    testTag = "ringkasan_stok_card",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else {
+            // Mode CEO/Owner: Uang Masuk sudah ada di kartu hijau bawah Total Uang -> jangan diduplikasi!
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ColoredSummaryCompactTile(
+                    title = "Transaksi",
+                    value = "$transaksiHariIniCount",
+                    subtitle = "operasional",
+                    icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                    gradientStart = if (isDark) SummaryTileColors.BlueStartDark else SummaryTileColors.BlueStartLight,
+                    gradientEnd = if (isDark) SummaryTileColors.BlueEndDark else SummaryTileColors.BlueEndLight,
+                    onClick = onOpenTransaksi,
+                    testTag = "ringkasan_transaksi_card",
+                    modifier = Modifier.weight(1f)
+                )
+                ColoredSummaryCompactTile(
+                    title = "Stok Menipis",
+                    value = if (lowStockCount > 0) "$lowStockCount" else "Aman",
+                    subtitle = if (lowStockCount > 0) "produk" else "terkendali",
+                    icon = Icons.Outlined.WarningAmber,
+                    gradientStart = if (isDark) SummaryTileColors.AmberStartDark else SummaryTileColors.AmberStartLight,
+                    gradientEnd = if (isDark) SummaryTileColors.AmberEndDark else SummaryTileColors.AmberEndLight,
+                    onClick = onOpenStok,
+                    testTag = "ringkasan_stok_card",
+                    modifier = Modifier.weight(1f)
+                )
+                ColoredSummaryCompactTile(
+                    title = "Pengeluaran",
+                    value = if (balancesVisible) Formatters.formatRupiah(pengeluaranHariIni) else MASKED_RUPIAH,
+                    subtitle = "hari ini",
+                    icon = Icons.AutoMirrored.Outlined.TrendingDown,
+                    gradientStart = if (isDark) SummaryTileColors.RedStartDark else SummaryTileColors.RedStartLight,
+                    gradientEnd = if (isDark) SummaryTileColors.RedEndDark else SummaryTileColors.RedEndLight,
+                    onClick = if (balancesVisible) onOpenPengeluaran else onToggleBalances,
+                    testTag = "ringkasan_pengeluaran_card",
+                    modifier = Modifier.weight(1.22f)
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ColoredSummaryWideCard(
-    title: String,
-    value: String,
-    subtitle: String,
-    icon: ImageVector,
+private fun UangDiKasirActionCard(
+    uangLaciBalance: Long,
+    drawerInitialAmount: Long,
+    balancesVisible: Boolean,
+    isStaf: Boolean,
     gradientStart: Color,
     gradientEnd: Color,
     onClick: () -> Unit,
-    testTag: String
+    onEditDrawerInitial: (() -> Unit)?,
+    onAddToDrawer: (() -> Unit)?,
+    onTakeFromDrawer: (() -> Unit)?,
+    onOpenTransfer: (() -> Unit)?,
+    onOpenTutupKas: (() -> Unit)?
 ) {
     val lowPower = LocalLowPowerMode.current
+    val hasExecutiveActions = !isStaf && onEditDrawerInitial != null && onAddToDrawer != null && onTakeFromDrawer != null
+
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = gradientStart,
-        shadowElevation = if (lowPower) 0.dp else 2.dp,
+        shadowElevation = if (lowPower) 0.dp else 3.dp,
+        border = BorderStroke(1.dp, PutihBersih.copy(alpha = 0.12f)),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("uang_laci_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.horizontalGradient(listOf(gradientStart, gradientEnd)))
+                .padding(horizontal = 13.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = PutihBersih.copy(alpha = 0.22f),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = PutihBersih,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Uang di Kasir Sekarang",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = PutihBersih.copy(alpha = 0.94f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Surface(
+                            color = PutihBersih.copy(alpha = 0.18f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "Bukan laba",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = PutihBersih,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AnimatedContent(
+                            targetState = balancesVisible,
+                            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                            label = "wide_laci_val"
+                        ) { revealed ->
+                            Text(
+                                text = if (revealed) Formatters.formatRupiah(uangLaciBalance) else MASKED_RUPIAH,
+                                style = rupiahTextStyle(
+                                    fontSize = 17.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    textAlign = TextAlign.Start
+                                ).copy(
+                                    fontFamily = InterFamily,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (revealed && uangLaciBalance < 0L) Color(0xFFFFD5D5) else PutihBersih,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("uang_laci_balance_text")
+                            )
+                        }
+                        Text(
+                            text = if (balancesVisible) "Modal awal ${Formatters.formatRupiah(drawerInitialAmount)}" else "Modal kembalian laci",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = PutihBersih.copy(alpha = 0.80f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            if (hasExecutiveActions) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DrawerMiniPillButton(
+                        label = "Tambah",
+                        icon = Icons.Outlined.Add,
+                        onClick = onAddToDrawer,
+                        testTag = "uang_laci_add_button",
+                        modifier = Modifier.weight(1f)
+                    )
+                    DrawerMiniPillButton(
+                        label = "Ambil",
+                        icon = Icons.Outlined.Remove,
+                        onClick = onTakeFromDrawer,
+                        testTag = "uang_laci_take_button",
+                        modifier = Modifier.weight(1f)
+                    )
+                    DrawerMiniPillButton(
+                        label = "Modal",
+                        icon = Icons.Outlined.Edit,
+                        onClick = onEditDrawerInitial,
+                        testTag = "uang_laci_set_modal_button",
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (onOpenTransfer != null) {
+                        DrawerMiniPillButton(
+                            label = "Pindah",
+                            icon = Icons.Outlined.SwapHoriz,
+                            onClick = onOpenTransfer,
+                            testTag = "uang_laci_transfer_button",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            } else if (onOpenTutupKas != null) {
+                DrawerMiniPillButton(
+                    label = "Buka Tutup Kas Hari Ini",
+                    icon = Icons.Outlined.LockClock,
+                    onClick = onOpenTutupKas,
+                    testTag = "uang_laci_staff_tutup_kas_button",
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerMiniPillButton(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = PutihBersih.copy(alpha = 0.17f),
+        border = BorderStroke(0.8.dp, PutihBersih.copy(alpha = 0.24f)),
+        modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(14.dp))
+            .heightIn(min = 36.dp)
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Brush.horizontalGradient(listOf(gradientStart, gradientEnd)))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.Center
         ) {
-            Surface(
-                shape = CircleShape,
-                color = PutihBersih.copy(alpha = 0.22f),
-                modifier = Modifier.size(34.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = PutihBersih,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = PutihBersih.copy(alpha = 0.90f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AnimatedContent(
-                        targetState = value,
-                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                        label = "wide_summary_val"
-                    ) { textVal ->
-                        Text(
-                            text = textVal,
-                            style = rupiahTextStyle(
-                                fontSize = 16.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                textAlign = TextAlign.Start
-                            ).copy(
-                                fontFamily = InterFamily,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = PutihBersih,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                        color = PutihBersih.copy(alpha = 0.80f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = 1.dp)
-                    )
-                }
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = PutihBersih,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = PutihBersih,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 @Composable
-private fun ColoredSummaryTile(
+private fun ColoredSummaryCompactTile(
     title: String,
     value: String,
+    subtitle: String,
     icon: ImageVector,
     gradientStart: Color,
     gradientEnd: Color,
@@ -466,7 +649,95 @@ private fun ColoredSummaryTile(
         color = gradientStart,
         shadowElevation = if (lowPower) 0.dp else 2.dp,
         modifier = modifier
-            .heightIn(min = 52.dp)
+            .heightIn(min = 66.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(gradientStart, gradientEnd)))
+                .padding(horizontal = 9.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = PutihBersih.copy(alpha = 0.22f),
+                    modifier = Modifier.size(22.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = PutihBersih,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = PutihBersih.copy(alpha = 0.92f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            AnimatedContent(
+                targetState = value,
+                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                label = "compact_tile_val"
+            ) { textVal ->
+                Text(
+                    text = textVal,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = InterFamily,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = PutihBersih,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                color = PutihBersih.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColoredSummaryTile(
+    title: String,
+    value: String,
+    icon: ImageVector,
+    gradientStart: Color,
+    gradientEnd: Color,
+    onClick: () -> Unit,
+    testTag: String,
+    valueTag: String = "",
+    modifier: Modifier = Modifier
+) {
+    val lowPower = LocalLowPowerMode.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = gradientStart,
+        shadowElevation = if (lowPower) 0.dp else 2.dp,
+        modifier = modifier
+            .heightIn(min = 54.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .testTag(testTag)
@@ -475,7 +746,7 @@ private fun ColoredSummaryTile(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Brush.horizontalGradient(listOf(gradientStart, gradientEnd)))
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -500,10 +771,10 @@ private fun ColoredSummaryTile(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Medium
                     ),
-                    color = PutihBersih.copy(alpha = 0.90f),
+                    color = PutihBersih.copy(alpha = 0.92f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -522,7 +793,8 @@ private fun ColoredSummaryTile(
                         ),
                         color = PutihBersih,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (valueTag.isNotEmpty()) Modifier.testTag(valueTag) else Modifier
                     )
                 }
             }

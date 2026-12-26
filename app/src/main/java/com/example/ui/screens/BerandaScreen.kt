@@ -31,10 +31,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
@@ -46,7 +48,6 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.LockClock
@@ -80,6 +81,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -283,12 +285,15 @@ fun BerandaScreen(
                         item(key = "ringkasan_hari_ini_colored") {
                             RingkasanHariIniGrid(
                                 uangLaciBalance = uangLaciBalance,
+                                drawerInitialAmount = drawerInitialAmount,
                                 pemasukanHariIni = summary.pemasukanHariIni,
                                 pengeluaranHariIni = summary.pengeluaranHariIni,
                                 transaksiHariIniCount = summary.transaksiHariIniCount,
                                 lowStockCount = lowStockCount,
                                 balancesVisible = balancesVisible,
                                 isStaf = isStaf,
+                                showUangLaciCard = !(userRole == UserRole.CEO && isAllCabangSelected && cabangList.size > 1),
+                                showIncomeTile = !canSwipeHistory,
                                 onToggleBalances = onToggleBalances,
                                 onOpenUangLaci = { onOpenKelolaTab(KelolaSubTab.UANG_LACI) },
                                 onOpenPenjualan = onAddPemasukan,
@@ -298,7 +303,16 @@ fun BerandaScreen(
                                         if (isStaf) KelolaSubTab.DAPUR else KelolaSubTab.STOK
                                     )
                                 },
-                                onOpenPengeluaran = onAddPengeluaran
+                                onOpenPengeluaran = onAddPengeluaran,
+                                onEditDrawerInitial = if (!isStaf) onEditDrawerInitial else null,
+                                onAddToDrawer = if (!isStaf) onAddToDrawer else null,
+                                onTakeFromDrawer = if (!isStaf) onTakeFromDrawer else null,
+                                onOpenTransfer = if (!isStaf) {
+                                    { onOpenKelolaTab(KelolaSubTab.PINDAH_PRIBADI) }
+                                } else null,
+                                onOpenTutupKas = if (isStaf) {
+                                    { onOpenKelolaTab(KelolaSubTab.TUTUP_KAS) }
+                                } else null
                             )
                         }
             val effectiveOpenWalletDay: ((String, PaymentMethod?) -> Unit)? =
@@ -309,45 +323,80 @@ fun BerandaScreen(
         val showAllBranchesWallet = userRole == UserRole.CEO && isAllCabangSelected && cabangList.isNotEmpty()
         val renderLabaHariIniCard: @Composable () -> Unit = {
             val hasLabaError = !labaErrorMessage.isNullOrBlank()
-            val labaWave = if (!hasLabaError && summary.labaHariIni >= 0L) {
-                WaveAccentVariant.LABA_POSITIVE
-            } else {
-                WaveAccentVariant.LABA_NEGATIVE
+            val isPositive = !hasLabaError && summary.labaHariIni >= 0L
+            val lowPower = com.example.ui.theme.LocalLowPowerMode.current
+            val gradStart = when {
+                isPositive && palette.isDark -> Color(0xFF0C6B58)
+                isPositive -> Color(0xFF0E826B)
+                palette.isDark -> Color(0xFFA62C2C)
+                else -> Color(0xFFC83737)
             }
-            WaveSurfaceCard(
-                colors = waveColors,
-                waveVariant = labaWave,
-                onClick = {
-                    if (hasLabaError) {
-                        onRetryLaba?.invoke()
-                    } else {
-                        labaBreakdownExpanded = !labaBreakdownExpanded
+            val gradEnd = when {
+                isPositive && palette.isDark -> Color(0xFF08473A)
+                isPositive -> Color(0xFF0A5C4C)
+                palette.isDark -> Color(0xFF7A1B1B)
+                else -> Color(0xFF962222)
+            }
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = gradStart,
+                shadowElevation = if (lowPower) 0.dp else 3.dp,
+                border = BorderStroke(1.dp, PutihBersih.copy(alpha = 0.14f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable {
+                        if (hasLabaError) {
+                            onRetryLaba?.invoke()
+                        } else {
+                            labaBreakdownExpanded = !labaBreakdownExpanded
+                        }
                     }
-                },
-                modifier = Modifier.testTag("laba_hari_ini_card")
+                    .testTag("laba_hari_ini_card")
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 14.dp),
+                        .background(Brush.horizontalGradient(listOf(gradStart, gradEnd)))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = PutihBersih.copy(alpha = 0.22f),
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = when {
+                                        hasLabaError -> Icons.Outlined.ErrorOutline
+                                        isPositive -> Icons.AutoMirrored.Outlined.TrendingUp
+                                        else -> Icons.AutoMirrored.Outlined.TrendingDown
+                                    },
+                                    contentDescription = null,
+                                    tint = PutihBersih,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Text(
                                 text = "Laba Hari Ini",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 16.sp,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = waveColors.ink,
+                                color = PutihBersih,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -357,19 +406,28 @@ fun BerandaScreen(
                                     userRole == UserRole.STAF -> "$todayCardDate • Ketuk untuk rincian"
                                     else -> "$todayCardDate • ${summary.transaksiHariIniCount} transaksi operasional"
                                 },
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                color = waveColors.muted,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                color = PutihBersih.copy(alpha = 0.85f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+
                         if (!hasLabaError) {
-                            Icon(
-                                imageVector = if (labaBreakdownExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                                contentDescription = if (labaBreakdownExpanded) "Tutup rincian laba" else "Lihat rincian laba",
-                                tint = waveColors.muted,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = PutihBersih.copy(alpha = 0.16f),
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (labaBreakdownExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                        contentDescription = if (labaBreakdownExpanded) "Tutup rincian laba" else "Lihat rincian laba",
+                                        tint = PutihBersih,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -379,16 +437,10 @@ fun BerandaScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.testTag("laba_hari_ini_error")
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ErrorOutline,
-                                contentDescription = "Gagal memuat laba",
-                                tint = waveColors.negativeText,
-                                modifier = Modifier.size(18.dp)
-                            )
                             Text(
                                 text = labaErrorMessage.orEmpty(),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = waveColors.negativeText,
+                                color = PutihBersih,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -396,7 +448,8 @@ fun BerandaScreen(
                     } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(start = 50.dp)
                         ) {
                             AnimatedContent(
                                 targetState = balancesVisible,
@@ -413,24 +466,25 @@ fun BerandaScreen(
                                         fontFamily = InterFamily,
                                         fontFeatureSettings = "tnum"
                                     ),
-                                    color = when {
-                                        !revealed -> waveColors.ink
-                                        summary.labaHariIni >= 0 -> waveColors.incomeText
-                                        else -> waveColors.negativeText
-                                    },
+                                    color = PutihBersih,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.testTag("laba_hari_ini_value")
                                 )
                             }
 
-                            ThinEyeToggleButton(
-                                isVisible = balancesVisible,
-                                onToggle = onToggleBalances,
-                                tint = waveColors.muted,
-                                contentDescriptionLabel = if (balancesVisible) "Sembunyikan laba hari ini" else "Tampilkan laba hari ini",
-                                modifier = Modifier.testTag("laba_hari_ini_toggle_eye")
-                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = PutihBersih.copy(alpha = 0.16f)
+                            ) {
+                                ThinEyeToggleButton(
+                                    isVisible = balancesVisible,
+                                    onToggle = onToggleBalances,
+                                    tint = PutihBersih,
+                                    contentDescriptionLabel = if (balancesVisible) "Sembunyikan laba hari ini" else "Tampilkan laba hari ini",
+                                    modifier = Modifier.testTag("laba_hari_ini_toggle_eye")
+                                )
+                            }
                         }
 
                         AnimatedVisibility(
@@ -438,80 +492,84 @@ fun BerandaScreen(
                             enter = expandVertically(tween(180)) + fadeIn(tween(180)),
                             exit = shrinkVertically(tween(160)) + fadeOut(tween(150))
                         ) {
-                            Column(
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = PutihBersih.copy(alpha = 0.14f),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 4.dp)
-                                    .testTag("laba_hari_ini_breakdown"),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    .padding(top = 2.dp)
+                                    .testTag("laba_hari_ini_breakdown")
                             ) {
-                                HorizontalDivider(color = waveColors.ink.copy(alpha = 0.12f))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
-                                        text = "Pemasukan",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                        color = waveColors.muted
-                                    )
-                                    Text(
-                                        text = if (balancesVisible) Formatters.formatRupiah(summary.pemasukanHariIni) else MASKED_RUPIAH,
-                                        style = rupiahTextStyle(
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            textAlign = TextAlign.End
-                                        ),
-                                        color = if (balancesVisible) waveColors.incomeText else waveColors.ink,
-                                        modifier = Modifier.testTag("laba_breakdown_pemasukan")
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Pengeluaran",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                        color = waveColors.muted
-                                    )
-                                    Text(
-                                        text = if (balancesVisible) Formatters.formatRupiah(summary.pengeluaranHariIni) else MASKED_RUPIAH,
-                                        style = rupiahTextStyle(
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            textAlign = TextAlign.End
-                                        ),
-                                        color = if (balancesVisible) waveColors.negativeText else waveColors.ink,
-                                        modifier = Modifier.testTag("laba_breakdown_pengeluaran")
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Laba",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = waveColors.ink
-                                    )
-                                    Text(
-                                        text = if (balancesVisible) Formatters.formatRupiah(summary.labaHariIni) else MASKED_RUPIAH,
-                                        style = rupiahTextStyle(
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            textAlign = TextAlign.End
-                                        ),
-                                        color = when {
-                                            !balancesVisible -> waveColors.ink
-                                            summary.labaHariIni >= 0 -> waveColors.incomeText
-                                            else -> waveColors.negativeText
-                                        },
-                                        modifier = Modifier.testTag("laba_breakdown_laba")
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Pemasukan",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                            color = PutihBersih.copy(alpha = 0.88f)
+                                        )
+                                        Text(
+                                            text = if (balancesVisible) Formatters.formatRupiah(summary.pemasukanHariIni) else MASKED_RUPIAH,
+                                            style = rupiahTextStyle(
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                textAlign = TextAlign.End
+                                            ),
+                                            color = PutihBersih,
+                                            modifier = Modifier.testTag("laba_breakdown_pemasukan")
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Pengeluaran",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                            color = PutihBersih.copy(alpha = 0.88f)
+                                        )
+                                        Text(
+                                            text = if (balancesVisible) Formatters.formatRupiah(summary.pengeluaranHariIni) else MASKED_RUPIAH,
+                                            style = rupiahTextStyle(
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                textAlign = TextAlign.End
+                                            ),
+                                            color = Color(0xFFFFE0DA),
+                                            modifier = Modifier.testTag("laba_breakdown_pengeluaran")
+                                        )
+                                    }
+                                    HorizontalDivider(color = PutihBersih.copy(alpha = 0.24f))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Laba",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = PutihBersih
+                                        )
+                                        Text(
+                                            text = if (balancesVisible) Formatters.formatRupiah(summary.labaHariIni) else MASKED_RUPIAH,
+                                            style = rupiahTextStyle(
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                textAlign = TextAlign.End
+                                            ),
+                                            color = PutihBersih,
+                                            modifier = Modifier.testTag("laba_breakdown_laba")
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -617,29 +675,6 @@ fun BerandaScreen(
             }
         } else {
             if (!canSwipeHistory) {
-                item(key = "today_stat_row_staf") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        TodayStatCard(
-                            title = "Uang Masuk Hari Ini",
-                            amount = summary.pemasukanHariIni,
-                            isIncome = true,
-                            cardTag = "today_income_stat_card",
-                            valueTag = "today_income_stat_value",
-                            modifier = Modifier.weight(1f)
-                        )
-                        TodayStatCard(
-                            title = "Uang Keluar Hari Ini",
-                            amount = summary.pengeluaranHariIni,
-                            isIncome = false,
-                            cardTag = "today_expense_stat_card",
-                            valueTag = "today_expense_stat_value",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
                 item(key = "laba_hari_ini_staf") {
                     renderLabaHariIniCard()
                 }
@@ -668,297 +703,39 @@ fun BerandaScreen(
             }
         }
 
-        // Uang Masuk & Keluar Hari Ini (untuk CEO/Owner setelah kartu saldo; STAF sudah tampil di atas Saldo Dompet)
-        if (canSwipeHistory) {
-            item(key = "today_stat_row") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TodayStatCard(
-                        title = "Uang Masuk Hari Ini",
-                        amount = summary.pemasukanHariIni,
-                        isIncome = true,
-                        cardTag = "today_income_stat_card",
-                        valueTag = "today_income_stat_value",
-                        modifier = Modifier.weight(1f)
-                    )
-                    TodayStatCard(
-                        title = "Uang Keluar Hari Ini",
-                        amount = summary.pengeluaranHariIni,
-                        isIncome = false,
-                        cardTag = "today_expense_stat_card",
-                        valueTag = "today_expense_stat_value",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        // Kartu Aksi Cepat Uang Laci (modal kembalian — BUKAN pemasukan / laba)
-        if (!(userRole == UserRole.CEO && isAllCabangSelected && cabangList.size > 1)) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.65f)),
-                    elevation = CardDefaults.cardElevation(
-                        defaultElevation = if (com.example.ui.theme.LocalLowPowerMode.current) 0.dp else 3.dp
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("uang_laci_card")
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        palette.goldContainer.copy(alpha = if (palette.isDark) 0.42f else 0.72f),
-                                        MaterialTheme.colorScheme.surface
-                                    )
-                                )
-                            )
-                    ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Surface(
-                                    color = palette.goldAccent.copy(alpha = 0.28f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.size(38.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.AccountBalanceWallet,
-                                            contentDescription = null,
-                                            tint = palette.gold,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Column {
-                                    Text(
-                                        text = "Uang Laci (Modal Kembalian)",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = "Tidak masuk pemasukan / laba",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = palette.gold,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (isStaf) "Uang Laci Hari Ini" else "Saldo Uang Laci",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            HiddenBalanceText(
-                                amount = uangLaciBalance,
-                                isVisible = balancesVisible,
-                                onToggleVisibility = onToggleBalances,
-                                style = rupiahTextStyle(
-                                    fontSize = 21.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    textAlign = TextAlign.End
-                                ),
-                                color = if (balancesVisible && uangLaciBalance < 0L) palette.expenseText else palette.gold,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.testTag("uang_laci_balance_text")
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Modal awal laci",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            HiddenBalanceText(
-                                amount = drawerInitialAmount,
-                                isVisible = balancesVisible,
-                                onToggleVisibility = onToggleBalances,
-                                style = rupiahTextStyle(
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.End
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.End
-                            )
-                        }
-
-                        if (!isStaf && onEditDrawerInitial != null && onAddToDrawer != null && onTakeFromDrawer != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = onAddToDrawer,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = secondaryOutlinedColors(),
-                                    border = BorderStroke(1.dp, palette.income.copy(alpha = 0.7f)),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("uang_laci_add_button")
-                                ) {
-                                    Icon(Icons.Outlined.Add, contentDescription = null, tint = palette.incomeText, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Tambah", color = palette.incomeText, maxLines = 1)
-                                }
-                                OutlinedButton(
-                                    onClick = onTakeFromDrawer,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = secondaryOutlinedColors(),
-                                    border = BorderStroke(1.dp, palette.expense.copy(alpha = 0.7f)),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("uang_laci_take_button")
-                                ) {
-                                    Icon(Icons.Outlined.Remove, contentDescription = null, tint = palette.expenseText, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Ambil", color = palette.expenseText, maxLines = 1)
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = onEditDrawerInitial,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = secondaryOutlinedColors(),
-                                    border = secondaryOutlinedBorder(),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("uang_laci_set_modal_button")
-                                ) {
-                                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Atur Modal", maxLines = 1)
-                                }
-                                OutlinedButton(
-                                    onClick = { onOpenKelolaTab(KelolaSubTab.PINDAH_PRIBADI) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = secondaryOutlinedColors(),
-                                    border = secondaryOutlinedBorder(),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("uang_laci_transfer_button")
-                                ) {
-                                    Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Pindah Dana", maxLines = 1)
-                                }
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = { onOpenKelolaTab(KelolaSubTab.TUTUP_KAS) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = secondaryOutlinedColors(),
-                                border = secondaryOutlinedBorder(),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("uang_laci_staff_tutup_kas_button")
-                            ) {
-                                Icon(Icons.Outlined.LockClock, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Buka Tutup Kas Hari Ini")
-                            }
-                        }
-                    }
-                    }
-                }
-            }
-        }
-
-
-        // Ringkasan KPI Dasbor khusus CEO & Owner
+        // Ringkasan KPI Dasbor khusus CEO & Owner (tanpa mengulang Transaksi yang sudah ada di Ringkasan Hari Ini)
         if (!isStaf && dashboardKpi != null) {
             item(key = "beranda_kpi_grid") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        KpiMetricCard(
-                            label = "Pesanan Hari Ini",
-                            value = "${dashboardKpi.ordersTodayCount}",
-                            subtitle = "Transaksi lunas",
-                            icon = Icons.AutoMirrored.Outlined.ReceiptLong,
-                            testTag = "kpi_orders_today_card",
-                            modifier = Modifier.weight(1f)
-                        )
-                        KpiMetricCard(
-                            label = "Rata-rata Order",
-                            value = if (balancesVisible) Formatters.formatRupiah(dashboardKpi.averageOrderValue) else MASKED_RUPIAH,
-                            subtitle = "Per transaksi kasir",
-                            icon = Icons.Outlined.Payments,
-                            onClick = onToggleBalances,
-                            testTag = "kpi_avg_order_card",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        KpiMetricCard(
-                            label = "Menu Terlaris",
-                            value = dashboardKpi.bestSellerName.ifBlank { "-" },
-                            subtitle = if (dashboardKpi.bestSellerQty > 0) "${dashboardKpi.bestSellerQty} terjual hari ini" else "Belum ada penjualan",
-                            icon = Icons.Outlined.RestaurantMenu,
-                            testTag = "kpi_top_menu_card",
-                            modifier = Modifier.weight(1f)
-                        )
-                        KpiMetricCard(
-                            label = "Terjadwal Hari Ini",
-                            value = "${dashboardKpi.scheduledTodayCount}",
-                            subtitle = "Pesanan aktif",
-                            icon = Icons.Outlined.EventNote,
-                            onClick = { onOpenKelolaTab(KelolaSubTab.PESANAN_TERJADWAL) },
-                            testTag = "kpi_scheduled_today_card",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    KpiMetricCard(
+                        label = "Rata-rata",
+                        value = if (balancesVisible) Formatters.formatRupiah(dashboardKpi.averageOrderValue) else MASKED_RUPIAH,
+                        subtitle = "Per order kasir",
+                        icon = Icons.Outlined.Payments,
+                        onClick = onToggleBalances,
+                        testTag = "kpi_avg_order_card",
+                        modifier = Modifier.weight(1.1f)
+                    )
+                    KpiMetricCard(
+                        label = "Terlaris",
+                        value = dashboardKpi.bestSellerName.ifBlank { "-" },
+                        subtitle = if (dashboardKpi.bestSellerQty > 0) "${dashboardKpi.bestSellerQty} terjual" else "Belum ada",
+                        icon = Icons.Outlined.RestaurantMenu,
+                        testTag = "kpi_top_menu_card",
+                        modifier = Modifier.weight(1.1f)
+                    )
+                    KpiMetricCard(
+                        label = "Terjadwal",
+                        value = "${dashboardKpi.scheduledTodayCount}",
+                        subtitle = "Aktif hari ini",
+                        icon = Icons.AutoMirrored.Outlined.EventNote,
+                        onClick = { onOpenKelolaTab(KelolaSubTab.PESANAN_TERJADWAL) },
+                        testTag = "kpi_scheduled_today_card",
+                        modifier = Modifier.weight(0.95f)
+                    )
                 }
             }
         }
@@ -1045,97 +822,7 @@ fun BerandaScreen(
             }
         }
 
-        // Pintasan Cepat Warung sesuai Peran (kartu putih dengan garis tepi rapi)
-        item {
-            if (isStaf) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        QuickShortcutButton(
-                            label = "Buka Kasir",
-                            icon = Icons.Outlined.PointOfSale,
-                            onClick = onOpenKasir,
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickShortcutButton(
-                            label = "Terjadwal",
-                            icon = Icons.Outlined.EventNote,
-                            onClick = { onOpenKelolaTab(KelolaSubTab.PESANAN_TERJADWAL) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickShortcutButton(
-                            label = "Buat Bon",
-                            icon = Icons.Outlined.Description,
-                            onClick = { onOpenKelolaTab(KelolaSubTab.BON_FAKTUR) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        QuickShortcutButton(
-                            label = "Tutup Kas",
-                            icon = Icons.Outlined.LockClock,
-                            onClick = { onOpenKelolaTab(KelolaSubTab.TUTUP_KAS) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.weight(2f))
-                    }
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        QuickShortcutButton(
-                            label = "Kasir",
-                            icon = Icons.Outlined.PointOfSale,
-                            onClick = onOpenKasir,
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickShortcutButton(
-                            label = "Terjadwal",
-                            icon = Icons.Outlined.EventNote,
-                            onClick = { onOpenKelolaTab(KelolaSubTab.PESANAN_TERJADWAL) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickShortcutButton(
-                            label = "Buat Bon",
-                            icon = Icons.Outlined.Description,
-                            onClick = { onOpenKelolaTab(KelolaSubTab.BON_FAKTUR) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        QuickShortcutButton(
-                            label = "Menu Produk",
-                            icon = Icons.Outlined.RestaurantMenu,
-                            onClick = { onOpenKelolaTab(KelolaSubTab.MENU_PRODUK) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickShortcutButton(
-                            label = "Tutup Kas",
-                            icon = Icons.Outlined.LockClock,
-                            onClick = { onOpenKelolaTab(KelolaSubTab.TUTUP_KAS) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickShortcutButton(
-                            label = "Kasbon",
-                            icon = Icons.Outlined.CreditScore,
-                            onClick = { onOpenKelolaTab(KelolaSubTab.KASBON) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        }
+
 
         if (!hideRecentHistory) {
             // Transaksi Terbaru (CEO/Owner) atau Catatan Hari Ini (Staf)
