@@ -1749,7 +1749,7 @@ private fun WarungAuthenticatedShell(
                                         exitTransition = { fadeOut(tween(180)) },
                                         popEnterTransition = { fadeIn(tween(200)) },
                                         popExitTransition = { fadeOut(tween(180)) },
-                                        modifier = if (currentRoute == ROUTE_KASIR || currentRoute == ROUTE_BERANDA) {
+                                        modifier = if (currentRoute == ROUTE_KASIR || currentRoute == ROUTE_BERANDA || currentRoute == ROUTE_TRANSAKSI) {
                                             Modifier.fillMaxSize()
                                         } else {
                                             Modifier

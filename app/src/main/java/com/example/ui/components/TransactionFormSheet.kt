@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,27 +27,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.TrendingDown
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeliveryDining
+import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.Payments
-import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -60,12 +62,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -77,6 +81,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -93,6 +99,8 @@ import com.example.model.UserRole
 import com.example.model.WarungCategories
 import com.example.model.WarungCategory
 import com.example.model.WarungTransaction
+import com.example.ui.theme.InterFamily
+import com.example.ui.theme.LocalLowPowerMode
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
@@ -101,9 +109,6 @@ import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.CompressedImageResult
 import com.example.util.Formatters
 import com.example.util.ReceiptImageHelper
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -264,44 +269,125 @@ fun TransactionFormSheet(
         ReceiptImageHelper.decodeBase64ToImageBitmap(receiptPhotoBase64)
     }
 
+    val isDark = palette.isDark
+    val lowPower = LocalLowPowerMode.current
+    val isIncomeSelected = selectedType == TransactionType.PEMASUKAN
+    val headerStart = if (isIncomeSelected) {
+        if (isDark) Color(0xFF1A7F5B) else Color(0xFF1E9B6E)
+    } else {
+        if (isDark) Color(0xFFB54131) else Color(0xFFD44E3B)
+    }
+    val headerEnd = if (isIncomeSelected) {
+        if (isDark) Color(0xFF115E42) else Color(0xFF147754)
+    } else {
+        if (isDark) Color(0xFF8C2A1E) else Color(0xFFAB3526)
+    }
+    val activeAccent = if (isIncomeSelected) palette.incomeText else palette.expenseText
+    val activeContainer = if (isIncomeSelected) palette.incomeContainer else palette.expenseContainer
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = MaterialTheme.colorScheme.background,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp)
-                .navigationBarsPadding()
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Header gradasi mengikuti jenis transaksi (Hijau Pemasukan / Terakota Pengeluaran)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = headerStart,
+                shadowElevation = if (lowPower) 0.dp else 3.dp,
+                border = BorderStroke(1.dp, PutihBersih.copy(alpha = 0.16f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = if (editingTransaction == null) "Catat Transaksi" else "Ubah Transaksi",
-                    style = MaterialTheme.typography.headlineMedium
-                )
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Tutup")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.horizontalGradient(listOf(headerStart, headerEnd)))
+                        .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = PutihBersih.copy(alpha = 0.20f),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isIncomeSelected) {
+                                    Icons.AutoMirrored.Outlined.TrendingUp
+                                } else {
+                                    Icons.AutoMirrored.Outlined.TrendingDown
+                                },
+                                contentDescription = null,
+                                tint = PutihBersih,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (editingTransaction == null) "Catat Transaksi" else "Ubah Transaksi",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
+                            color = PutihBersih
+                        )
+                        Text(
+                            text = if (isIncomeSelected) {
+                                "Masukkan rincian uang masuk warung"
+                            } else {
+                                "Masukkan rincian belanja atau pengeluaran"
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                            color = PutihBersih.copy(alpha = 0.88f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Surface(
+                            shape = CircleShape,
+                            color = PutihBersih.copy(alpha = 0.18f),
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Tutup",
+                                    tint = PutihBersih,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
             if (editingTransaction != null) {
-                Spacer(modifier = Modifier.height(6.dp))
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
                             text = "Dicatat: ${editingTransaction.recorderDisplayName} • ${Formatters.formatDateTimeFromMillis(editingTransaction.transactionAtMillis)}",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (editingTransaction.updatedAtMillis > editingTransaction.transactionAtMillis + 2000L &&
@@ -309,7 +395,7 @@ fun TransactionFormSheet(
                         ) {
                             Text(
                                 text = "Diubah: ${editingTransaction.editorDisplayName} • ${Formatters.formatDateTimeFromMillis(editingTransaction.updatedAtMillis)}",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -317,259 +403,338 @@ fun TransactionFormSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Pilihan Pemasukan / Pengeluaran
+            // Pilihan Pemasukan / Pengeluaran bergaya kartu modern
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 TransactionType.entries.forEach { type ->
                     val selected = selectedType == type
-                    val bgColor = when {
-                        selected && type == TransactionType.PEMASUKAN -> palette.income
-                        selected && type == TransactionType.PENGELUARAN -> MaterialTheme.colorScheme.primary
-                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    val isInc = type == TransactionType.PEMASUKAN
+                    val selStart = if (isInc) {
+                        if (isDark) Color(0xFF1A7F5B) else Color(0xFF1E9B6E)
+                    } else {
+                        if (isDark) Color(0xFFB54131) else Color(0xFFD44E3B)
                     }
-                    val contentColor = if (selected) PutihBersih else MaterialTheme.colorScheme.onSurface
-                    Button(
-                        onClick = {
-                            selectedType = type
-                            val nextList = if (type == TransactionType.PEMASUKAN) {
-                                visibleIncomeCategories.ifEmpty { WarungCategories.pemasukan }
-                            } else {
-                                visibleExpenseCategories.ifEmpty { WarungCategories.pengeluaran }
-                            }
-                            if (selectedCategory !in nextList) selectedCategory = nextList.first()
-                            if (type == TransactionType.PENGELUARAN && selectedPayment == PaymentMethod.SALDO_PLATFORM) {
-                                selectedPayment = PaymentMethod.TUNAI
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = bgColor,
-                            contentColor = contentColor
-                        ),
+                    val selEnd = if (isInc) {
+                        if (isDark) Color(0xFF115E42) else Color(0xFF147754)
+                    } else {
+                        if (isDark) Color(0xFF8C2A1E) else Color(0xFFAB3526)
+                    }
+                    Surface(
                         shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                        color = if (selected) selStart else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            width = if (selected) 1.dp else 1.dp,
+                            color = if (selected) PutihBersih.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                        ),
+                        shadowElevation = if (selected && !lowPower) 3.dp else 0.dp,
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 52.dp)
+                            .heightIn(min = 50.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                selectedType = type
+                                val nextList = if (type == TransactionType.PEMASUKAN) {
+                                    visibleIncomeCategories.ifEmpty { WarungCategories.pemasukan }
+                                } else {
+                                    visibleExpenseCategories.ifEmpty { WarungCategories.pengeluaran }
+                                }
+                                if (selectedCategory !in nextList) selectedCategory = nextList.first()
+                                if (type == TransactionType.PENGELUARAN && selectedPayment == PaymentMethod.SALDO_PLATFORM) {
+                                    selectedPayment = PaymentMethod.TUNAI
+                                }
+                            }
                             .testTag("type_button_${type.value.lowercase()}")
                     ) {
-                        Text(
-                            text = type.label,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Tanggal (Staf dikunci Hari Ini)
-            Text(
-                text = if (userRole == UserRole.STAF) "Tanggal (Otomatis Hari Ini)" else "Tanggal",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedButton(
-                onClick = { if (userRole != UserRole.STAF) showDatePicker = true },
-                enabled = userRole != UserRole.STAF,
-                shape = RoundedCornerShape(14.dp),
-                colors = secondaryOutlinedColors(),
-                border = secondaryOutlinedBorder(enabled = userRole != UserRole.STAF),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 54.dp)
-                    .testTag("date_picker_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.CalendarToday,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                val todayTag = if (dateKey == Formatters.todayDateKey()) " (Hari Ini)" else ""
-                Text(
-                    text = "${Formatters.formatDateFullIndonesian(dateKey)}$todayTag",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Nominal Rupiah
-            Text(
-                text = if (isMakolSelected) "Pemasukan Kotor (Rupiah)" else "Nominal (Rupiah)",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedTextField(
-                value = rawDigits,
-                onValueChange = { input ->
-                    val filtered = input.filter { it.isDigit() }.take(11)
-                    rawDigits = filtered.trimStart('0')
-                    validationError = null
-                },
-                prefix = {
-                    Text(
-                        text = "Rp ",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = if (selectedType == TransactionType.PEMASUKAN) palette.incomeText else MaterialTheme.colorScheme.primary
-                    )
-                },
-                placeholder = { Text("0", style = MaterialTheme.typography.headlineMedium) },
-                textStyle = rupiahTextStyle(
-                    fontSize = 26.sp,
-                    textAlign = TextAlign.Start
-                ),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                visualTransformation = RupiahVisualTransformation(),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("amount_input")
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val quickAmounts = listOf(
-                    5_000L to "+5rb",
-                    10_000L to "+10rb",
-                    20_000L to "+20rb",
-                    50_000L to "+50rb",
-                    100_000L to "+100rb"
-                )
-                quickAmounts.forEach { (value, label) ->
-                    Surface(
-                        onClick = {
-                            val current = rawDigits.toLongOrNull() ?: 0L
-                            rawDigits = (current + value).coerceAtMost(100_000_000_000L).toString()
-                            validationError = null
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
-                    }
-                }
-                if (rawDigits.isNotEmpty()) {
-                    Surface(
-                        onClick = { rawDigits = "" },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Text(
-                            text = "Hapus",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Kategori
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Kategori",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (userRole.canManageCategoriesAndPlatforms) {
-                    TextButton(
-                        onClick = { showCategoryManager = true },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Kelola Kategori", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                currentCategories.forEach { category ->
-                    val isSelected = selectedCategory == category
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            selectedCategory = category
-                            if (category.equals("Makol", ignoreCase = true) &&
-                                selectedType == TransactionType.PEMASUKAN &&
-                                editingTransaction == null
-                            ) {
-                                selectedPayment = PaymentMethod.SALDO_PLATFORM
-                            }
-                        },
-                        label = {
-                            Text(
-                                text = category,
-                                style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
-                        },
-                        leadingIcon = if (isSelected) {
-                            { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                        } else null,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = if (selectedType == TransactionType.PEMASUKAN) palette.incomeContainer else MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = if (selectedType == TransactionType.PEMASUKAN) palette.incomeText else MaterialTheme.colorScheme.primary,
-                            selectedLeadingIconColor = if (selectedType == TransactionType.PEMASUKAN) palette.incomeText else MaterialTheme.colorScheme.primary
-                        )
-                    )
-                }
-                if (userRole.canManageCategoriesAndPlatforms) {
-                    AssistChip(
-                        onClick = { showQuickAddCategory = true },
-                        label = {
-                            Text(
-                                text = "+ Kategori Baru",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
-                        },
-                        leadingIcon = {
+                        Row(
+                            modifier = Modifier
+                                .then(
+                                    if (selected) Modifier.background(Brush.horizontalGradient(listOf(selStart, selEnd)))
+                                    else Modifier
+                                )
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
                             Icon(
-                                imageVector = Icons.Outlined.Add,
+                                imageVector = if (isInc) Icons.AutoMirrored.Outlined.TrendingUp else Icons.AutoMirrored.Outlined.TrendingDown,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = if (selected) PutihBersih else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
-                        },
-                        colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                        modifier = Modifier.testTag("add_new_category_chip")
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = type.label,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (selected) PutihBersih else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Grup 1: Nominal & Tanggal
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = if (isMakolSelected) "Pemasukan Kotor (Rupiah)" else "Nominal (Rupiah)",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
                     )
+                    OutlinedTextField(
+                        value = rawDigits,
+                        onValueChange = { input ->
+                            val filtered = input.filter { it.isDigit() }.take(11)
+                            rawDigits = filtered.trimStart('0')
+                            validationError = null
+                        },
+                        prefix = {
+                            Text(
+                                text = "Rp ",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = activeAccent
+                            )
+                        },
+                        placeholder = { Text("0", style = MaterialTheme.typography.headlineMedium) },
+                        textStyle = rupiahTextStyle(
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Start
+                        ).copy(
+                            fontFamily = InterFamily,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = RupiahVisualTransformation(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = activeContainer.copy(alpha = 0.25f),
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            focusedBorderColor = headerStart,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("amount_input")
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        val quickAmounts = listOf(
+                            5_000L to "+5rb",
+                            10_000L to "+10rb",
+                            20_000L to "+20rb",
+                            50_000L to "+50rb",
+                            100_000L to "+100rb"
+                        )
+                        quickAmounts.forEach { (value, label) ->
+                            Surface(
+                                shape = RoundedCornerShape(11.dp),
+                                color = activeContainer,
+                                border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.25f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .clickable {
+                                        val current = rawDigits.toLongOrNull() ?: 0L
+                                        rawDigits = (current + value).coerceAtMost(100_000_000_000L).toString()
+                                        validationError = null
+                                    }
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = activeAccent,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
+                        if (rawDigits.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(11.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .clickable { rawDigits = "" }
+                            ) {
+                                Text(
+                                    text = "Hapus",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+                    Text(
+                        text = if (userRole == UserRole.STAF) "Tanggal (Otomatis Hari Ini)" else "Tanggal",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = { if (userRole != UserRole.STAF) showDatePicker = true },
+                        enabled = userRole != UserRole.STAF,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = secondaryOutlinedColors(),
+                        border = secondaryOutlinedBorder(enabled = userRole != UserRole.STAF),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("date_picker_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CalendarToday,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        val todayTag = if (dateKey == Formatters.todayDateKey()) " (Hari Ini)" else ""
+                        Text(
+                            text = "${Formatters.formatDateFullIndonesian(dateKey)}$todayTag",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Grup 2: Kategori
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Label,
+                                contentDescription = null,
+                                tint = activeAccent,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Text(
+                                text = "Kategori",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (userRole.canManageCategoriesAndPlatforms) {
+                            TextButton(
+                                onClick = { showCategoryManager = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Kelola", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            }
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        currentCategories.forEach { category ->
+                            val isSelected = selectedCategory == category
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    selectedCategory = category
+                                    if (category.equals("Makol", ignoreCase = true) &&
+                                        selectedType == TransactionType.PEMASUKAN &&
+                                        editingTransaction == null
+                                    ) {
+                                        selectedPayment = PaymentMethod.SALDO_PLATFORM
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                label = {
+                                    Text(
+                                        text = category,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        modifier = Modifier.padding(vertical = 2.dp)
+                                    )
+                                },
+                                leadingIcon = if (isSelected) {
+                                    { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = activeContainer,
+                                    selectedLabelColor = activeAccent,
+                                    selectedLeadingIconColor = activeAccent
+                                )
+                            )
+                        }
+                        if (userRole.canManageCategoriesAndPlatforms) {
+                            AssistChip(
+                                onClick = { showQuickAddCategory = true },
+                                shape = RoundedCornerShape(12.dp),
+                                label = {
+                                    Text(
+                                        text = "Kategori Baru",
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                },
+                                colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                modifier = Modifier.testTag("add_new_category_chip")
+                            )
+                        }
+                    }
                 }
             }
 
@@ -577,11 +742,9 @@ fun TransactionFormSheet(
             AnimatedVisibility(visible = isMakolSelected) {
                 Surface(
                     color = palette.goldContainer,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 14.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -609,13 +772,14 @@ fun TransactionFormSheet(
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             availablePlatforms.forEach { plat ->
                                 val selected = selectedPlatform.equals(plat, ignoreCase = true)
                                 FilterChip(
                                     selected = selected,
                                     onClick = { selectedPlatform = plat },
+                                    shape = RoundedCornerShape(12.dp),
                                     label = { Text(plat) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -626,6 +790,7 @@ fun TransactionFormSheet(
                             if (userRole.canManageCategoriesAndPlatforms) {
                                 AssistChip(
                                     onClick = { showQuickAddPlatform = true },
+                                    shape = RoundedCornerShape(12.dp),
                                     label = { Text("+ Platform", color = MaterialTheme.colorScheme.primary) },
                                     leadingIcon = {
                                         Icon(
@@ -700,16 +865,16 @@ fun TransactionFormSheet(
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 MakolPreviewRow("Pemasukan Kotor", Formatters.formatRupiah(grossAmount), MaterialTheme.colorScheme.onSurface)
                                 MakolPreviewRow("Potongan ($selectedPlatform)", "-${Formatters.formatRupiah(computedPlatformFee)}", palette.expenseText)
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                                 MakolPreviewRow("Pemasukan Bersih", Formatters.formatRupiah(computedNetAmount), palette.incomeText, bold = true)
                             }
                         }
@@ -717,223 +882,289 @@ fun TransactionFormSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Metode Pembayaran / Dibayar dari (Grid 2x2 agar tidak pernah terpotong!)
-            Text(
-                text = if (selectedType == TransactionType.PENGELUARAN) "Dibayar dari" else "Metode Bayar",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("tx_payment_section_label")
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            val methodRows = PaymentMethod.operationalMethods.chunked(2)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                methodRows.forEach { rowMethods ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowMethods.forEach { method ->
-                            val selected = selectedPayment == method
-                            val icon = when (method) {
-                                PaymentMethod.TUNAI -> Icons.Outlined.Payments
-                                PaymentMethod.QRIS -> Icons.Outlined.QrCode2
-                                PaymentMethod.TRANSFER -> Icons.Outlined.AccountBalance
-                                PaymentMethod.SALDO_PLATFORM -> Icons.Outlined.DeliveryDining
-                                PaymentMethod.UANG_LACI -> Icons.Outlined.Payments
-                            }
-                            val displayLabel = when (method) {
-                                PaymentMethod.TRANSFER -> "Transfer (Rekening)"
-                                else -> method.label
-                            }
-                            OutlinedButton(
-                                onClick = { selectedPayment = method },
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(
-                                    width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                ),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                    contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                ),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 54.dp)
-                                    .testTag("tx_wallet_${method.name.lowercase()}")
+            // Grup 3: Metode Pembayaran / Dibayar dari (2x2 kartu warna serasi Saldo Dompet)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = if (selectedType == TransactionType.PENGELUARAN) "Dibayar dari" else "Metode Bayar",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("tx_payment_section_label")
+                    )
+                    val methodRows = PaymentMethod.operationalMethods.chunked(2)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        methodRows.forEach { rowMethods ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = displayLabel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                rowMethods.forEach { method ->
+                                    val selected = selectedPayment == method
+                                    val walletStyle = rememberWalletBadgeStyle(method.label)
+                                    val icon = when (method) {
+                                        PaymentMethod.TUNAI -> Icons.Outlined.Payments
+                                        PaymentMethod.QRIS -> Icons.Outlined.QrCode2
+                                        PaymentMethod.TRANSFER -> Icons.Outlined.AccountBalance
+                                        PaymentMethod.SALDO_PLATFORM -> Icons.Outlined.DeliveryDining
+                                        PaymentMethod.UANG_LACI -> Icons.Outlined.Payments
+                                    }
+                                    val displayLabel = when (method) {
+                                        PaymentMethod.TRANSFER -> "Transfer"
+                                        else -> method.label
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (selected) walletStyle.bg else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                        border = BorderStroke(
+                                            width = if (selected) 1.8.dp else 1.dp,
+                                            color = if (selected) walletStyle.content else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 52.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable { selectedPayment = method }
+                                            .testTag("tx_wallet_${method.name.lowercase()}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(9.dp),
+                                                color = if (selected) walletStyle.content.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = icon,
+                                                        contentDescription = null,
+                                                        tint = if (selected) walletStyle.content else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = displayLabel,
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
+                                                ),
+                                                color = if (selected) walletStyle.content else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Catatan
-            Text(
-                text = "Catatan (Opsional)",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it.take(200) },
-                placeholder = {
-                    Text(
-                        if (selectedType == TransactionType.PEMASUKAN) {
-                            "Contoh: 4 porsi ayam penyet + es teh"
-                        } else {
-                            "Contoh: Belanja cabai, minyak, dan beras"
-                        },
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                },
-                textStyle = MaterialTheme.typography.bodyLarge,
-                maxLines = 2,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("note_input")
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Lampiran Bukti Pesanan (Makol) / Foto Nota (disimpan terpisah di koleksi Firestore "lampiran")
-            val attachmentTitle = if (isMakolSelected) {
-                "Bukti Pesanan Online (Opsional)"
-            } else {
-                "Foto Nota / Bukti (Opsional)"
-            }
-            val attachmentHelper = if (isMakolSelected) {
-                "Unggah screenshot GrabFood, GoFood, ShopeeFood, dll. Maks. 3 gambar (asli ≤ 15 MB, dikecilkan maks. 1280 px & < 400 KB)."
-            } else {
-                "Unggah foto nota atau screenshot bukti (PNG/JPG hingga 15 MB). Otomatis dikecilkan maks. 1280 px & < 400 KB."
-            }
-            LampiranAttachmentSection(
-                title = attachmentTitle,
-                helperText = attachmentHelper,
-                items = lampiranItems,
-                category = selectedCategory,
-                dateKey = dateKey,
-                maxCount = 3,
-                onItemsChange = { lampiranItems = it },
-                onUploadImage = onUploadLampiran,
-                onProcessUri = onProcessLampiranUri
-            )
-
-            if (decodedPreview != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
+            // Grup 4: Catatan & Lampiran Bukti
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Image(
-                            bitmap = decodedPreview,
-                            contentDescription = "Foto nota lama",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { showPhotoPreview = true }
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Foto Nota Lama", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "Catatan (Opsional)",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it.take(200) },
+                        placeholder = {
                             Text(
-                                text = "Tersimpan dari pencatatan sebelumnya",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                if (selectedType == TransactionType.PEMASUKAN) {
+                                    "Contoh: 4 porsi ayam penyet + es teh"
+                                } else {
+                                    "Contoh: Belanja cabai, minyak, dan beras"
+                                },
+                                style = MaterialTheme.typography.bodyMedium
                             )
-                        }
-                        IconButton(onClick = { receiptPhotoBase64 = "" }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus foto nota lama", tint = MaterialTheme.colorScheme.primary)
+                        },
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("note_input")
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+                    val attachmentTitle = if (isMakolSelected) {
+                        "Bukti Pesanan Online (Opsional)"
+                    } else {
+                        "Foto Nota / Bukti (Opsional)"
+                    }
+                    val attachmentHelper = if (isMakolSelected) {
+                        "Unggah screenshot GrabFood, GoFood, ShopeeFood, dll. Maks. 3 gambar (asli ≤ 15 MB, dikecilkan maks. 1280 px & < 400 KB)."
+                    } else {
+                        "Unggah foto nota atau screenshot bukti (PNG/JPG hingga 15 MB). Otomatis dikecilkan maks. 1280 px & < 400 KB."
+                    }
+                    LampiranAttachmentSection(
+                        title = attachmentTitle,
+                        helperText = attachmentHelper,
+                        items = lampiranItems,
+                        category = selectedCategory,
+                        dateKey = dateKey,
+                        maxCount = 3,
+                        onItemsChange = { lampiranItems = it },
+                        onUploadImage = onUploadLampiran,
+                        onProcessUri = onProcessLampiranUri
+                    )
+
+                    if (decodedPreview != null) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Image(
+                                    bitmap = decodedPreview,
+                                    contentDescription = "Foto nota lama",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { showPhotoPreview = true }
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Foto Nota Lama", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = "Tersimpan dari pencatatan sebelumnya",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(onClick = { receiptPhotoBase64 = "" }) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus foto nota lama", tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
                         }
                     }
                 }
             }
 
             if (validationError != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = validationError ?: "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error
-                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.expenseContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = validationError ?: "",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = palette.expenseText,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
-
-            val saveButtonColor = if (selectedType == TransactionType.PEMASUKAN) palette.income else MaterialTheme.colorScheme.primary
-            Button(
-                onClick = {
-                    val netToSave = if (isMakolSelected) computedNetAmount else grossAmount
-                    if (grossAmount <= 0L || netToSave <= 0L) {
-                        validationError = "Nominal bersih harus lebih dari Rp 0"
-                        return@Button
-                    }
-                    val uploadedLampiranIds = lampiranItems
-                        .filter { it.status == LampiranItemStatus.UPLOADED }
-                        .mapNotNull { it.uploadedId }
-                        .distinct()
-                        .take(3)
-                    onSave(
-                        editingTransaction?.id,
-                        selectedType,
-                        netToSave,
-                        grossAmount,
-                        computedPlatformFee,
-                        if (isMakolSelected) selectedPlatform else "",
-                        if (isMakolSelected) feeInputMode else FeeInputMode.NONE,
-                        if (isMakolSelected) feeValue else 0L,
-                        selectedCategory,
-                        selectedPayment,
-                        note,
-                        receiptPhotoBase64,
-                        uploadedLampiranIds,
-                        dateKey
-                    )
-                },
-                enabled = !isSaving,
+            // Tombol Simpan gradasi menonjol
+            Surface(
                 shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = saveButtonColor,
-                    contentColor = PutihBersih
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                color = headerStart,
+                shadowElevation = if (lowPower || isSaving) 0.dp else 4.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 58.dp)
+                    .heightIn(min = 56.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(enabled = !isSaving) {
+                        val netToSave = if (isMakolSelected) computedNetAmount else grossAmount
+                        if (grossAmount <= 0L || netToSave <= 0L) {
+                            validationError = "Nominal bersih harus lebih dari Rp 0"
+                            return@clickable
+                        }
+                        val uploadedLampiranIds = lampiranItems
+                            .filter { it.status == LampiranItemStatus.UPLOADED }
+                            .mapNotNull { it.uploadedId }
+                            .distinct()
+                            .take(3)
+                        onSave(
+                            editingTransaction?.id,
+                            selectedType,
+                            netToSave,
+                            grossAmount,
+                            computedPlatformFee,
+                            if (isMakolSelected) selectedPlatform else "",
+                            if (isMakolSelected) feeInputMode else FeeInputMode.NONE,
+                            if (isMakolSelected) feeValue else 0L,
+                            selectedCategory,
+                            selectedPayment,
+                            note,
+                            receiptPhotoBase64,
+                            uploadedLampiranIds,
+                            dateKey
+                        )
+                    }
                     .testTag("save_transaction_button")
             ) {
-                if (isSaving) {
-                    CircularProgressIndicator(color = PutihBersih, modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Menyimpan...", style = MaterialTheme.typography.titleMedium)
-                } else {
-                    val label = if (editingTransaction == null) {
-                        "SIMPAN ${selectedType.label.uppercase()}"
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                if (isSaving) listOf(headerStart.copy(alpha = 0.7f), headerEnd.copy(alpha = 0.7f))
+                                else listOf(headerStart, headerEnd)
+                            )
+                        )
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (isSaving) {
+                        CircularProgressIndicator(color = PutihBersih, modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Menyimpan...",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = PutihBersih
+                        )
                     } else {
-                        "SIMPAN PERUBAHAN"
+                        Icon(
+                            imageVector = Icons.Outlined.Check,
+                            contentDescription = null,
+                            tint = PutihBersih,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        val label = if (editingTransaction == null) {
+                            "SIMPAN ${selectedType.label.uppercase()}"
+                        } else {
+                            "SIMPAN PERUBAHAN"
+                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = PutihBersih
+                        )
                     }
-                    Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                 }
             }
         }
