@@ -59,47 +59,47 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
-// Warung Nyanyak signature warm palette (merah marun, merah bata, terakota, emas lembut, krem, hijau daun)
+// Warung Nyanyak signature warm heritage palette (marun dalam, merah bata elegan, terakota, emas sampanye, krem sutra, hijau zamrud)
 object NyanyakPalette {
-    val HeaderMaroonTop = Color(0xFF7F1F1C)
-    val HeaderBrickMid = Color(0xFFB3342F)
-    val HeaderGoldBottom = Color(0xFFE3B04B)
-    val DarkHeaderMaroonTop = Color(0xFF3A100F)
-    val DarkHeaderBrickMid = Color(0xFF6E1F1B)
-    val DarkHeaderGoldBottom = Color(0xFF8A6A2C)
-    val CreamBackground = Color(0xFFFAF6F0)
+    val HeaderMaroonTop = Color(0xFF721A18)
+    val HeaderBrickMid = Color(0xFFAB2F2A)
+    val HeaderGoldBottom = Color(0xFFE4B450)
+    val DarkHeaderMaroonTop = Color(0xFF300C0B)
+    val DarkHeaderBrickMid = Color(0xFF631916)
+    val DarkHeaderGoldBottom = Color(0xFF8C6B29)
+    val CreamBackground = Color(0xFFFAF5EE)
     val CardWhite = Color(0xFFFFFFFF)
-    val CardDark = Color(0xFF261F1D)
-    val InkLight = Color(0xFF2B2220)
-    val InkDark = Color(0xFFF4ECE6)
-    val MutedBrown = Color(0xFF756864)
-    val MutedBrownDark = Color(0xFFB5A69E)
-    val CreamIconBg = Color(0xFFF6EFE6)
-    val DarkIconBg = Color(0xFF3A302C)
-    val DividerWarm = Color(0xFFEBE3DA)
-    val DividerDark = Color(0xFF3B302C)
-    val BrickRed = Color(0xFFB3342F)
-    val Terracotta = Color(0xFFD9593D)
-    val SoftGold = Color(0xFFE3B04B)
-    val LeafGreen = Color(0xFF2F8F6B)
-    val LeafGreenBright = Color(0xFF4FB286)
+    val CardDark = Color(0xFF221B19)
+    val InkLight = Color(0xFF241A18)
+    val InkDark = Color(0xFFF5EDE7)
+    val MutedBrown = Color(0xFF6F605A)
+    val MutedBrownDark = Color(0xFFB6A69D)
+    val CreamIconBg = Color(0xFFF5EDE2)
+    val DarkIconBg = Color(0xFF352B27)
+    val DividerWarm = Color(0xFFE8DDD1)
+    val DividerDark = Color(0xFF3A2F2B)
+    val BrickRed = Color(0xFFAB2F2A)
+    val Terracotta = Color(0xFFCA4F33)
+    val SoftGold = Color(0xFFE4B450)
+    val LeafGreen = Color(0xFF237D5B)
+    val LeafGreenBright = Color(0xFF47B388)
     val LeafGreenDarkText = Color(0xFF6EE7B7)
-    val KeluarLight = Color(0xFFC24A30)
+    val KeluarLight = Color(0xFFB8452A)
     val KeluarDark = Color(0xFFFDBA74)
-    val NegativeLight = Color(0xFFC62828)
+    val NegativeLight = Color(0xFFB72121)
     val NegativeDark = Color(0xFFFCA5A5)
-    val BellDotRed = Color(0xFFFF5A4F)
-    val DarkBackground = Color(0xFF1A1412)
-    val GoldBadgeBg = Color(0xFFF3DFAF)
-    val GoldBadgeBgDark = Color(0xFF4A3820)
+    val BellDotRed = Color(0xFFFF5247)
+    val DarkBackground = Color(0xFF161110)
+    val GoldBadgeBg = Color(0xFFF6E3B6)
+    val GoldBadgeBgDark = Color(0xFF4A381D)
 
     val HeroCardShape = RoundedCornerShape(
-        topStart = 32.dp,
+        topStart = 28.dp,
         topEnd = 24.dp,
         bottomEnd = 24.dp,
         bottomStart = 24.dp
     )
-    val StandardCardShape = RoundedCornerShape(24.dp)
+    val StandardCardShape = RoundedCornerShape(22.dp)
 }
 
 data class WaveCardColors(
@@ -138,16 +138,16 @@ fun rememberWaveCardColors(isDark: Boolean): WaveCardColors {
                 muted = NyanyakPalette.MutedBrownDark,
                 iconBg = NyanyakPalette.DarkIconBg,
                 divider = NyanyakPalette.DividerDark,
-                border = Color(0xFF3F332F),
+                border = Color(0xFF3E322D),
                 incomeText = NyanyakPalette.LeafGreenDarkText,
                 expenseText = NyanyakPalette.KeluarDark,
                 negativeText = NyanyakPalette.NegativeDark,
                 accentGold = accent,
                 accentBrick = primary,
                 shadowElevation = if (lowPower) 0.dp else 3.dp,
-                headerTop = com.example.model.ThemeColorMath.darken(primary, 0.55f),
+                headerTop = com.example.model.ThemeColorMath.darken(primary, 0.58f),
                 headerMid = primaryDark,
-                headerBottom = com.example.model.ThemeColorMath.darken(accent, 0.35f),
+                headerBottom = com.example.model.ThemeColorMath.darken(accent, 0.38f),
                 screenBg = NyanyakPalette.DarkBackground
             )
         } else {
@@ -158,16 +158,16 @@ fun rememberWaveCardColors(isDark: Boolean): WaveCardColors {
                 muted = NyanyakPalette.MutedBrown,
                 iconBg = NyanyakPalette.CreamIconBg,
                 divider = NyanyakPalette.DividerWarm,
-                border = NyanyakPalette.DividerWarm.copy(alpha = 0.85f),
+                border = NyanyakPalette.DividerWarm.copy(alpha = 0.72f),
                 incomeText = NyanyakPalette.LeafGreen,
                 expenseText = NyanyakPalette.KeluarLight,
                 negativeText = NyanyakPalette.NegativeLight,
                 accentGold = accent,
                 accentBrick = primary,
-                shadowElevation = if (lowPower) 0.dp else 6.dp,
+                shadowElevation = if (lowPower) 0.dp else 5.dp,
                 headerTop = primaryDark,
                 headerMid = primary,
-                headerBottom = accent,
+                headerBottom = com.example.model.ThemeColorMath.blend(primary, accent, 0.72f),
                 screenBg = NyanyakPalette.CreamBackground
             )
         }
@@ -428,7 +428,7 @@ fun WaveSurfaceCard(
     Surface(
         shape = shape,
         color = colors.cardBg,
-        border = BorderStroke(1.dp, colors.border),
+        border = BorderStroke(0.8.dp, colors.border),
         shadowElevation = colors.shadowElevation,
         modifier = modifier
             .fillMaxWidth()
@@ -438,6 +438,24 @@ fun WaveSurfaceCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .drawWithCache {
+                    val sheen = Brush.verticalGradient(
+                        colors = if (colors.isDark) {
+                            listOf(
+                                Color.White.copy(alpha = 0.03f),
+                                Color.Transparent
+                            )
+                        } else {
+                            listOf(
+                                Color.White,
+                                colors.screenBg.copy(alpha = 0.28f)
+                            )
+                        }
+                    )
+                    onDrawBehind {
+                        drawRect(brush = sheen)
+                    }
+                }
                 .then(clickMod)
         ) {
             WaveRibbonDecoration(

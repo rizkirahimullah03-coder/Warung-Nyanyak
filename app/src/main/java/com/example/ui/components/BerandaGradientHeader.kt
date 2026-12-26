@@ -108,25 +108,31 @@ fun BerandaGradientHeaderContent(
                 modifier = Modifier.weight(1f)
             ) {
                 if (state.onOpenDrawer != null) {
-                    IconButton(
-                        onClick = state.onOpenDrawer,
-                        modifier = Modifier.testTag("open_side_drawer_button")
+                    Surface(
+                        shape = CircleShape,
+                        color = onHeaderFg.copy(alpha = 0.14f),
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Menu,
-                            contentDescription = "Buka menu samping",
-                            tint = onHeaderFg,
-                            modifier = Modifier.size(26.dp)
-                        )
+                        IconButton(
+                            onClick = state.onOpenDrawer,
+                            modifier = Modifier.testTag("open_side_drawer_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Menu,
+                                contentDescription = "Buka menu samping",
+                                tint = onHeaderFg,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(13.dp),
                     color = PutihBersih,
-                    shadowElevation = 2.dp,
-                    border = BorderStroke(1.dp, com.example.ui.theme.LocalWarungColors.current.goldAccent.copy(alpha = 0.7f)),
+                    shadowElevation = 3.dp,
+                    border = BorderStroke(1.2.dp, com.example.ui.theme.LocalWarungColors.current.goldAccent.copy(alpha = 0.85f)),
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .testTag("topbar_warung_logo")
                 ) {
                     Image(
@@ -136,15 +142,16 @@ fun BerandaGradientHeaderContent(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(3.dp)
-                            .clip(RoundedCornerShape(9.dp))
+                            .clip(RoundedCornerShape(10.dp))
                     )
                 }
 
                 Text(
                     text = "Warung Nyanyak",
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontSize = 18.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.3).sp
                     ),
                     color = onHeaderFg,
                     maxLines = 1,
@@ -154,48 +161,58 @@ fun BerandaGradientHeaderContent(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(0.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (state.showBell) {
-                    IconButton(
-                        onClick = state.onOpenNotifications,
-                        modifier = Modifier.testTag("open_notifications_button")
+                    Surface(
+                        shape = CircleShape,
+                        color = onHeaderFg.copy(alpha = 0.14f)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.Notifications,
-                                contentDescription = if (state.unreadNotificationCount > 0) {
-                                    "Notifikasi (${state.unreadNotificationCount} belum dibaca)"
-                                } else {
-                                    "Notifikasi"
-                                },
-                                tint = onHeaderFg,
-                                modifier = Modifier.size(25.dp)
-                            )
-                            if (state.unreadNotificationCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(NyanyakPalette.BellDotRed)
-                                        .border(1.5.dp, PutihBersih, CircleShape)
+                        IconButton(
+                            onClick = state.onOpenNotifications,
+                            modifier = Modifier.testTag("open_notifications_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Notifications,
+                                    contentDescription = if (state.unreadNotificationCount > 0) {
+                                        "Notifikasi (${state.unreadNotificationCount} belum dibaca)"
+                                    } else {
+                                        "Notifikasi"
+                                    },
+                                    tint = onHeaderFg,
+                                    modifier = Modifier.size(22.dp)
                                 )
+                                if (state.unreadNotificationCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(NyanyakPalette.BellDotRed)
+                                            .border(1.5.dp, PutihBersih, CircleShape)
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                IconButton(
-                    onClick = state.onExitAction,
-                    modifier = Modifier.testTag(state.exitTestTag)
+                Surface(
+                    shape = CircleShape,
+                    color = onHeaderFg.copy(alpha = 0.14f)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.Logout,
-                        contentDescription = state.exitContentDescription,
-                        tint = onHeaderFg,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    IconButton(
+                        onClick = state.onExitAction,
+                        modifier = Modifier.testTag(state.exitTestTag)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.Logout,
+                            contentDescription = state.exitContentDescription,
+                            tint = onHeaderFg,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                 }
             }
         }
@@ -208,9 +225,15 @@ fun BerandaGradientHeaderContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(onHeaderFg.copy(alpha = 0.10f))
+                    .border(
+                        width = 0.8.dp,
+                        color = onHeaderFg.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(16.dp)
+                    )
                     .clickable(enabled = state.canSwitchBranch) { showBranchMenu = true }
-                    .padding(vertical = 4.dp, horizontal = 2.dp)
+                    .padding(vertical = 8.dp, horizontal = 10.dp)
                     .testTag("header_branch_switcher")
             ) {
                 ProfileAvatarCircle(
@@ -226,8 +249,9 @@ fun BerandaGradientHeaderContent(
                         Text(
                             text = state.userDisplayName.ifBlank { state.roleLabel },
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.2).sp
                             ),
                             color = onHeaderFg,
                             maxLines = 1,
@@ -245,10 +269,10 @@ fun BerandaGradientHeaderContent(
                         Text(
                             text = "${state.roleLabel} • ${state.branchLabel}",
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             ),
-                            color = onHeaderFg.copy(alpha = 0.86f),
+                            color = onHeaderFg.copy(alpha = 0.88f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -256,7 +280,7 @@ fun BerandaGradientHeaderContent(
                             Icon(
                                 imageVector = Icons.Outlined.KeyboardArrowDown,
                                 contentDescription = "Pilih cabang",
-                                tint = onHeaderFg.copy(alpha = 0.86f),
+                                tint = onHeaderFg.copy(alpha = 0.88f),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -365,10 +389,16 @@ private fun ProfileAvatarCircle(
 
 @Composable
 private fun InitialAvatarFallback(initial: String) {
+    val gold = com.example.ui.theme.LocalWarungColors.current.goldAccent
+    val goldDeep = remember(gold) { com.example.model.ThemeColorMath.darken(gold, 0.18f) }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(NyanyakPalette.SoftGold),
+            .background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    colors = listOf(gold, goldDeep)
+                )
+            ),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -377,7 +407,7 @@ private fun InitialAvatarFallback(initial: String) {
                 fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold
             ),
-            color = Color(0xFF4A1816)
+            color = com.example.model.ThemeColorMath.pickOnColor(gold)
         )
     }
 }

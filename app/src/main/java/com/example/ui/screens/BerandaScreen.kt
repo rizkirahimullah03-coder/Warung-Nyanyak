@@ -174,13 +174,14 @@ fun BerandaScreen(
             .background(waveColors.screenBg)
     ) {
         if (headerState != null) {
-            // Gradasi penuh warna menutupi status bar sampai belakang separuh atas kartu pertama
+            // Gradasi penuh melengkung halus menutupi status bar sampai belakang separuh atas kartu pertama
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
                         translationY = -headerScrollOffsetPx.toFloat()
                     }
+                    .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
@@ -195,7 +196,7 @@ fun BerandaScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .height(238.dp)
+                        .height(242.dp)
                 )
             }
         }
@@ -561,16 +562,30 @@ fun BerandaScreen(
         if (!(userRole == UserRole.CEO && isAllCabangSelected && cabangList.size > 1)) {
             item {
                 Card(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = palette.goldContainer.copy(alpha = if (palette.isDark) 0.35f else 0.55f)
+                        containerColor = MaterialTheme.colorScheme.surface
                     ),
-                    border = BorderStroke(1.2.dp, palette.goldAccent),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.65f)),
+                    elevation = CardDefaults.cardElevation(
+                        defaultElevation = if (com.example.ui.theme.LocalLowPowerMode.current) 0.dp else 3.dp
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("uang_laci_card")
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        palette.goldContainer.copy(alpha = if (palette.isDark) 0.42f else 0.72f),
+                                        MaterialTheme.colorScheme.surface
+                                    )
+                                )
+                            )
+                    ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -752,6 +767,7 @@ fun BerandaScreen(
                                 Text("Buka Tutup Kas Hari Ini")
                             }
                         }
+                    }
                     }
                 }
             }
@@ -1101,32 +1117,41 @@ private fun KpiMetricCard(
 ) {
     val baseModifier = if (onClick != null) {
         modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
     } else {
         modifier
     }
+    val lowPower = com.example.ui.theme.LocalLowPowerMode.current
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        shadowElevation = 1.dp,
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
+        shadowElevation = if (lowPower) 0.dp else 2.dp,
         modifier = baseModifier.testTag(testTag)
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -1139,7 +1164,8 @@ private fun KpiMetricCard(
                 text = value,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp
+                    fontSize = 15.5.sp,
+                    letterSpacing = (-0.2).sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -1170,22 +1196,23 @@ private fun WalletBalanceRow(
     val badgeTint = if (highlightGold) palette.gold else MaterialTheme.colorScheme.primary
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Surface(
                     color = badgeBg,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.size(34.dp)
+                    shape = RoundedCornerShape(11.dp),
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(icon, contentDescription = null, tint = badgeTint, modifier = Modifier.size(18.dp))
@@ -1194,7 +1221,7 @@ private fun WalletBalanceRow(
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1224,14 +1251,15 @@ private fun QuickShortcutButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lowPower = com.example.ui.theme.LocalLowPowerMode.current
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        shadowElevation = 1.dp,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.72f)),
+        shadowElevation = if (lowPower) 0.dp else 2.dp,
         modifier = modifier
-            .heightIn(min = 60.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .heightIn(min = 68.dp)
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
     ) {
         Column(
@@ -1239,8 +1267,16 @@ private fun QuickShortcutButton(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-            Spacer(modifier = Modifier.height(5.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(11.dp),
+                modifier = Modifier.size(34.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -1262,31 +1298,32 @@ private fun TodayStatCard(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
+    val lowPower = com.example.ui.theme.LocalLowPowerMode.current
     val bgColor = if (isIncome) palette.incomeContainer else palette.expenseContainer
     val textColor = if (isIncome) palette.incomeText else palette.expenseText
     val iconTint = if (isIncome) palette.income else palette.expense
     val icon = if (isIncome) Icons.AutoMirrored.Outlined.TrendingUp else Icons.AutoMirrored.Outlined.TrendingDown
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(0.9.dp, iconTint.copy(alpha = 0.22f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (lowPower) 0.dp else 3.dp),
         modifier = if (cardTag.isNotEmpty()) modifier.testTag(cardTag) else modifier
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     color = bgColor,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.size(32.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
                             tint = iconTint,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
