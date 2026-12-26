@@ -87,15 +87,21 @@ import com.example.util.Formatters
 
 enum class KelolaSubTab(val label: String) {
     TUTUP_KAS("Tutup Kas"),
+    DAPUR("Dapur"),
+    MEJA("Meja & Bill"),
     PESANAN_TERJADWAL("Pesanan Terjadwal"),
     BON_FAKTUR("Bon / Faktur"),
     UANG_LACI("Uang Laci"),
     MENU_PRODUK("Menu Produk"),
+    RESEP("Resep & HPP"),
+    PEMBELIAN("Pembelian"),
     PELANGGAN("Pelanggan"),
     SUPPLIER("Supplier"),
     STOK("Stok (Gudang)"),
     RETUR("Retur"),
     DISKON("Diskon"),
+    LABA_RUGI("Laba Rugi"),
+    PEMBATALAN_DISKON("Batal & Diskon"),
     KASBON("Kasbon & Utang"),
     PINDAH_PRIBADI("Pindah & Cairkan"),
     KATEGORI("Kategori & Platform"),
@@ -316,19 +322,35 @@ fun KelolaScreen(
     discounts: List<DiscountPromo> = emptyList(),
     onSaveDiscount: (DiscountPromo?, String, DiscountMode, Long, String, String, String, Boolean) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onDeleteDiscount: (String) -> Unit = {},
+    dapurContent: (@Composable () -> Unit)? = null,
+    mejaContent: (@Composable () -> Unit)? = null,
+    resepContent: (@Composable () -> Unit)? = null,
+    pembelianContent: (@Composable () -> Unit)? = null,
+    labaRugiContent: (@Composable () -> Unit)? = null,
+    pembatalanDiskonContent: (@Composable () -> Unit)? = null,
+    pengaturanExtraContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val allowedTabs = remember(userRole) {
         KelolaSubTab.entries.filter { tab ->
             when (tab) {
-                KelolaSubTab.TUTUP_KAS, KelolaSubTab.PESANAN_TERJADWAL, KelolaSubTab.BON_FAKTUR, KelolaSubTab.UANG_LACI -> true
+                KelolaSubTab.TUTUP_KAS,
+                KelolaSubTab.DAPUR,
+                KelolaSubTab.MEJA,
+                KelolaSubTab.PESANAN_TERJADWAL,
+                KelolaSubTab.BON_FAKTUR,
+                KelolaSubTab.UANG_LACI -> true
                 KelolaSubTab.KASBON, KelolaSubTab.PINDAH_PRIBADI -> userRole.canManageDebtsAndTransfers
                 KelolaSubTab.MENU_PRODUK,
+                KelolaSubTab.RESEP,
+                KelolaSubTab.PEMBELIAN,
                 KelolaSubTab.PELANGGAN,
                 KelolaSubTab.SUPPLIER,
                 KelolaSubTab.STOK,
                 KelolaSubTab.RETUR,
                 KelolaSubTab.DISKON,
+                KelolaSubTab.LABA_RUGI,
+                KelolaSubTab.PEMBATALAN_DISKON,
                 KelolaSubTab.KATEGORI,
                 KelolaSubTab.PENGATURAN -> userRole.canManageCategoriesAndPlatforms
                 KelolaSubTab.LOG_AKTIVITAS -> userRole.canViewActivityLogs
@@ -633,6 +655,18 @@ fun KelolaScreen(
                 onDelete = onDeleteDiscount
             )
 
+            KelolaSubTab.DAPUR -> dapurContent?.invoke()
+
+            KelolaSubTab.MEJA -> mejaContent?.invoke()
+
+            KelolaSubTab.RESEP -> resepContent?.invoke()
+
+            KelolaSubTab.PEMBELIAN -> pembelianContent?.invoke()
+
+            KelolaSubTab.LABA_RUGI -> labaRugiContent?.invoke()
+
+            KelolaSubTab.PEMBATALAN_DISKON -> pembatalanDiskonContent?.invoke()
+
             KelolaSubTab.LOG_AKTIVITAS -> ActivityLogsSection(logs = activityLogs)
 
             KelolaSubTab.PENGATURAN -> PengaturanSection(
@@ -649,7 +683,8 @@ fun KelolaScreen(
                 onDownloadBackup = onDownloadBackupJson,
                 onWipeAllData = onWipeAllData,
                 isRebuildingSummaries = isRebuildingSummaries,
-                onRebuildSummaries = onRebuildSummaries
+                onRebuildSummaries = onRebuildSummaries,
+                extraContent = pengaturanExtraContent
             )
         }
     }

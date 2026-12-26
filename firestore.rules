@@ -100,7 +100,15 @@ service cloud.firestore {
                         ? docId.replace('^makol_fees_', '')
                         : (docId.matches('^app_theme_.+$')
                             ? docId.replace('^app_theme_', '')
-                            : '')))));
+                            : (docId.matches('^billing_.+$')
+                                ? docId.replace('^billing_', '')
+                                : (docId.matches('^target_.+$')
+                                    ? docId.replace('^target_', '')
+                                    : (docId.matches('^approval_policy_.+$')
+                                        ? docId.replace('^approval_policy_', '')
+                                        : (docId.matches('^backup_status_.+$')
+                                            ? docId.replace('^backup_status_', '')
+                                            : '')))))))));
     }
 
     function isJakartaToday(dateKey) {
@@ -262,12 +270,12 @@ service cloud.firestore {
       return d.warungId == 'warung_nyanyak' &&
              (!('cabangId' in d) || isValidCabangId(d.cabangId)) &&
              (!('cabangName' in d) || (d.cabangName is string && d.cabangName.size() <= 60)) &&
-             d.kind in ['NEW_TX', 'EDIT_TX', 'DELETE_TX', 'RESTORE_TX', 'DEBT_DUE', 'CASH_CLOSING_DIFF', 'SCHEDULED_ORDER_REMINDER'] &&
+             d.kind in ['NEW_TX', 'EDIT_TX', 'DELETE_TX', 'RESTORE_TX', 'DEBT_DUE', 'CASH_CLOSING_DIFF', 'SCHEDULED_ORDER_REMINDER', 'LOW_STOCK', 'DAILY_DIGEST'] &&
              d.title is string && d.title.size() <= 80 &&
              d.prefixText is string && d.prefixText.size() <= 160 &&
              d.amount is int && d.amount >= 0 && d.amount <= 100000000000 &&
              d.suffixText is string && d.suffixText.size() <= 200 &&
-             d.targetKind in ['TRANSACTION', 'DEBT', 'CASH_CLOSING', 'SCHEDULED_ORDER'] &&
+             d.targetKind in ['TRANSACTION', 'DEBT', 'CASH_CLOSING', 'SCHEDULED_ORDER', 'STOCK', 'SUMMARY'] &&
              d.targetId is string && d.targetId.size() <= 128 &&
              d.actorEmail is string &&
              d.actorName is string &&
@@ -1044,7 +1052,11 @@ service cloud.firestore {
                                  ((docId == 'drawer_float' || docId.matches('^drawer_float_.+$')) && isValidDrawerFloat(incoming())) ||
                                  ((docId == 'bon_bank' || docId.matches('^bon_bank_.+$')) && isValidBonBankSetting(incoming())) ||
                                  ((docId == 'makol_fees' || docId.matches('^makol_fees_.+$')) && isValidMakolFeeSetting(incoming())) ||
-                                 ((docId == 'app_theme' || docId.matches('^app_theme_.+$')) && isValidAppThemeSetting(incoming()))
+                                 ((docId == 'app_theme' || docId.matches('^app_theme_.+$')) && isValidAppThemeSetting(incoming())) ||
+                                 (docId.matches('^billing_.+$') && incoming().warungId == 'warung_nyanyak') ||
+                                 (docId.matches('^target_.+$') && incoming().warungId == 'warung_nyanyak') ||
+                                 (docId.matches('^approval_policy_.+$') && incoming().warungId == 'warung_nyanyak') ||
+                                 (docId.matches('^backup_status_.+$') && incoming().warungId == 'warung_nyanyak')
                                );
       allow delete: if (docId == 'qris' || docId.matches('^qris_.+$') || docId == 'app_theme' || docId.matches('^app_theme_.+$')) &&
                        (activeRole() == 'CEO' ||
@@ -1273,11 +1285,20 @@ service cloud.firestore {
     }
 
     match /stok_gudang/{stockId} {
-      allow get, list: if hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing()));
-      allow create, update: if isValidId(stockId) &&
-                               incoming().warungId == 'warung_nyanyak' &&
-                               hasRoleAndCabang(['CEO', 'OWNER'], docCabang(incoming())) &&
-                               incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 100;
+      allow get, list: if hasRoleAndCabang(['CEO', 'OWNER', 'STAF'], docCabang(existing()));
+      allow create: if isValidId(stockId) &&
+                       incoming().warungId == 'warung_nyanyak' &&
+                       hasRoleAndCabang(['CEO', 'OWNER'], docCabang(incoming())) &&
+                       incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 100;
+      allow update: if isValidId(stockId) &&
+                       incoming().warungId == 'warung_nyanyak' &&
+                       incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 100 &&
+                       (
+                         hasRoleAndCabang(['CEO', 'OWNER'], docCabang(incoming())) ||
+                         (hasRoleAndCabang(['STAF'], docCabang(existing())) &&
+                          incoming().cabangId == existing().cabangId &&
+                          incoming().name == existing().name)
+                       );
       allow delete: if isValidId(stockId) &&
                        hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing()));
     }
@@ -1302,6 +1323,83 @@ service cloud.firestore {
                                incoming().mode in ['', 'NOMINAL', 'PERSEN'];
       allow delete: if isValidId(promoId) &&
                        hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing()));
+    }
+
+    match /tiket_dapur/{ticketId} {
+      allow get, list: if hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing())) ||
+                          (hasRoleAndCabang(['STAF'], docCabang(existing())) &&
+                           isJakartaToday(existing().dateKey));
+      allow create, update: if isValidId(ticketId) &&
+                               incoming().warungId == 'warung_nyanyak' &&
+                               hasRoleAndCabang(['CEO', 'OWNER', 'STAF'], docCabang(incoming())) &&
+                               incoming().status in ['BARU', 'DIMASAK', 'SIAP'] &&
+                               data_date_ok(incoming().dateKey);
+      allow delete: if isValidId(ticketId) &&
+                       hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing()));
+    }
+
+    match /antrian_dapur_counter/{counterId} {
+      allow get: if isValidId(counterId) &&
+                    (resource == null && activeRole() in ['CEO', 'OWNER', 'STAF'] ||
+                     hasRoleAndCabang(['CEO', 'OWNER', 'STAF'], docCabang(existing())));
+      allow list: if false;
+      allow create, update: if isValidId(counterId) &&
+                               incoming().warungId == 'warung_nyanyak' &&
+                               hasRoleAndCabang(['CEO', 'OWNER', 'STAF'], docCabang(incoming())) &&
+                               incoming().lastSeq is int && incoming().lastSeq >= 1;
+      allow delete: if activeRole() == 'CEO' && isValidId(counterId);
+    }
+
+    match /meja_warung/{tableId} {
+      allow get, list: if hasRoleAndCabang(['CEO', 'OWNER', 'STAF'], docCabang(existing()));
+      allow create: if isValidId(tableId) &&
+                       incoming().warungId == 'warung_nyanyak' &&
+                       hasRoleAndCabang(['CEO', 'OWNER'], docCabang(incoming())) &&
+                       incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 40;
+      allow update: if isValidId(tableId) &&
+                       incoming().warungId == 'warung_nyanyak' &&
+                       hasRoleAndCabang(['CEO', 'OWNER', 'STAF'], docCabang(existing())) &&
+                       incoming().status in ['KOSONG', 'TERISI'];
+      allow delete: if isValidId(tableId) &&
+                       hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing()));
+    }
+
+    match /bill_terbuka/{billId} {
+      allow get, list: if hasRoleAndCabang(['CEO', 'OWNER', 'STAF'], docCabang(existing()));
+      allow create, update: if isValidId(billId) &&
+                               incoming().warungId == 'warung_nyanyak' &&
+                               hasRoleAndCabang(['CEO', 'OWNER', 'STAF'], docCabang(incoming())) &&
+                               incoming().status in ['OPEN', 'PAID', 'CANCELLED'];
+      allow delete: if isValidId(billId) &&
+                       hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing()));
+    }
+
+    match /approval_audit_logs/{logId} {
+      allow get, list: if hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing()));
+      allow create: if isValidId(logId) &&
+                       incoming().warungId == 'warung_nyanyak' &&
+                       hasRoleAndCabang(['CEO', 'OWNER', 'STAF'], docCabang(incoming())) &&
+                       incoming().actionKind in ['BATAL_PESANAN', 'RETUR', 'HAPUS_ITEM_DAPUR', 'DISKON_BESAR'];
+      allow update: if false;
+      allow delete: if activeRole() == 'CEO' && isValidId(logId);
+    }
+
+    match /resep_menu/{menuId} {
+      allow get, list: if activeRole() in ['CEO', 'OWNER', 'STAF'];
+      allow create, update: if isValidId(menuId) &&
+                               incoming().warungId == 'warung_nyanyak' &&
+                               activeRole() in ['CEO', 'OWNER'];
+      allow delete: if isValidId(menuId) && activeRole() in ['CEO', 'OWNER'];
+    }
+
+    match /pembelian_bahan/{purchaseId} {
+      allow get, list: if hasRoleAndCabang(['CEO', 'OWNER'], docCabang(existing()));
+      allow create: if isValidId(purchaseId) &&
+                       incoming().warungId == 'warung_nyanyak' &&
+                       hasRoleAndCabang(['CEO', 'OWNER'], docCabang(incoming())) &&
+                       incoming().totalPrice is int && incoming().totalPrice >= 0;
+      allow update: if false;
+      allow delete: if activeRole() == 'CEO' && isValidId(purchaseId);
     }
   }
 }

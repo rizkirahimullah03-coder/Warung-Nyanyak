@@ -174,6 +174,8 @@ object NotificationHelper {
             NotificationKind.DEBT_DUE -> sp.getBoolean(KEY_ENABLE_DEBT_DUE, true)
             NotificationKind.CASH_CLOSING_DIFF -> sp.getBoolean(KEY_ENABLE_CASH_DIFF, true)
             NotificationKind.SCHEDULED_ORDER_REMINDER -> sp.getBoolean(KEY_ENABLE_SCHEDULED_ORDER, true)
+            NotificationKind.LOW_STOCK -> sp.getBoolean(KEY_ENABLE_CASH_DIFF, true)
+            NotificationKind.DAILY_DIGEST -> sp.getBoolean(KEY_ENABLE_NEW_TX, true)
         }
     }
 

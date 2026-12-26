@@ -60,6 +60,7 @@ import androidx.compose.material.icons.outlined.RestaurantMenu
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.TableRestaurant
 import androidx.compose.material.icons.outlined.TakeoutDining
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -160,6 +161,10 @@ fun KasirScreen(
     makolActiveQueueCount: Int = 0,
     makolTabContent: (@Composable () -> Unit)? = null,
     onOpenScheduledOrders: (() -> Unit)? = null,
+    onOpenDapur: (() -> Unit)? = null,
+    dapurActiveCount: Int = 0,
+    onOpenMeja: (() -> Unit)? = null,
+    mejaOccupiedCount: Int = 0,
     onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -367,6 +372,56 @@ fun KasirScreen(
                                         tint = PutihBersih,
                                         modifier = Modifier.size(22.dp)
                                     )
+                                }
+                            }
+
+                            if (onOpenDapur != null) {
+                                IconButton(
+                                    onClick = onOpenDapur,
+                                    modifier = Modifier.testTag("kasir_dapur_button")
+                                ) {
+                                    BadgedBox(
+                                        badge = {
+                                            if (dapurActiveCount > 0) {
+                                                Badge(
+                                                    containerColor = NyanyakPalette.BellDotRed,
+                                                    contentColor = PutihBersih
+                                                ) { Text(dapurActiveCount.toString()) }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Restaurant,
+                                            contentDescription = "Layar Dapur",
+                                            tint = PutihBersih,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (onOpenMeja != null) {
+                                IconButton(
+                                    onClick = onOpenMeja,
+                                    modifier = Modifier.testTag("kasir_meja_button")
+                                ) {
+                                    BadgedBox(
+                                        badge = {
+                                            if (mejaOccupiedCount > 0) {
+                                                Badge(
+                                                    containerColor = palette.gold,
+                                                    contentColor = PutihBersih
+                                                ) { Text(mejaOccupiedCount.toString()) }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.TableRestaurant,
+                                            contentDescription = "Meja & Bill Terbuka",
+                                            tint = PutihBersih,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
                                 }
                             }
 

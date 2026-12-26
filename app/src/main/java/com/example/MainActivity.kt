@@ -243,6 +243,26 @@ import com.example.util.ReportExporter
 import com.example.util.ThemeSettingsManager
 import com.example.viewmodel.OperationsViewModel
 import com.example.viewmodel.ScheduledOrderViewModel
+import com.example.messaging.DailyDigestScheduler
+import com.example.model.ApprovalActionKind
+import com.example.model.BillItemLine
+import com.example.model.DailyDigestCalculator
+import com.example.model.KitchenStatus
+import com.example.model.OpenBill
+import com.example.model.OrderStatus
+import com.example.model.TransactionType as TxTypeCheck
+import com.example.ui.screens.ApprovalPinDialog
+import com.example.ui.screens.ApprovalPolicyCard
+import com.example.ui.screens.DapurSection
+import com.example.ui.screens.LabaRugiSection
+import com.example.ui.screens.MejaBillSection
+import com.example.ui.screens.PembatalanDiskonSection
+import com.example.ui.screens.PembelianBahanSection
+import com.example.ui.screens.ResepMenuSection
+import com.example.ui.screens.RestaurantSettingsCard
+import com.example.ui.screens.SalesTargetBerandaCard
+import com.example.util.KitchenTicketPrinter
+import com.example.viewmodel.RestaurantSuiteViewModel
 
 private const val ROUTE_BERANDA = "beranda"
 private const val ROUTE_KASIR = "kasir"
@@ -545,6 +565,9 @@ private fun WarungAuthenticatedShell(
             }
         }
     )
+
+    val suiteViewModel: RestaurantSuiteViewModel = viewModel(key = "suite_$currentUserId")
+    val suiteState by suiteViewModel.uiState.collectAsStateWithLifecycle()
 
     // Otomatis sembunyikan saldo ketika aplikasi ditutup atau masuk background
     // dan tandai status foreground untuk banner notifikasi dalam aplikasi
@@ -929,18 +952,65 @@ private fun WarungAuthenticatedShell(
                 opsViewModel.bindDiscountsForKasir(selectedCabangId)
             }
 
+            var pendingApprovalPrompt by remember {
+                mutableStateOf<Triple<ApprovalActionKind, String, (String) -> Unit>?>(null)
+            }
+
+            LaunchedEffect(selectedCabangId, role, isStaffModeActive) {
+                suiteViewModel.bind(
+                    cabangId = if (selectedCabangId == ALL_CABANG_ID) DEFAULT_CABANG_ID else selectedCabangId,
+                    canManage = !isStaffModeActive && role.canManageCategoriesAndPlatforms
+                )
+            }
+
+            LaunchedEffect(suiteState.message, suiteState.error) {
+                val msg = suiteState.message ?: suiteState.error ?: return@LaunchedEffect
+                snackbarHostState.showSnackbar(msg)
+                suiteViewModel.clearFeedback()
+            }
+
+            LaunchedEffect(suiteState.billingSettings, transactionsState, cashClosings, salesOrders, selectedCabangId, opsThemeSettings.spreadsheetWebhookUrl) {
+                val safeCabang = if (selectedCabangId == ALL_CABANG_ID) DEFAULT_CABANG_ID else selectedCabangId
+                val currentTxList = (transactionsState as? UiState.Success)?.data.orEmpty()
+                val snap = DailyDigestCalculator.build(
+                    dateKey = currentTodayKey,
+                    branchName = selectedCabangLabel,
+                    transactions = currentTxList,
+                    cashClosings = cashClosings,
+                    salesOrders = salesOrders
+                )
+                DailyDigestScheduler.saveSnapshot(
+                    context = context,
+                    snapshot = snap,
+                    cabangId = safeCabang,
+                    cabangName = selectedCabangLabel,
+                    webhookUrl = opsThemeSettings.spreadsheetWebhookUrl
+                )
+                DailyDigestScheduler.syncAlarms(
+                    context = context,
+                    settings = suiteState.billingSettings,
+                    cabangId = safeCabang,
+                    cabangName = selectedCabangLabel,
+                    webhookUrl = opsThemeSettings.spreadsheetWebhookUrl
+                )
+            }
+
             LaunchedEffect(currentRoute, kelolaSubTab, selectedCabangId, role) {
                 if (currentRoute == ROUTE_LAINNYA) {
                     val lazyKey = when (kelolaSubTab) {
                         KelolaSubTab.PELANGGAN -> "PELANGGAN"
                         KelolaSubTab.SUPPLIER -> "SUPPLIER"
-                        KelolaSubTab.STOK -> "STOK"
+                        KelolaSubTab.STOK, KelolaSubTab.RESEP -> "STOK"
+                        KelolaSubTab.PEMBELIAN -> "SUPPLIER"
                         KelolaSubTab.RETUR -> "RETUR"
                         KelolaSubTab.DISKON -> "DISKON"
                         else -> ""
                     }
                     if (lazyKey.isNotEmpty()) {
                         opsViewModel.bindLazyModule(lazyKey, selectedCabangId, role)
+                    }
+                    if (kelolaSubTab == KelolaSubTab.PEMBELIAN) {
+                        opsViewModel.bindLazyModule("STOK", selectedCabangId, role)
                     }
                 }
             }
@@ -1727,6 +1797,8 @@ private fun WarungAuthenticatedShell(
                                                 onOpenKelolaTab = { sub ->
                                                     kelolaSubTab = if (
                                                         isStaffModeActive &&
+                                                        sub != KelolaSubTab.DAPUR &&
+                                                        sub != KelolaSubTab.MEJA &&
                                                         sub != KelolaSubTab.BON_FAKTUR &&
                                                         sub != KelolaSubTab.UANG_LACI &&
                                                         sub != KelolaSubTab.PESANAN_TERJADWAL
@@ -1764,6 +1836,24 @@ private fun WarungAuthenticatedShell(
                                                 headerState = berandaHeaderState,
                                                 todayDateKey = currentTodayKey,
                                                 dashboardKpi = dashboardKpi,
+                                                salesTargetSlot = if (!isStaffModeActive && role.canManageCategoriesAndPlatforms) {
+                                                    {
+                                                        val monthPrefix = currentTodayKey.take(7)
+                                                        val monthlySales = remember(allTransactions, monthPrefix) {
+                                                            allTransactions.filter {
+                                                                !it.softDeleted &&
+                                                                    it.dateKey.startsWith(monthPrefix) &&
+                                                                    it.entryKindEnum == EntryKind.OPERASIONAL &&
+                                                                    it.transactionType == TxTypeCheck.PEMASUKAN
+                                                            }.sumOf { it.amount }
+                                                        }
+                                                        SalesTargetBerandaCard(
+                                                            dailySales = summary.pemasukanHariIni,
+                                                            monthlySales = monthlySales,
+                                                            target = suiteState.targetSettings
+                                                        )
+                                                    }
+                                                } else null,
                                                 labaErrorMessage = labaErrorMessage,
                                                 onRetryLaba = {
                                                     viewModel.retryTodaySummary()
@@ -1915,6 +2005,16 @@ private fun WarungAuthenticatedShell(
                                                         kelolaSubTab = KelolaSubTab.PESANAN_TERJADWAL
                                                         navigateTo(ROUTE_LAINNYA)
                                                     },
+                                                    onOpenDapur = {
+                                                        kelolaSubTab = KelolaSubTab.DAPUR
+                                                        navigateTo(ROUTE_LAINNYA)
+                                                    },
+                                                    dapurActiveCount = suiteState.kitchenTickets.count { it.statusEnum != KitchenStatus.SIAP },
+                                                    onOpenMeja = {
+                                                        kelolaSubTab = KelolaSubTab.MEJA
+                                                        navigateTo(ROUTE_LAINNYA)
+                                                    },
+                                                    mejaOccupiedCount = suiteState.tables.count { it.isOccupied },
                                                     selectedOrderType = selectedKasirOrderType,
                                                     onSelectOrderType = { selectedKasirOrderType = it },
                                                     onUpdateCartQty = posViewModel::updateCartItemQty,
@@ -2100,7 +2200,33 @@ private fun WarungAuthenticatedShell(
                                                         printTarget = PrintTarget.PosReceipt(order)
                                                     },
                                                     onCancelOrReturnPosOrder = { order, targetStatus, reason ->
-                                                        posViewModel.cancelOrReturnOrder(order, targetStatus, reason)
+                                                        val actionKind = if (targetStatus == OrderStatus.RETURNED) {
+                                                            ApprovalActionKind.RETUR
+                                                        } else {
+                                                            ApprovalActionKind.BATAL_PESANAN
+                                                        }
+                                                        val policy = suiteState.approvalPolicy
+                                                        val needsPin = (actionKind == ApprovalActionKind.BATAL_PESANAN && policy.requirePinCancel) ||
+                                                            (actionKind == ApprovalActionKind.RETUR && policy.requirePinReturn)
+                                                        if (needsPin) {
+                                                            pendingApprovalPrompt = Triple(
+                                                                actionKind,
+                                                                "Struk ${order.receiptNumber} • ${Formatters.formatRupiah(order.finalTotal)}"
+                                                            ) { approvedReason ->
+                                                                posViewModel.cancelOrReturnOrder(order, targetStatus, approvedReason)
+                                                                suiteViewModel.logApprovalAction(
+                                                                    actionKind = actionKind,
+                                                                    referenceLabel = order.receiptNumber,
+                                                                    reason = approvedReason,
+                                                                    amount = order.finalTotal,
+                                                                    discountAmount = order.discountAmount,
+                                                                    approverName = status.currentUser.displayName,
+                                                                    approverRole = realRole
+                                                                )
+                                                            }
+                                                        } else {
+                                                            posViewModel.cancelOrReturnOrder(order, targetStatus, reason)
+                                                        }
                                                     },
                                                     onLogBackupDownload = viewModel::logBackupDownload,
                                                     branchLabel = selectedCabangLabel,
@@ -2485,6 +2611,175 @@ private fun WarungAuthenticatedShell(
                                                 },
                                                 onDeleteDiscount = { id ->
                                                     opsViewModel.deleteDiscount(id)
+                                                },
+                                                dapurContent = {
+                                                    DapurSection(
+                                                        tickets = suiteState.kitchenTickets,
+                                                        onAdvanceStatus = { ticket, next ->
+                                                            suiteViewModel.updateKitchenStatus(ticket, next)
+                                                        },
+                                                        onPrintTicket = { ticket ->
+                                                            KitchenTicketPrinter.printKitchenTicket(context, ticket)
+                                                        }
+                                                    )
+                                                },
+                                                mejaContent = {
+                                                    MejaBillSection(
+                                                        userRole = role,
+                                                        tables = suiteState.tables,
+                                                        openBills = suiteState.openBills,
+                                                        menus = menus,
+                                                        onAddTable = { name, cap ->
+                                                            suiteViewModel.addTable(name, cap)
+                                                        },
+                                                        onDeleteTable = { tbl ->
+                                                            suiteViewModel.deleteTable(tbl)
+                                                        },
+                                                        onOpenOrAddItems = { tbl, existingBill, items, cust, phone, note, sendKitchen ->
+                                                            suiteViewModel.openOrAddToTableBill(
+                                                                table = tbl,
+                                                                existingBill = existingBill,
+                                                                cabangName = selectedCabangLabel,
+                                                                newItems = items,
+                                                                customerName = cust,
+                                                                customerPhone = phone,
+                                                                note = note,
+                                                                sendToKitchen = sendKitchen
+                                                            ) { _, ticket ->
+                                                                if (ticket != null && suiteState.billingSettings.autoPrintKitchenTicket) {
+                                                                    KitchenTicketPrinter.printKitchenTicket(context, ticket)
+                                                                }
+                                                            }
+                                                        },
+                                                        onRequestRemoveItem = { bill, line ->
+                                                            if (line.sentToKitchen && suiteState.approvalPolicy.requirePinKitchenDelete) {
+                                                                pendingApprovalPrompt = Triple(
+                                                                    ApprovalActionKind.HAPUS_ITEM_DAPUR,
+                                                                    "${bill.tableName} • ${line.qty}x ${line.menuName}"
+                                                                ) { reason ->
+                                                                    suiteViewModel.removeItemFromBill(bill, line.lineId, status.currentUser.displayName, realRole, reason)
+                                                                }
+                                                            } else {
+                                                                suiteViewModel.removeItemFromBill(bill, line.lineId, status.currentUser.displayName, realRole, "Hapus item")
+                                                            }
+                                                        },
+                                                        onMoveBill = { bill, fromTbl, toTbl ->
+                                                            suiteViewModel.moveBillToTable(bill, fromTbl, toTbl)
+                                                        },
+                                                        onMergeBills = { primary, secondary ->
+                                                            suiteViewModel.mergeBills(primary, secondary)
+                                                        },
+                                                        onPayBill = { bill, method, amount, qtyMap ->
+                                                            suiteViewModel.payOpenBill(
+                                                                bill = bill,
+                                                                paymentMethod = method,
+                                                                amountToPay = amount,
+                                                                qtyByLineId = qtyMap,
+                                                                role = role,
+                                                                stockItems = opsStockItems,
+                                                                menus = menus
+                                                            ) { paidOrder ->
+                                                                justPaidOrder = paidOrder
+                                                            }
+                                                        },
+                                                        onRequestCancelBill = { bill ->
+                                                            if (suiteState.approvalPolicy.requirePinCancel) {
+                                                                pendingApprovalPrompt = Triple(
+                                                                    ApprovalActionKind.BATAL_PESANAN,
+                                                                    "Bill ${bill.tableName} (${bill.queueNumber})"
+                                                                ) { reason ->
+                                                                    suiteViewModel.cancelOpenBill(bill, status.currentUser.displayName, realRole, reason)
+                                                                }
+                                                            } else {
+                                                                suiteViewModel.cancelOpenBill(bill, status.currentUser.displayName, realRole, "Dibatalkan")
+                                                            }
+                                                        },
+                                                        onPrintKitchenTicketForBill = { bill ->
+                                                            suiteViewModel.createKitchenTicket(
+                                                                cabangName = selectedCabangLabel,
+                                                                orderType = OrderType.MAKAN_DI_TEMPAT,
+                                                                tableNumber = bill.tableName,
+                                                                items = bill.parseItems().map { it.toOrderItemLine() },
+                                                                note = bill.note,
+                                                                existingQueueNumber = bill.queueNumber
+                                                            ) { ticket ->
+                                                                KitchenTicketPrinter.printKitchenTicket(context, ticket)
+                                                            }
+                                                        }
+                                                    )
+                                                },
+                                                resepContent = {
+                                                    ResepMenuSection(
+                                                        userRole = role,
+                                                        menus = menus,
+                                                        stockItems = opsStockItems,
+                                                        recipes = suiteState.recipes,
+                                                        onSaveRecipe = { menuId, menuName, ingredients ->
+                                                            suiteViewModel.saveRecipe(menuId, menuName, ingredients, opsStockItems)
+                                                        }
+                                                    )
+                                                },
+                                                pembelianContent = {
+                                                    PembelianBahanSection(
+                                                        userRole = role,
+                                                        suppliers = opsSuppliers,
+                                                        stockItems = opsStockItems,
+                                                        purchases = suiteState.purchases,
+                                                        onRecordPurchase = { supId, supName, stock, qty, price, pm, note ->
+                                                            suiteViewModel.recordPurchase(supId, supName, stock, qty, price, pm, note, role)
+                                                        }
+                                                    )
+                                                },
+                                                labaRugiContent = {
+                                                    LabaRugiSection(
+                                                        userRole = role,
+                                                        branchLabel = selectedCabangLabel,
+                                                        periodTitle = currentTodayKey.take(7),
+                                                        periodSubtitle = selectedCabangLabel,
+                                                        transactions = allTransactions,
+                                                        salesOrders = salesOrders,
+                                                        menuCostsByMenuId = menuCosts,
+                                                        recipes = suiteState.recipes,
+                                                        stockItems = opsStockItems,
+                                                        onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+                                                    )
+                                                },
+                                                pembatalanDiskonContent = {
+                                                    PembatalanDiskonSection(
+                                                        userRole = role,
+                                                        logs = suiteState.auditLogs
+                                                    )
+                                                },
+                                                pengaturanExtraContent = {
+                                                    ApprovalPolicyCard(
+                                                        policy = suiteState.approvalPolicy,
+                                                        isSaving = suiteState.isSaving,
+                                                        onSave = { pinRaw, pct, nom, reqC, reqR, reqK ->
+                                                            suiteViewModel.saveApprovalPolicy(pinRaw, pct, nom, reqC, reqR, reqK)
+                                                        }
+                                                    )
+                                                    RestaurantSettingsCard(
+                                                        billing = suiteState.billingSettings,
+                                                        target = suiteState.targetSettings,
+                                                        backupStatus = suiteState.backupStatus,
+                                                        isSaving = suiteState.isSaving,
+                                                        onSaveBilling = { updated ->
+                                                            suiteViewModel.saveBillingSettings(updated, selectedCabangLabel, opsThemeSettings.spreadsheetWebhookUrl)
+                                                        },
+                                                        onSaveTarget = { daily, monthly ->
+                                                            suiteViewModel.saveTargetSettings(daily, monthly)
+                                                        },
+                                                        onBackupNow = {
+                                                            val snap = DailyDigestCalculator.build(
+                                                                dateKey = currentTodayKey,
+                                                                branchName = selectedCabangLabel,
+                                                                transactions = allTransactions,
+                                                                cashClosings = cashClosings,
+                                                                salesOrders = salesOrders
+                                                            )
+                                                            suiteViewModel.runBackupNow(opsThemeSettings.spreadsheetWebhookUrl, snap)
+                                                        }
+                                                    )
                                                 }
                                             )
                                         }
@@ -2700,6 +2995,14 @@ private fun WarungAuthenticatedShell(
                         }
                         NotificationTargetKind.SCHEDULED_ORDER -> {
                             kelolaSubTab = KelolaSubTab.PESANAN_TERJADWAL
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                        NotificationTargetKind.STOCK -> {
+                            kelolaSubTab = KelolaSubTab.STOK
+                            navigateTo(ROUTE_LAINNYA)
+                        }
+                        NotificationTargetKind.SUMMARY -> {
+                            kelolaSubTab = KelolaSubTab.LABA_RUGI
                             navigateTo(ROUTE_LAINNYA)
                         }
                     }
@@ -2960,6 +3263,25 @@ private fun WarungAuthenticatedShell(
                             onPaid = { paidOrder ->
                                 OrderSuccessSoundPlayer.play(context)
                                 showKasirCartSheet = false
+                                suiteViewModel.recordRecipeDeductionForCheckout(
+                                    cabangName = selectedCabangLabel,
+                                    soldItems = paidOrder.parseItems(),
+                                    stockItems = opsStockItems,
+                                    menus = menus
+                                )
+                                suiteViewModel.createKitchenTicket(
+                                    cabangName = selectedCabangLabel,
+                                    orderType = paidOrder.orderTypeEnum,
+                                    tableNumber = paidOrder.tableNumber,
+                                    items = paidOrder.parseItems(),
+                                    note = paidOrder.note,
+                                    sourceOrderId = paidOrder.id,
+                                    existingQueueNumber = paidOrder.queueNumber
+                                ) { ticket ->
+                                    if (suiteState.billingSettings.autoPrintKitchenTicket) {
+                                        KitchenTicketPrinter.printKitchenTicket(context, ticket)
+                                    }
+                                }
                                 if (PrinterSettingsManager.isAutoPrintEnabled(context)) {
                                     scope.launch {
                                         val printRes = withContext(Dispatchers.IO) {
@@ -3011,7 +3333,33 @@ private fun WarungAuthenticatedShell(
                         }
                     },
                     onCancelOrReturnOrder = { order, targetStatus, reason ->
-                        posViewModel.cancelOrReturnOrder(order, targetStatus, reason)
+                        val actionKind = if (targetStatus == OrderStatus.RETURNED) {
+                            ApprovalActionKind.RETUR
+                        } else {
+                            ApprovalActionKind.BATAL_PESANAN
+                        }
+                        val policy = suiteState.approvalPolicy
+                        val needsPin = (actionKind == ApprovalActionKind.BATAL_PESANAN && policy.requirePinCancel) ||
+                            (actionKind == ApprovalActionKind.RETUR && policy.requirePinReturn)
+                        if (needsPin) {
+                            pendingApprovalPrompt = Triple(
+                                actionKind,
+                                "Struk ${order.receiptNumber} • ${Formatters.formatRupiah(order.finalTotal)}"
+                            ) { approvedReason ->
+                                posViewModel.cancelOrReturnOrder(order, targetStatus, approvedReason)
+                                suiteViewModel.logApprovalAction(
+                                    actionKind = actionKind,
+                                    referenceLabel = order.receiptNumber,
+                                    reason = approvedReason,
+                                    amount = order.finalTotal,
+                                    discountAmount = order.discountAmount,
+                                    approverName = status.currentUser.displayName,
+                                    approverRole = realRole
+                                )
+                            }
+                        } else {
+                            posViewModel.cancelOrReturnOrder(order, targetStatus, reason)
+                        }
                     },
                     onViewOrderLampiran = { order ->
                         viewingOrderLampiran = order
@@ -3209,6 +3557,56 @@ private fun WarungAuthenticatedShell(
                             ) {
                                 Text("Simpan PDF")
                             }
+                            OutlinedButton(
+                                onClick = {
+                                    suiteViewModel.createKitchenTicket(
+                                        cabangName = selectedCabangLabel,
+                                        orderType = order.orderTypeEnum,
+                                        tableNumber = order.tableNumber,
+                                        items = order.parseItems(),
+                                        note = order.note,
+                                        sourceOrderId = order.id,
+                                        existingQueueNumber = order.queueNumber
+                                    ) { ticket ->
+                                        KitchenTicketPrinter.printKitchenTicket(context, ticket)
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = secondaryOutlinedColors(),
+                                border = secondaryOutlinedBorder(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("receipt_print_kitchen_ticket_button")
+                            ) {
+                                Text("Cetak Tiket Dapur")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        try {
+                                            val pdf = withContext(Dispatchers.IO) {
+                                                PrintHelper.generatePosOrderPdf(context, order, PrintPaperFormat.THERMAL_58MM, selectedCabang)
+                                            }
+                                            KitchenTicketPrinter.shareFileToWhatsAppOrChooser(
+                                                context = context,
+                                                file = pdf,
+                                                mimeType = KitchenTicketPrinter.MIME_PDF,
+                                                captionText = "Struk Warung Nyanyak ${order.receiptNumber} - ${Formatters.formatRupiah(order.finalTotal)}"
+                                            )
+                                        } catch (e: Exception) {
+                                            snackbarHostState.showSnackbar("Gagal membagikan struk: ${e.message}")
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = secondaryOutlinedColors(),
+                                border = secondaryOutlinedBorder(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("receipt_share_wa_button")
+                            ) {
+                                Text("Bagikan Struk (WhatsApp)")
+                            }
                             TextButton(
                                 onClick = {
                                     printTarget = PrintTarget.PosReceipt(order)
@@ -3224,6 +3622,19 @@ private fun WarungAuthenticatedShell(
                         TextButton(onClick = { justPaidOrder = null }) {
                             Text("Selesai")
                         }
+                    }
+                )
+            }
+
+            pendingApprovalPrompt?.let { (actionKind, refLabel, onApprovedAction) ->
+                ApprovalPinDialog(
+                    action = actionKind,
+                    referenceLabel = refLabel,
+                    policy = suiteState.approvalPolicy,
+                    onDismiss = { pendingApprovalPrompt = null },
+                    onApproved = { approvedReason ->
+                        pendingApprovalPrompt = null
+                        onApprovedAction(approvedReason)
                     }
                 )
             }

@@ -330,6 +330,8 @@ private fun NotificationCardItem(
         NotificationKind.DEBT_DUE -> Triple(Icons.Outlined.EventBusy, palette.gold, palette.goldContainer)
         NotificationKind.CASH_CLOSING_DIFF -> Triple(Icons.Outlined.Calculate, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
         NotificationKind.SCHEDULED_ORDER_REMINDER -> Triple(Icons.Outlined.EventNote, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
+        NotificationKind.LOW_STOCK -> Triple(Icons.Outlined.Calculate, palette.gold, palette.goldContainer)
+        NotificationKind.DAILY_DIGEST -> Triple(Icons.Outlined.Calculate, palette.incomeText, palette.incomeContainer)
     }
 
     Surface(

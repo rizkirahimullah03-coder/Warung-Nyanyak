@@ -146,6 +146,7 @@ fun BerandaScreen(
     dashboardKpi: DashboardKpiSummary? = null,
     labaErrorMessage: String? = null,
     onRetryLaba: (() -> Unit)? = null,
+    salesTargetSlot: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -820,6 +821,11 @@ fun BerandaScreen(
                         )
                     }
                 }
+            }
+        }
+        if (!isStaf && salesTargetSlot != null) {
+            item(key = "beranda_sales_target_slot") {
+                salesTargetSlot()
             }
         }
 

@@ -48,7 +48,9 @@ data class StockItem(
     val name: String = "",
     val unit: String = "pcs",
     val qty: Int = 0,
+    val qtyDecimal: Double = -1.0,
     val minQty: Int = 5,
+    val unitCost: Long = 0L,
     val menuId: String = "",
     val note: String = "",
     val updatedByEmail: String = "",
@@ -56,7 +58,9 @@ data class StockItem(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    val isLow: Boolean get() = qty <= minQty
+    val effectiveQty: Double get() = if (qtyDecimal >= 0.0) qtyDecimal else qty.toDouble()
+    val isLow: Boolean get() = effectiveQty <= minQty.toDouble()
+    val isDepleted: Boolean get() = effectiveQty <= 0.0
 }
 
 @Keep

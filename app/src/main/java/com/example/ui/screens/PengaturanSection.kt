@@ -79,6 +79,7 @@ fun PengaturanSection(
     onWipeAllData: () -> Unit,
     isRebuildingSummaries: Boolean = false,
     onRebuildSummaries: () -> Unit = {},
+    extraContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (userRole == UserRole.STAF) {
@@ -454,6 +455,13 @@ fun PengaturanSection(
                             }
                         }
                     }
+                }
+            }
+        }
+        if (extraContent != null) {
+            item(key = "pengaturan_extra_restaurant_suite") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    extraContent()
                 }
             }
         }

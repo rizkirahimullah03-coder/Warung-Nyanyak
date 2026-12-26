@@ -675,10 +675,12 @@ enum class NotificationKind(val value: String, val label: String) {
     RESTORE_TX("RESTORE_TX", "Transaksi Dipulihkan"),
     DEBT_DUE("DEBT_DUE", "Kasbon Jatuh Tempo"),
     CASH_CLOSING_DIFF("CASH_CLOSING_DIFF", "Selisih Tutup Kas"),
-    SCHEDULED_ORDER_REMINDER("SCHEDULED_ORDER_REMINDER", "Pengingat Pesanan Terjadwal");
+    SCHEDULED_ORDER_REMINDER("SCHEDULED_ORDER_REMINDER", "Pengingat Pesanan Terjadwal"),
+    LOW_STOCK("LOW_STOCK", "Stok Bahan Menipis"),
+    DAILY_DIGEST("DAILY_DIGEST", "Ringkasan Harian");
 
     val isFinancial: Boolean
-        get() = this != SCHEDULED_ORDER_REMINDER
+        get() = this != SCHEDULED_ORDER_REMINDER && this != LOW_STOCK
 
     companion object {
         fun fromRaw(raw: String): NotificationKind =
@@ -690,7 +692,9 @@ enum class NotificationTargetKind(val value: String) {
     TRANSACTION("TRANSACTION"),
     DEBT("DEBT"),
     CASH_CLOSING("CASH_CLOSING"),
-    SCHEDULED_ORDER("SCHEDULED_ORDER");
+    SCHEDULED_ORDER("SCHEDULED_ORDER"),
+    STOCK("STOCK"),
+    SUMMARY("SUMMARY");
 
     companion object {
         fun fromRaw(raw: String): NotificationTargetKind =
@@ -778,6 +782,8 @@ data class NotificationPreferences(
         NotificationKind.DEBT_DUE -> enableDebtDue
         NotificationKind.CASH_CLOSING_DIFF -> enableCashClosingDiff
         NotificationKind.SCHEDULED_ORDER_REMINDER -> enableScheduledOrder
+        NotificationKind.LOW_STOCK -> enableCashClosingDiff
+        NotificationKind.DAILY_DIGEST -> enableNewTx
     }
 
     fun isInDndWindow(nowMillis: Long = System.currentTimeMillis()): Boolean {
