@@ -70,17 +70,18 @@ class ThemeDrawerAndOpsTest {
         val ownerIds = WarungDrawerMenu.itemsForRole(UserRole.OWNER).map { it.id }
         val stafIds = WarungDrawerMenu.itemsForRole(UserRole.STAF).map { it.id }
 
-        assertEquals(15, ceoIds.size)
+        assertEquals(16, ceoIds.size)
         assertEquals(ceoIds, ownerIds)
-        assertTrue(ceoIds.containsAll(listOf("pengaturan", "pelanggan", "supplier", "stok", "retur", "diskon", "bon")))
+        assertTrue(ceoIds.containsAll(listOf("transaksi", "pengaturan", "pelanggan", "supplier", "stok", "retur", "diskon", "bon")))
 
         assertEquals(
-            listOf("dasbor", "kasir", "makol", "terjadwal", "closing"),
+            listOf("dasbor", "kasir", "makol", "transaksi", "terjadwal", "closing"),
             stafIds
         )
         assertFalse(stafIds.contains("pengaturan"))
         assertFalse(stafIds.contains("pelanggan"))
         assertFalse(stafIds.contains("stok"))
+        assertFalse(stafIds.contains("laporan"))
     }
 
     @Test

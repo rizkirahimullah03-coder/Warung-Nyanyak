@@ -23,7 +23,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.AssignmentReturn
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EventNote
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.outlined.RestaurantMenu
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -73,6 +76,7 @@ object WarungDrawerMenu {
             DrawerMenuItemSpec("dasbor", "Dasbor", Icons.Outlined.Home),
             DrawerMenuItemSpec("kasir", "Kasir (Penjualan)", Icons.Outlined.PointOfSale),
             DrawerMenuItemSpec("makol", "Makol", Icons.Outlined.DeliveryDining, makolActiveCount),
+            DrawerMenuItemSpec("transaksi", "Transaksi", Icons.AutoMirrored.Outlined.ReceiptLong),
             DrawerMenuItemSpec("terjadwal", "Pesanan Terjadwal", Icons.Outlined.EventNote),
             DrawerMenuItemSpec("closing", "Closing Kasir", Icons.Outlined.LockClock)
         )
@@ -102,6 +106,7 @@ fun WarungSideDrawerContent(
     makolActiveCount: Int = 0,
     onSelectItem: (String) -> Unit,
     onLogout: () -> Unit,
+    onClose: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -166,6 +171,18 @@ fun WarungSideDrawerContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (onClose != null) {
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.testTag("drawer_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Tutup menu samping",
+                        tint = onPrimary.copy(alpha = 0.9f)
+                    )
+                }
             }
         }
 

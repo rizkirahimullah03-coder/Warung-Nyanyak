@@ -127,82 +127,189 @@ fun RiwayatScreen(
     // Staf hanya boleh menambah Pemasukan/Pengeluaran dan melihat & mencetak struk hari ini (tanpa riwayat hari lain, total, edit, atau hapus).
     if (userRole == UserRole.STAF) {
         val todayKey = Formatters.todayDateKey()
-        val todayItems = remember(transactions, todayKey) {
+        val todayBaseItems = remember(transactions, todayKey) {
             transactions.filter {
                 !it.softDeleted &&
                     it.dateKey == todayKey &&
                     it.entryKindEnum == EntryKind.OPERASIONAL
             }
         }
-        LazyColumn(
-            modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item(key = "staf_tx_hero") {
-                TransaksiStafHeroCard(
-                    todayKey = todayKey,
-                    todayCount = todayItems.size,
-                    onAddPemasukan = onAddPemasukan,
-                    onAddPengeluaran = onAddPengeluaran
-                )
+        var stafQuery by remember { mutableStateOf("") }
+        var stafTypeFilter by remember { mutableStateOf(HistoryTypeFilter.SEMUA) }
+        var stafPaymentFilter by remember { mutableStateOf<PaymentMethod?>(null) }
+
+        val todayItems = remember(todayBaseItems, stafQuery, stafTypeFilter, stafPaymentFilter) {
+            val q = stafQuery.trim().lowercase()
+            todayBaseItems.filter { tx ->
+                val matchesType = when (stafTypeFilter) {
+                    HistoryTypeFilter.PEMASUKAN -> tx.transactionType == TransactionType.PEMASUKAN
+                    HistoryTypeFilter.PENGELUARAN -> tx.transactionType == TransactionType.PENGELUARAN
+                    HistoryTypeFilter.MAKOL -> tx.isMakol
+                    else -> true
+                }
+                val matchesPayment = stafPaymentFilter == null || tx.paymentMethodEnum == stafPaymentFilter
+                val matchesQuery = q.isEmpty() ||
+                    tx.category.lowercase().contains(q) ||
+                    tx.platformName.lowercase().contains(q) ||
+                    tx.note.lowercase().contains(q) ||
+                    tx.paymentMethod.lowercase().contains(q) ||
+                    tx.recorderDisplayName.lowercase().contains(q) ||
+                    tx.amount.toString().contains(q)
+                matchesType && matchesPayment && matchesQuery
             }
-            item(key = "staf_tx_section_header") {
+        }
+        val hasStafFilters = stafQuery.isNotBlank() ||
+            stafTypeFilter != HistoryTypeFilter.SEMUA ||
+            stafPaymentFilter != null
+        val resetStafFilters: () -> Unit = {
+            stafQuery = ""
+            stafTypeFilter = HistoryTypeFilter.SEMUA
+            stafPaymentFilter = null
+        }
+
+        BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+            val isWide = maxWidth >= 760.dp
+
+            if (isWide) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Text(
-                        text = "Transaksi Hari Ini",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
+                    Column(
+                        modifier = Modifier
+                            .weight(0.44f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = "${todayItems.size} catatan",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        TransaksiStafHeroCard(
+                            todayKey = todayKey,
+                            todayCount = todayBaseItems.size,
+                            onAddPemasukan = onAddPemasukan,
+                            onAddPengeluaran = onAddPengeluaran
+                        )
+                        TransaksiStafFilterPanelCard(
+                            searchQuery = stafQuery,
+                            typeFilter = stafTypeFilter,
+                            paymentFilter = stafPaymentFilter,
+                            hasActiveFilters = hasStafFilters,
+                            onSearchQueryChange = { stafQuery = it },
+                            onTypeFilterChange = { stafTypeFilter = it },
+                            onPaymentFilterChange = { stafPaymentFilter = it },
+                            onResetAllFilters = resetStafFilters
                         )
                     }
-                }
-            }
-            if (todayItems.isEmpty()) {
-                item(key = "staf_tx_empty") {
-                    TransaksiEmptyStateCard(
-                        icon = Icons.AutoMirrored.Outlined.ReceiptLong,
-                        title = "Belum ada transaksi hari ini",
-                        subtitle = "Tekan + Pemasukan atau - Pengeluaran di atas. Anda bisa mencetak struk transaksi hari ini langsung dari daftar.",
-                        showResetButton = false,
-                        onResetFilters = {}
-                    )
+
+                    Column(
+                        modifier = Modifier
+                            .weight(0.56f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TransaksiStafListHeaderStrip(
+                            shownCount = todayItems.size,
+                            isFiltered = hasStafFilters
+                        )
+                        if (todayItems.isEmpty()) {
+                            TransaksiEmptyStateCard(
+                                icon = if (hasStafFilters) Icons.Outlined.SearchOff else Icons.AutoMirrored.Outlined.ReceiptLong,
+                                title = if (hasStafFilters) "Tidak ada transaksi cocok" else "Belum ada transaksi hari ini",
+                                subtitle = if (hasStafFilters) {
+                                    "Coba ubah kata kunci pencarian atau filter di samping."
+                                } else {
+                                    "Tekan + Pemasukan atau - Pengeluaran untuk mencatat. Struk hari ini bisa dicetak langsung dari daftar."
+                                },
+                                showResetButton = hasStafFilters,
+                                onResetFilters = resetStafFilters
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(
+                                    items = todayItems,
+                                    key = { it.id },
+                                    contentType = { "transaction_row" }
+                                ) { tx ->
+                                    TransactionRowCard(
+                                        transaction = tx,
+                                        canEditOrDelete = false,
+                                        canDeletePermanently = false,
+                                        showPrintAction = true,
+                                        onPrint = { onPrintTransaction(tx) },
+                                        onViewPhoto = null
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
-                items(
-                    items = todayItems,
-                    key = { it.id },
-                    contentType = { "transaction_row" }
-                ) { tx ->
-                    TransactionRowCard(
-                        transaction = tx,
-                        canEditOrDelete = false,
-                        canDeletePermanently = false,
-                        showPrintAction = true,
-                        onPrint = { onPrintTransaction(tx) },
-                        onViewPhoto = null
-                    )
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp)
+                ) {
+                    item(key = "staf_tx_hero") {
+                        TransaksiStafHeroCard(
+                            todayKey = todayKey,
+                            todayCount = todayBaseItems.size,
+                            onAddPemasukan = onAddPemasukan,
+                            onAddPengeluaran = onAddPengeluaran
+                        )
+                    }
+                    item(key = "staf_tx_filter") {
+                        TransaksiStafFilterPanelCard(
+                            searchQuery = stafQuery,
+                            typeFilter = stafTypeFilter,
+                            paymentFilter = stafPaymentFilter,
+                            hasActiveFilters = hasStafFilters,
+                            onSearchQueryChange = { stafQuery = it },
+                            onTypeFilterChange = { stafTypeFilter = it },
+                            onPaymentFilterChange = { stafPaymentFilter = it },
+                            onResetAllFilters = resetStafFilters
+                        )
+                    }
+                    item(key = "staf_tx_section_header") {
+                        TransaksiStafListHeaderStrip(
+                            shownCount = todayItems.size,
+                            isFiltered = hasStafFilters
+                        )
+                    }
+                    if (todayItems.isEmpty()) {
+                        item(key = "staf_tx_empty") {
+                            TransaksiEmptyStateCard(
+                                icon = if (hasStafFilters) Icons.Outlined.SearchOff else Icons.AutoMirrored.Outlined.ReceiptLong,
+                                title = if (hasStafFilters) "Tidak ada transaksi cocok" else "Belum ada transaksi hari ini",
+                                subtitle = if (hasStafFilters) {
+                                    "Coba ubah kata kunci pencarian atau filter di atas."
+                                } else {
+                                    "Tekan + Pemasukan atau - Pengeluaran di atas. Anda bisa mencetak struk transaksi hari ini langsung dari daftar."
+                                },
+                                showResetButton = hasStafFilters,
+                                onResetFilters = resetStafFilters
+                            )
+                        }
+                    } else {
+                        items(
+                            items = todayItems,
+                            key = { it.id },
+                            contentType = { "transaction_row" }
+                        ) { tx ->
+                            TransactionRowCard(
+                                transaction = tx,
+                                canEditOrDelete = false,
+                                canDeletePermanently = false,
+                                showPrintAction = true,
+                                onPrint = { onPrintTransaction(tx) },
+                                onViewPhoto = null
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -711,6 +818,266 @@ private fun TransaksiStafHeroCard(
                 expenseTestTag = "staf_add_expense_button",
                 onAddPemasukan = onAddPemasukan,
                 onAddPengeluaran = onAddPengeluaran
+            )
+        }
+    }
+}
+
+@Composable
+private fun TransaksiStafFilterPanelCard(
+    searchQuery: String,
+    typeFilter: HistoryTypeFilter,
+    paymentFilter: PaymentMethod?,
+    hasActiveFilters: Boolean,
+    onSearchQueryChange: (String) -> Unit,
+    onTypeFilterChange: (HistoryTypeFilter) -> Unit,
+    onPaymentFilterChange: (PaymentMethod?) -> Unit,
+    onResetAllFilters: () -> Unit
+) {
+    val palette = LocalWarungColors.current
+    val isDark = palette.isDark
+    val lowPower = LocalLowPowerMode.current
+    val allowedTypes = remember {
+        listOf(
+            HistoryTypeFilter.SEMUA,
+            HistoryTypeFilter.PEMASUKAN,
+            HistoryTypeFilter.PENGELUARAN,
+            HistoryTypeFilter.MAKOL
+        )
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+        shadowElevation = if (lowPower) 0.dp else 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FilterList,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Cari & Filter Hari Ini",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (hasActiveFilters) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onResetAllFilters)
+                            .testTag("staf_tx_reset_filter_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.RestartAlt,
+                                contentDescription = "Reset filter",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Reset",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = {
+                    Text(
+                        text = "Cari kategori, catatan, atau metode bayar...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = "Cari transaksi hari ini",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(Icons.Outlined.Clear, contentDescription = "Bersihkan pencarian")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("staf_tx_search_input")
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                allowedTypes.forEach { filter ->
+                    val (chipIcon, selectedBg) = when (filter) {
+                        HistoryTypeFilter.PEMASUKAN -> Icons.AutoMirrored.Outlined.TrendingUp to (if (isDark) Color(0xFF1A7F5B) else Color(0xFF1E9B6E))
+                        HistoryTypeFilter.PENGELUARAN -> Icons.AutoMirrored.Outlined.TrendingDown to (if (isDark) Color(0xFFB54131) else Color(0xFFD44E3B))
+                        HistoryTypeFilter.MAKOL -> Icons.Outlined.DeliveryDining to (if (isDark) Color(0xFFB57A12) else Color(0xFFD99416))
+                        else -> Icons.AutoMirrored.Outlined.ReceiptLong to MaterialTheme.colorScheme.primary
+                    }
+                    FilterChip(
+                        selected = typeFilter == filter,
+                        onClick = { onTypeFilterChange(filter) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = chipIcon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = filter.label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = selectedBg,
+                            selectedLabelColor = PutihBersih,
+                            selectedLeadingIconColor = PutihBersih
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = typeFilter == filter,
+                            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            selectedBorderColor = selectedBg
+                        ),
+                        modifier = Modifier.testTag("staf_tx_filter_${filter.name.lowercase()}")
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                PaymentMethod.entries.forEach { method ->
+                    val selected = paymentFilter == method
+                    val walletStyle = rememberWalletBadgeStyle(method.label)
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onPaymentFilterChange(if (selected) null else method) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = walletStyle.icon,
+                                contentDescription = null,
+                                tint = if (selected) walletStyle.content else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = method.label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = walletStyle.bg,
+                            selectedLabelColor = walletStyle.content
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            selectedBorderColor = walletStyle.content.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.testTag("staf_tx_payment_${method.name.lowercase()}")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransaksiStafListHeaderStrip(
+    shownCount: Int,
+    isFiltered: Boolean
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (isFiltered) "Hasil Transaksi Hari Ini" else "Daftar Transaksi Hari Ini",
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.primaryContainer
+        ) {
+            Text(
+                text = "$shownCount catatan",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
             )
         }
     }

@@ -71,7 +71,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.PermanentNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.HorizontalDivider
@@ -1060,17 +1059,15 @@ private fun WarungAuthenticatedShell(
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWideScreen = maxWidth >= 600.dp
-                val isDrawerPermanent = maxWidth >= 840.dp
                 val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-                val openDrawerAction: (() -> Unit)? = if (!isDrawerPermanent) {
-                    { scope.launch { drawerState.open() } }
-                } else null
+                val openDrawerAction: () -> Unit = { scope.launch { drawerState.open() } }
 
                 val activeDrawerMenuId = remember(currentRoute, kelolaSubTab) {
                     when (currentRoute) {
                         ROUTE_BERANDA -> "dasbor"
                         ROUTE_KASIR -> "kasir"
                         ROUTE_MAKOL -> "makol"
+                        ROUTE_TRANSAKSI -> "transaksi"
                         ROUTE_LAPORAN -> "laporan"
                         ROUTE_LAINNYA -> when (kelolaSubTab) {
                             KelolaSubTab.PESANAN_TERJADWAL -> "terjadwal"
@@ -1090,13 +1087,12 @@ private fun WarungAuthenticatedShell(
                 }
 
                 val handleDrawerSelect: (String) -> Unit = { menuId ->
-                    if (!isDrawerPermanent) {
-                        scope.launch { drawerState.close() }
-                    }
+                    scope.launch { drawerState.close() }
                     when (menuId) {
                         "dasbor" -> navigateTo(ROUTE_BERANDA)
                         "kasir" -> navigateTo(ROUTE_KASIR)
                         "makol" -> navigateTo(ROUTE_MAKOL)
+                        "transaksi" -> navigateTo(ROUTE_TRANSAKSI)
                         "terjadwal" -> {
                             kelolaSubTab = KelolaSubTab.PESANAN_TERJADWAL
                             navigateTo(ROUTE_LAINNYA)
@@ -1224,15 +1220,14 @@ private fun WarungAuthenticatedShell(
                         makolActiveCount = makolActiveCount,
                         onSelectItem = handleDrawerSelect,
                         onLogout = {
-                            if (!isDrawerPermanent) {
-                                scope.launch { drawerState.close() }
-                            }
+                            scope.launch { drawerState.close() }
                             if (isStaffModeActive) {
                                 showStaffUnlockDialog = true
                             } else {
                                 showAccessSheet = true
                             }
-                        }
+                        },
+                        onClose = { scope.launch { drawerState.close() } }
                     )
                 }
 
@@ -1565,7 +1560,7 @@ private fun WarungAuthenticatedShell(
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        if (isWideScreen && !isDrawerPermanent && !hideShellBars) {
+                        if (isWideScreen && !hideShellBars) {
                             NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 navItems.forEach { (route, label, icons) ->
@@ -2108,7 +2103,7 @@ private fun WarungAuthenticatedShell(
                                         composable(ROUTE_TRANSAKSI) {
                                             RiwayatScreen(
                                                 userRole = role,
-                                                transactions = filteredHistory,
+                                                transactions = if (role == UserRole.STAF) allTransactions else filteredHistory,
                                                 deletedCount = deletedCount,
                                                 allCategories = categories,
                                                 searchQuery = searchQuery,
@@ -2801,18 +2796,12 @@ private fun WarungAuthenticatedShell(
                 }
                 }
 
-                if (isDrawerPermanent && !hideShellBars) {
-                    PermanentNavigationDrawer(drawerContent = drawerContentBlock) {
-                        mainScaffoldContent()
-                    }
-                } else {
-                    ModalNavigationDrawer(
-                        drawerState = drawerState,
-                        gesturesEnabled = !hideShellBars,
-                        drawerContent = drawerContentBlock
-                    ) {
-                        mainScaffoldContent()
-                    }
+                ModalNavigationDrawer(
+                    drawerState = drawerState,
+                    gesturesEnabled = !hideShellBars,
+                    drawerContent = drawerContentBlock
+                ) {
+                    mainScaffoldContent()
                 }
             }
 
