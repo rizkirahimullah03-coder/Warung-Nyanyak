@@ -73,8 +73,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+import com.example.model.Cabang
+
 @Composable
 fun PrinterSettingsDialog(
+    cabang: Cabang? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -182,7 +185,7 @@ fun PrinterSettingsDialog(
         localMessage = "Mengirim tes cetak ke ${printer.name}..."
         scope.launch {
             val res = withContext(Dispatchers.IO) {
-                val payload = BluetoothPrinterHelper.buildTestReceiptEscPos(context, printer.name, settings)
+                val payload = BluetoothPrinterHelper.buildTestReceiptEscPos(context, printer.name, settings, cabang = cabang)
                 BluetoothPrinterHelper.printBytes(context, printer, payload)
             }
             isBusy = false
@@ -415,6 +418,13 @@ fun PrinterSettingsDialog(
                     testTag = "printer_auto_cut_switch"
                 )
                 PrinterSwitchRow(
+                    title = "Cetak logo di struk",
+                    subtitle = "Gunakan logo hitam putih yang tajam dan hemat kertas",
+                    checked = settings.printLogo,
+                    onCheckedChange = { updateSettings(settings.copy(printLogo = it)) },
+                    testTag = "printer_print_logo_switch"
+                )
+                PrinterSwitchRow(
                     title = "Buka laci uang otomatis",
                     subtitle = "Kirim sinyal ESC/POS ke laci kasir (jika terpasang)",
                     checked = settings.openCashDrawer,
@@ -455,17 +465,30 @@ fun PrinterSettingsDialog(
                     }
                 }
 
-                // Alamat warung di struk
+                // Alamat warung cadangan di struk
                 OutlinedTextField(
                     value = settings.storeAddress,
                     onValueChange = { updateSettings(settings.copy(storeAddress = it.take(120))) },
-                    label = { Text("Alamat Warung di Struk (Opsional)") },
-                    placeholder = { Text("Contoh: Jl. Merdeka No. 12") },
+                    label = { Text("Alamat Cadangan di Struk (Opsional)") },
+                    placeholder = { Text("Dipakai jika alamat cabang kosong") },
                     maxLines = 2,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("printer_store_address_input")
+                )
+
+                // Teks tambahan bawah struk (medsos / info warung)
+                OutlinedTextField(
+                    value = settings.footerText,
+                    onValueChange = { updateSettings(settings.copy(footerText = it.take(120))) },
+                    label = { Text("Teks Tambahan Bawah Struk (Opsional)") },
+                    placeholder = { Text("Contoh: IG: @warungnyanyak") },
+                    maxLines = 2,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("printer_footer_text_input")
                 )
 
                 HorizontalDivider()
@@ -476,7 +499,8 @@ fun PrinterSettingsDialog(
                         val testBytes = BluetoothPrinterHelper.buildTestReceiptEscPos(
                             context = context,
                             printerName = savedPrinter?.name ?: "RawBT",
-                            settings = settings
+                            settings = settings,
+                            cabang = cabang
                         )
                         val sent = PrinterSettingsManager.sendToRawBt(context, testBytes)
                         if (!sent) {

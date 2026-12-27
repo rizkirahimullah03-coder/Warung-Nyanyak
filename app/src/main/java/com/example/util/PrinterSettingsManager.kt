@@ -11,7 +11,9 @@ data class PrinterSettings(
     val copies: Int = 1,
     val openCashDrawer: Boolean = false,
     val autoPrintAfterPay: Boolean = true,
-    val storeAddress: String = ""
+    val printLogo: Boolean = true,
+    val storeAddress: String = "",
+    val footerText: String = ""
 ) {
     val charWidth: Int get() = if (paperWidthMm >= 80) 48 else 32
     val is80mm: Boolean get() = paperWidthMm >= 80
@@ -25,7 +27,9 @@ object PrinterSettingsManager {
     private const val KEY_COPIES = "printer_copies"
     private const val KEY_OPEN_DRAWER = "printer_open_drawer"
     private const val KEY_AUTO_PRINT = "printer_auto_print_after_pay"
+    private const val KEY_PRINT_LOGO = "printer_print_logo"
     private const val KEY_STORE_ADDRESS = "printer_store_address"
+    private const val KEY_FOOTER_TEXT = "printer_footer_text"
 
     fun load(context: Context): PrinterSettings {
         val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -36,7 +40,9 @@ object PrinterSettingsManager {
             copies = p.getInt(KEY_COPIES, 1).coerceIn(1, 3),
             openCashDrawer = p.getBoolean(KEY_OPEN_DRAWER, false),
             autoPrintAfterPay = p.getBoolean(KEY_AUTO_PRINT, true),
-            storeAddress = p.getString(KEY_STORE_ADDRESS, "").orEmpty()
+            printLogo = p.getBoolean(KEY_PRINT_LOGO, true),
+            storeAddress = p.getString(KEY_STORE_ADDRESS, "").orEmpty(),
+            footerText = p.getString(KEY_FOOTER_TEXT, "").orEmpty()
         )
     }
 
@@ -48,7 +54,9 @@ object PrinterSettingsManager {
             .putInt(KEY_COPIES, settings.safeCopies)
             .putBoolean(KEY_OPEN_DRAWER, settings.openCashDrawer)
             .putBoolean(KEY_AUTO_PRINT, settings.autoPrintAfterPay)
+            .putBoolean(KEY_PRINT_LOGO, settings.printLogo)
             .putString(KEY_STORE_ADDRESS, settings.storeAddress.trim().take(120))
+            .putString(KEY_FOOTER_TEXT, settings.footerText.trim().take(120))
             .apply()
     }
 

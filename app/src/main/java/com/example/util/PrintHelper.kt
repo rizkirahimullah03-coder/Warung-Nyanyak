@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
 import com.example.R
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -56,6 +57,26 @@ object PrintHelper {
         BitmapFactory.decodeResource(context.resources, R.drawable.ic_warung_logo_nyanyak)
     } catch (_: Throwable) {
         null
+    }
+
+    internal fun loadThermalLogoBitmap(context: Context): Bitmap? = try {
+        BitmapFactory.decodeResource(context.resources, R.drawable.ic_warung_logo_thermal)
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun readPdfHeightMils(pdfFile: File, fallbackMils: Int): Int = try {
+        ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                if (renderer.pageCount > 0) {
+                    renderer.openPage(0).use { page ->
+                        ((page.height / 72f) * 1000f).toInt().coerceAtLeast(1500)
+                    }
+                } else fallbackMils
+            }
+        }
+    } catch (_: Throwable) {
+        fallbackMils
     }
 
     fun printPdfFile(
@@ -109,8 +130,14 @@ object PrintHelper {
 
         val mediaSize = when (format) {
             PrintPaperFormat.A4 -> PrintAttributes.MediaSize.ISO_A4
-            PrintPaperFormat.THERMAL_80MM -> PrintAttributes.MediaSize("THERMAL_80MM", "Thermal 80 mm", 3150, 8268)
-            PrintPaperFormat.THERMAL_58MM -> PrintAttributes.MediaSize("THERMAL_58MM", "Thermal 58 mm", 2283, 8268)
+            PrintPaperFormat.THERMAL_80MM -> {
+                val heightMils = readPdfHeightMils(pdfFile, 4000)
+                PrintAttributes.MediaSize("THERMAL_80MM", "Thermal 80 mm", 3150, heightMils)
+            }
+            PrintPaperFormat.THERMAL_58MM -> {
+                val heightMils = readPdfHeightMils(pdfFile, 4000)
+                PrintAttributes.MediaSize("THERMAL_58MM", "Thermal 58 mm", 2283, heightMils)
+            }
         }
         val attrs = PrintAttributes.Builder()
             .setMediaSize(mediaSize)
@@ -207,7 +234,14 @@ object PrintHelper {
             add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
             add(ReceiptLine.Center("Terima kasih"))
         }
-        return renderThermal58(context, outFile, lines)
+        val printerSettings = PrinterSettingsManager.load(context)
+        return renderThermal(
+            context = context,
+            outFile = outFile,
+            lines = lines,
+            is80mm = format == PrintPaperFormat.THERMAL_80MM,
+            showLogo = printerSettings.printLogo
+        )
     }
 
     fun generateCashClosingPdf(
@@ -268,7 +302,14 @@ object PrintHelper {
             add(ReceiptLine.Left("Oleh : ${record.createdByName}"))
             add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
         }
-        return renderThermal58(context, outFile, lines)
+        val printerSettings = PrinterSettingsManager.load(context)
+        return renderThermal(
+            context = context,
+            outFile = outFile,
+            lines = lines,
+            is80mm = format == PrintPaperFormat.THERMAL_80MM,
+            showLogo = printerSettings.printLogo
+        )
     }
 
     fun generateDebtPdf(
@@ -344,7 +385,14 @@ object PrintHelper {
             add(ReceiptLine.Divider)
             add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
         }
-        return renderThermal58(context, outFile, lines)
+        val printerSettings = PrinterSettingsManager.load(context)
+        return renderThermal(
+            context = context,
+            outFile = outFile,
+            lines = lines,
+            is80mm = format == PrintPaperFormat.THERMAL_80MM,
+            showLogo = printerSettings.printLogo
+        )
     }
 
     fun generateReportPrintPdf(
@@ -402,7 +450,14 @@ object PrintHelper {
             add(ReceiptLine.Divider)
             add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
         }
-        return renderThermal58(context, outFile, lines)
+        val printerSettings = PrinterSettingsManager.load(context)
+        return renderThermal(
+            context = context,
+            outFile = outFile,
+            lines = lines,
+            is80mm = format == PrintPaperFormat.THERMAL_80MM,
+            showLogo = printerSettings.printLogo
+        )
     }
 
     fun generatePosOrderPdf(
@@ -475,19 +530,25 @@ object PrintHelper {
             )
         }
 
+        val printerSettings = PrinterSettingsManager.load(context)
+        val (headerTitle, address, phone) = BluetoothPrinterHelper.resolveBranchHeader(cabang, printerSettings, order.cabangName)
+        val totalQty = items.sumOf { it.qty }
+        val isCash = order.paymentMethod.contains("Tunai", ignoreCase = true)
+        val isPaidNonCash = BluetoothPrinterHelper.isOrderPaidNonCash(order)
+
         val lines = buildList {
-            add(ReceiptLine.CenterBold(branchHeader.uppercase(Locale.ROOT)))
-            add(ReceiptLine.Center("Struk Kasir Warung Nyanyak"))
-            if (branchDisplay.isNotBlank() && !branchHeader.contains(branchDisplay, ignoreCase = true)) {
-                add(ReceiptLine.Center(branchDisplay))
-            }
-            if (!cabang?.alamat.isNullOrBlank()) add(ReceiptLine.Center(cabang!!.alamat))
-            if (!cabang?.telepon.isNullOrBlank()) add(ReceiptLine.Center("Telp: ${cabang!!.telepon}"))
+            add(ReceiptLine.CenterBold(headerTitle.uppercase(Locale.ROOT)))
+            if (address.isNotBlank()) add(ReceiptLine.Center(address))
+            if (phone.isNotBlank()) add(ReceiptLine.Center("Telp: $phone"))
             add(ReceiptLine.Divider)
-            add(ReceiptLine.Pair("No", order.receiptNumber))
-            add(ReceiptLine.Pair("Tgl", "${Formatters.formatDateIndonesian(order.dateKey)} ${Formatters.formatTimeFromMillis(order.orderAtMillis)}"))
-            add(ReceiptLine.Left("Jenis: $typeText"))
-            add(ReceiptLine.Left("Kasir: ${order.cashierName}"))
+            add(ReceiptLine.Pair("No. Struk", order.receiptNumber))
+            add(ReceiptLine.Pair("Tanggal", "${Formatters.formatDateIndonesian(order.dateKey)} ${Formatters.formatTimeFromMillis(order.orderAtMillis)}"))
+            add(ReceiptLine.Pair("Jenis", typeText))
+            add(ReceiptLine.Pair("Kasir", order.cashierName.ifBlank { "-" }))
+            if (order.queueNumber.isNotBlank()) {
+                add(ReceiptLine.Divider)
+                add(ReceiptLine.BigCenterBold("ANTRIAN ${order.queueNumber.trim().uppercase(Locale.ROOT)}"))
+            }
             add(ReceiptLine.Divider)
             items.forEach { item ->
                 add(ReceiptLine.Left(item.menuName))
@@ -495,16 +556,17 @@ object PrintHelper {
                     add(ReceiptLine.Left("  ${item.variantsLabel}"))
                 }
                 if (item.note.isNotBlank()) {
-                    add(ReceiptLine.Left("  Cat: ${item.note}"))
+                    add(ReceiptLine.Left("  Catatan: ${item.note}"))
                 }
                 add(
                     ReceiptLine.Pair(
-                        "${item.qty} x ${Formatters.formatRupiah(item.effectiveUnitPrice, withPrefix = false)}",
+                        "  ${item.qty} x ${Formatters.formatRupiah(item.effectiveUnitPrice, withPrefix = false)}",
                         Formatters.formatRupiah(item.lineTotal)
                     )
                 )
             }
             add(ReceiptLine.Divider)
+            add(ReceiptLine.Pair("Jumlah Item", "$totalQty item"))
             add(ReceiptLine.Pair("Subtotal", Formatters.formatRupiah(order.subtotal)))
             if (order.discountAmount > 0L) {
                 add(ReceiptLine.Pair("Diskon", "-${Formatters.formatRupiah(order.discountAmount)}"))
@@ -515,27 +577,40 @@ object PrintHelper {
             } else {
                 add(ReceiptLine.PairBold("TOTAL", Formatters.formatRupiah(order.finalTotal)))
             }
-            add(ReceiptLine.Pair("Bayar (${order.paymentMethod.take(12)})", Formatters.formatRupiah(order.paidAmount)))
+            add(ReceiptLine.Pair("Metode Bayar", order.paymentMethod))
             if (splits.size > 1) {
                 splits.forEach { sp ->
                     add(ReceiptLine.Pair("  ${sp.method}", Formatters.formatRupiah(sp.amount)))
                 }
             }
-            if (order.changeAmount > 0L) {
-                add(ReceiptLine.PairBold("KEMBALI", Formatters.formatRupiah(order.changeAmount)))
+            add(ReceiptLine.Pair("Dibayar", Formatters.formatRupiah(order.paidAmount)))
+            if (isCash && order.changeAmount > 0L) {
+                add(ReceiptLine.PairBold("Kembalian", Formatters.formatRupiah(order.changeAmount)))
+            }
+            if (isPaidNonCash) {
+                add(ReceiptLine.CenterBold("LUNAS - ${order.paymentMethod.uppercase(Locale.ROOT)}"))
             }
             if (order.remainingPreOrderDue > 0L) {
                 add(ReceiptLine.PairBold("SISA PO", Formatters.formatRupiah(order.remainingPreOrderDue)))
             }
             if (order.note.isNotBlank()) {
                 add(ReceiptLine.Divider)
-                add(ReceiptLine.Left("Ket: ${order.note}"))
+                add(ReceiptLine.Left("Catatan: ${order.note}"))
             }
             add(ReceiptLine.Divider)
             add(ReceiptLine.Center("Cetak: ${nowDisplay()}"))
-            add(ReceiptLine.Center("Terima kasih!"))
+            add(ReceiptLine.Center("Terima kasih, selamat menikmati!"))
+            if (printerSettings.footerText.isNotBlank()) {
+                add(ReceiptLine.Center(printerSettings.footerText.trim()))
+            }
         }
-        return renderThermal58(context, outFile, lines)
+        return renderThermal(
+            context = context,
+            outFile = outFile,
+            lines = lines,
+            is80mm = format == PrintPaperFormat.THERMAL_80MM,
+            showLogo = printerSettings.printLogo
+        )
     }
 
     private fun renderSimpleA4(
@@ -638,6 +713,7 @@ object PrintHelper {
     }
 
     private sealed interface ReceiptLine {
+        data class BigCenterBold(val text: String) : ReceiptLine
         data class CenterBold(val text: String) : ReceiptLine
         data class Center(val text: String) : ReceiptLine
         data class Left(val text: String) : ReceiptLine
@@ -646,52 +722,78 @@ object PrintHelper {
         data object Divider : ReceiptLine
     }
 
-    private fun renderThermal58(context: Context, outFile: File, lines: List<ReceiptLine>): File {
-        val width = 164
-        val margin = 7f
+    private fun renderThermal(
+        context: Context,
+        outFile: File,
+        lines: List<ReceiptLine>,
+        is80mm: Boolean,
+        showLogo: Boolean
+    ): File {
+        val width = if (is80mm) 227 else 164
+        val charWidth = if (is80mm) 48 else 32
+        val margin = if (is80mm) 9f else 7f
         val usableW = width - margin * 2
-        val logoBitmap = loadLogoBitmap(context)
-        val logoHeight = if (logoBitmap != null) 42f else 0f
-        val logoGap = if (logoBitmap != null) 8f else 0f
+        val logoBitmap = if (showLogo) loadThermalLogoBitmap(context) else null
+        val logoMaxW = if (is80mm) 72f else 56f
+        val logoHeight = if (logoBitmap != null && logoBitmap.width > 0) {
+            (logoMaxW * logoBitmap.height.toFloat() / logoBitmap.width.toFloat()).coerceAtMost(logoMaxW)
+        } else 0f
+        val logoGap = if (logoBitmap != null) 6f else 0f
 
+        val baseSize = if (is80mm) 7.2f else 7.1f
         val monoRegular = Paint().apply {
             color = Color.BLACK
-            textSize = 7.4f
+            textSize = baseSize
             typeface = Typeface.MONOSPACE
             isAntiAlias = true
         }
         val monoBold = Paint(monoRegular).apply {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            textSize = 8.0f
+            textSize = baseSize + 0.4f
+        }
+        val monoBigBold = Paint(monoBold).apply {
+            textSize = if (is80mm) 12.5f else 11.2f
         }
 
-        var totalHeight = 20f + logoHeight + logoGap
+        val dividerText = "-".repeat(charWidth)
+        var totalHeight = 14f + logoHeight + logoGap
         lines.forEach { line ->
             when (line) {
-                ReceiptLine.Divider -> totalHeight += 9f
-                is ReceiptLine.CenterBold, is ReceiptLine.Center -> totalHeight += 12f
+                ReceiptLine.Divider -> totalHeight += 8.5f
+                is ReceiptLine.BigCenterBold -> {
+                    val wrapped = wrapText(line.text, monoBigBold, usableW)
+                    totalHeight += wrapped.size * (if (is80mm) 15f else 13.5f) + 3f
+                }
+                is ReceiptLine.CenterBold -> {
+                    val wrapped = wrapText(line.text, monoBold, usableW)
+                    totalHeight += wrapped.size * 10.5f + 1.5f
+                }
+                is ReceiptLine.Center -> {
+                    val wrapped = wrapText(line.text, monoRegular, usableW)
+                    totalHeight += wrapped.size * 9.8f + 1f
+                }
                 is ReceiptLine.Left -> {
                     val wrapped = wrapText(line.text, monoRegular, usableW)
-                    totalHeight += wrapped.size * 10.5f + 2f
+                    totalHeight += wrapped.size * 9.8f + 1f
                 }
-                is ReceiptLine.Pair, is ReceiptLine.PairBold -> totalHeight += 11.5f
+                is ReceiptLine.Pair, is ReceiptLine.PairBold -> totalHeight += 10.5f
             }
         }
-        val pageHeight = totalHeight.toInt().coerceAtLeast(180)
+        val pageHeight = (totalHeight + 8f).toInt().coerceAtLeast(80)
 
         val pdf = PdfDocument()
         val page = pdf.startPage(PdfDocument.PageInfo.Builder(width, pageHeight, 1).create())
         val canvas = page.canvas
         canvas.drawColor(Color.WHITE)
 
-        var y = 12f
+        var y = 10f
         if (logoBitmap != null) {
-            val left = (width - logoHeight) / 2f
+            val left = (width - logoMaxW) / 2f
             canvas.drawBitmap(
                 logoBitmap,
                 null,
-                RectF(left, y, left + logoHeight, y + logoHeight),
-                Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                RectF(left, y, left + logoMaxW, y + logoHeight),
+                Paint(Paint.FILTER_BITMAP_FLAG)
             )
             y += logoHeight + logoGap + 6f
         }
@@ -699,37 +801,57 @@ object PrintHelper {
             when (line) {
                 ReceiptLine.Divider -> {
                     val dashPaint = Paint(monoRegular).apply { textAlign = Paint.Align.CENTER }
-                    canvas.drawText("--------------------------------", width / 2f, y, dashPaint)
-                    y += 9f
+                    canvas.drawText(dividerText, width / 2f, y, dashPaint)
+                    y += 8.5f
+                }
+                is ReceiptLine.BigCenterBold -> {
+                    val p = Paint(monoBigBold).apply { textAlign = Paint.Align.CENTER }
+                    wrapText(line.text, monoBigBold, usableW).forEach { part ->
+                        canvas.drawText(part, width / 2f, y + 3f, p)
+                        y += if (is80mm) 15f else 13.5f
+                    }
+                    y += 2f
                 }
                 is ReceiptLine.CenterBold -> {
                     val p = Paint(monoBold).apply { textAlign = Paint.Align.CENTER }
-                    canvas.drawText(line.text, width / 2f, y, p)
-                    y += 12f
-                }
-                is ReceiptLine.Center -> {
-                    val p = Paint(monoRegular).apply { textAlign = Paint.Align.CENTER }
-                    canvas.drawText(line.text, width / 2f, y, p)
-                    y += 11f
-                }
-                is ReceiptLine.Left -> {
-                    wrapText(line.text, monoRegular, usableW).forEach { part ->
-                        canvas.drawText(part, margin, y, monoRegular)
+                    wrapText(line.text, monoBold, usableW).forEach { part ->
+                        canvas.drawText(part, width / 2f, y, p)
                         y += 10.5f
                     }
                     y += 1f
                 }
+                is ReceiptLine.Center -> {
+                    val p = Paint(monoRegular).apply { textAlign = Paint.Align.CENTER }
+                    wrapText(line.text, monoRegular, usableW).forEach { part ->
+                        canvas.drawText(part, width / 2f, y, p)
+                        y += 9.8f
+                    }
+                    y += 0.5f
+                }
+                is ReceiptLine.Left -> {
+                    wrapText(line.text, monoRegular, usableW).forEach { part ->
+                        canvas.drawText(part, margin, y, monoRegular)
+                        y += 9.8f
+                    }
+                    y += 0.5f
+                }
                 is ReceiptLine.Pair -> {
                     val rightP = Paint(monoRegular).apply { textAlign = Paint.Align.RIGHT }
-                    canvas.drawText(line.left.take(16), margin, y, monoRegular)
-                    canvas.drawText(line.right.take(18), width - margin, y, rightP)
-                    y += 11.5f
+                    val rightW = monoRegular.measureText(line.right)
+                    val maxLeftW = (usableW - rightW - 4f).coerceAtLeast(usableW * 0.35f)
+                    val leftFit = ellipsizeText(line.left, monoRegular, maxLeftW)
+                    canvas.drawText(leftFit, margin, y, monoRegular)
+                    canvas.drawText(line.right, width - margin, y, rightP)
+                    y += 10.5f
                 }
                 is ReceiptLine.PairBold -> {
                     val rightP = Paint(monoBold).apply { textAlign = Paint.Align.RIGHT }
-                    canvas.drawText(line.left.take(14), margin, y, monoBold)
-                    canvas.drawText(line.right.take(18), width - margin, y, rightP)
-                    y += 12f
+                    val rightW = monoBold.measureText(line.right)
+                    val maxLeftW = (usableW - rightW - 4f).coerceAtLeast(usableW * 0.35f)
+                    val leftFit = ellipsizeText(line.left, monoBold, maxLeftW)
+                    canvas.drawText(leftFit, margin, y, monoBold)
+                    canvas.drawText(line.right, width - margin, y, rightP)
+                    y += 10.8f
                 }
             }
         }
@@ -738,6 +860,15 @@ object PrintHelper {
         FileOutputStream(outFile).use { pdf.writeTo(it) }
         pdf.close()
         return outFile
+    }
+
+    private fun ellipsizeText(text: String, paint: Paint, maxWidth: Float): String {
+        if (paint.measureText(text) <= maxWidth) return text
+        var end = text.length
+        while (end > 1 && paint.measureText(text.substring(0, end)) > maxWidth) {
+            end--
+        }
+        return text.substring(0, end)
     }
 
     private fun wrapText(text: String, paint: Paint, maxWidth: Float): List<String> {

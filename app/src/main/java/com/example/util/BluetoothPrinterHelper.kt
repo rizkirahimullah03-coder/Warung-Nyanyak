@@ -20,6 +20,7 @@ import com.example.model.Cabang
 import com.example.model.CashClosingRecord
 import com.example.model.DebtRecord
 import com.example.model.EntryKind
+import com.example.model.OrderStatus
 import com.example.model.OrderType
 import com.example.model.SalesOrder
 import com.example.model.TransactionType
@@ -298,7 +299,7 @@ object BluetoothPrinterHelper {
     ): ByteArray {
         val buf = EscPosBuilder(settings.charWidth)
         buf.init()
-        buf.appendLogo(context, is80mm = true)
+        buf.appendLogo(context, is80mm = true, showLogo = settings.printLogo)
         buf.appendBranchHeader(cabang, settings, fallbackBranchName = invoice.cabangName)
         buf.divider()
         buf.centerBold("BON / FAKTUR")
@@ -375,7 +376,7 @@ object BluetoothPrinterHelper {
     ): ByteArray {
         val buf = EscPosBuilder(settings.charWidth)
         buf.init()
-        buf.appendLogo(context, settings.is80mm)
+        buf.appendLogo(context, settings.is80mm, showLogo = settings.printLogo)
         buf.appendBranchHeader(cabang, settings)
         buf.divider()
         buf.centerBold("TES CETAK BERHASIL")
@@ -392,6 +393,132 @@ object BluetoothPrinterHelper {
         return buf.toByteArray()
     }
 
+    /**
+     * Menghasilkan baris teks polos struk Kasir persis seperti yang dikirim ke printer ESC/POS,
+     * memudahkan pengujian lebar kolom (32 kar untuk 58 mm, 48 kar untuk 80 mm) & rata kanan nominal.
+     */
+    fun formatPosOrderPreviewLines(
+        order: SalesOrder,
+        settings: PrinterSettings,
+        cabang: Cabang? = null,
+        printTimestamp: String = nowDisplay()
+    ): List<String> {
+        val width = settings.charWidth
+        val buf = EscPosBuilder(width)
+        val lines = mutableListOf<String>()
+        val recorder = object {
+            fun center(t: String) = buf.wrapPublic(t, width).forEach { w ->
+                val pad = ((width - w.length) / 2).coerceAtLeast(0)
+                lines.add(" ".repeat(pad) + w)
+            }
+            fun left(t: String) = buf.wrapPublic(t, width).forEach { lines.add(it) }
+            fun pair(l: String, r: String) = lines.add(buf.formatPairPublic(l, r))
+            fun divider() = lines.add("-".repeat(width))
+        }
+        val (headerTitle, address, phone) = resolveBranchHeader(cabang, settings, order.cabangName)
+        recorder.center(headerTitle.uppercase(Locale.ROOT))
+        if (address.isNotBlank()) recorder.center(address)
+        if (phone.isNotBlank()) recorder.center("Telp: $phone")
+        recorder.divider()
+        val typeText = formatOrderTypeLabel(order)
+        recorder.pair("No. Struk", order.receiptNumber)
+        recorder.pair("Tanggal", "${Formatters.formatDateIndonesian(order.dateKey)} ${Formatters.formatTimeFromMillis(order.orderAtMillis)}")
+        recorder.pair("Jenis", typeText)
+        recorder.pair("Kasir", order.cashierName.ifBlank { "-" })
+        if (order.queueNumber.isNotBlank()) {
+            recorder.divider()
+            recorder.center("ANTRIAN ${order.queueNumber.trim().uppercase(Locale.ROOT)}")
+        }
+        recorder.divider()
+        val items = order.parseItems()
+        val totalQty = items.sumOf { it.qty }
+        items.forEach { item ->
+            recorder.left(item.menuName)
+            if (item.variantsLabel.isNotBlank()) recorder.left("  ${item.variantsLabel}")
+            if (item.note.isNotBlank()) recorder.left("  Catatan: ${item.note}")
+            recorder.pair(
+                "  ${item.qty} x ${Formatters.formatRupiah(item.effectiveUnitPrice, withPrefix = false)}",
+                Formatters.formatRupiah(item.lineTotal)
+            )
+        }
+        recorder.divider()
+        recorder.pair("Jumlah Item", "$totalQty item")
+        recorder.pair("Subtotal", Formatters.formatRupiah(order.subtotal))
+        if (order.discountAmount > 0L) {
+            recorder.pair("Diskon", "-${Formatters.formatRupiah(order.discountAmount)}")
+        }
+        if (order.orderTypeEnum == OrderType.MAKOL && order.platformFee > 0L) {
+            recorder.pair("Pot. ${order.platformName}", "-${Formatters.formatRupiah(order.platformFee)}")
+            recorder.pair("BERSIH", Formatters.formatRupiah(order.netAfterPlatformFee))
+        } else {
+            recorder.pair("TOTAL", Formatters.formatRupiah(order.finalTotal))
+        }
+        val splits = order.parsePayments()
+        val isCash = order.paymentMethod.contains("Tunai", ignoreCase = true)
+        val isPaidNonCash = isOrderPaidNonCash(order)
+        recorder.pair("Metode Bayar", order.paymentMethod)
+        if (splits.size > 1) {
+            splits.forEach { sp ->
+                recorder.pair("  ${sp.method}", Formatters.formatRupiah(sp.amount))
+            }
+        }
+        recorder.pair("Dibayar", Formatters.formatRupiah(order.paidAmount))
+        if (isCash && order.changeAmount > 0L) {
+            recorder.pair("Kembalian", Formatters.formatRupiah(order.changeAmount))
+        }
+        if (isPaidNonCash) {
+            recorder.center("LUNAS - ${order.paymentMethod.uppercase(Locale.ROOT)}")
+        }
+        if (order.remainingPreOrderDue > 0L) {
+            recorder.pair("SISA PO", Formatters.formatRupiah(order.remainingPreOrderDue))
+        }
+        if (order.note.isNotBlank()) {
+            recorder.divider()
+            recorder.left("Catatan: ${order.note}")
+        }
+        recorder.divider()
+        recorder.center("Cetak: $printTimestamp")
+        recorder.center("Terima kasih, selamat menikmati!")
+        if (settings.footerText.isNotBlank()) {
+            recorder.center(settings.footerText.trim())
+        }
+        return lines
+    }
+
+    internal fun resolveBranchHeader(
+        cabang: Cabang?,
+        settings: PrinterSettings,
+        fallbackBranchName: String = ""
+    ): Triple<String, String, String> {
+        val rawKepala = cabang?.kepalaStruk?.trim().orEmpty()
+        val branchName = cabang?.nama?.trim()?.takeIf { it.isNotBlank() } ?: fallbackBranchName.trim()
+        val headerTitle = when {
+            rawKepala.isNotBlank() -> rawKepala
+            branchName.isNotBlank() -> "Warung Nyanyak - $branchName"
+            else -> "Warung Nyanyak"
+        }
+        val address = cabang?.alamat?.trim()?.takeIf { it.isNotBlank() } ?: settings.storeAddress.trim()
+        val phone = cabang?.telepon?.trim().orEmpty()
+        return Triple(headerTitle, address, phone)
+    }
+
+    internal fun formatOrderTypeLabel(order: SalesOrder): String = when (order.orderTypeEnum) {
+        OrderType.MAKAN_DI_TEMPAT -> if (order.tableNumber.isNotBlank()) "Makan di Tempat (Meja ${order.tableNumber})" else "Makan di Tempat"
+        OrderType.MAKOL -> "Makol (${order.platformName})"
+        OrderType.PRE_ORDER -> "Pre-Order (${Formatters.formatDateIndonesian(order.pickupDateKey)})"
+        OrderType.BAWA_PULANG -> "Bawa Pulang"
+    }
+
+    internal fun isOrderPaidNonCash(order: SalesOrder): Boolean {
+        val method = order.paymentMethod
+        val nonCash = method.contains("QRIS", ignoreCase = true) ||
+            method.contains("Transfer", ignoreCase = true)
+        return nonCash &&
+            order.paidAmount >= order.finalTotal &&
+            order.finalTotal > 0L &&
+            order.orderStatusEnum != OrderStatus.CANCELLED
+    }
+
     fun buildPosOrderEscPos(
         context: Context,
         order: SalesOrder,
@@ -399,14 +526,12 @@ object BluetoothPrinterHelper {
         cabang: Cabang? = null
     ): ByteArray {
         val items = order.parseItems()
+        val totalQty = items.sumOf { it.qty }
         val splits = order.parsePayments()
-        val typeText = when (order.orderTypeEnum) {
-            OrderType.MAKAN_DI_TEMPAT -> if (order.tableNumber.isNotBlank()) "Dine In (Meja ${order.tableNumber})" else "Makan di Tempat"
-            OrderType.MAKOL -> "Makol (${order.platformName})"
-            OrderType.PRE_ORDER -> "Pre-Order (${Formatters.formatDateIndonesian(order.pickupDateKey)})"
-            OrderType.BAWA_PULANG -> "Bawa Pulang"
-        }
-        val branchDisplay = cabang?.nama?.ifBlank { null } ?: order.cabangName.ifBlank { null }
+        val typeText = formatOrderTypeLabel(order)
+        val isCash = order.paymentMethod.contains("Tunai", ignoreCase = true)
+        val isPaidNonCash = isOrderPaidNonCash(order)
+        val printTimestamp = nowDisplay()
 
         val allCopies = ByteArrayOutputStream()
         repeat(settings.safeCopies) { copyIdx ->
@@ -415,28 +540,32 @@ object BluetoothPrinterHelper {
             if (copyIdx == 0 && settings.openCashDrawer) {
                 buf.openCashDrawer()
             }
-            buf.appendLogo(context, settings.is80mm)
+            buf.appendLogo(context, settings.is80mm, showLogo = settings.printLogo)
             buf.appendBranchHeader(cabang, settings, fallbackBranchName = order.cabangName)
             buf.divider()
-            buf.pair("No. Transaksi", order.receiptNumber)
-            buf.pair("Tanggal/Jam", "${Formatters.formatDateIndonesian(order.dateKey)} ${Formatters.formatTimeFromMillis(order.orderAtMillis)}")
-            if (!branchDisplay.isNullOrBlank()) buf.pair("Cabang", branchDisplay)
+            buf.pair("No. Struk", order.receiptNumber)
+            buf.pair("Tanggal", "${Formatters.formatDateIndonesian(order.dateKey)} ${Formatters.formatTimeFromMillis(order.orderAtMillis)}")
             buf.pair("Jenis", typeText)
-            buf.pair("Kasir", order.cashierName)
+            buf.pair("Kasir", order.cashierName.ifBlank { "-" })
             if (settings.safeCopies > 1) {
                 buf.pair("Salinan", "${copyIdx + 1}/${settings.safeCopies}")
+            }
+            if (order.queueNumber.isNotBlank()) {
+                buf.divider()
+                buf.bigCenterBold("ANTRIAN ${order.queueNumber.trim().uppercase(Locale.ROOT)}")
             }
             buf.divider()
             items.forEach { item ->
                 buf.left(item.menuName)
                 if (item.variantsLabel.isNotBlank()) buf.left("  ${item.variantsLabel}")
-                if (item.note.isNotBlank()) buf.left("  Cat: ${item.note}")
+                if (item.note.isNotBlank()) buf.left("  Catatan: ${item.note}")
                 buf.pair(
                     "  ${item.qty} x ${Formatters.formatRupiah(item.effectiveUnitPrice, withPrefix = false)}",
                     Formatters.formatRupiah(item.lineTotal)
                 )
             }
             buf.divider()
+            buf.pair("Jumlah Item", "$totalQty item")
             buf.pair("Subtotal", Formatters.formatRupiah(order.subtotal))
             if (order.discountAmount > 0L) {
                 buf.pair("Diskon", "-${Formatters.formatRupiah(order.discountAmount)}")
@@ -447,27 +576,33 @@ object BluetoothPrinterHelper {
             } else {
                 buf.pairBold("TOTAL", Formatters.formatRupiah(order.finalTotal))
             }
-            buf.pair("Metode Bayar", order.paymentMethod.take(if (settings.is80mm) 24 else 16))
-            buf.pair("Uang Diterima", Formatters.formatRupiah(order.paidAmount))
+            buf.pair("Metode Bayar", order.paymentMethod)
             if (splits.size > 1) {
                 splits.forEach { sp ->
                     buf.pair("  ${sp.method}", Formatters.formatRupiah(sp.amount))
                 }
             }
-            if (order.changeAmount > 0L) {
-                buf.pairBold("KEMBALIAN", Formatters.formatRupiah(order.changeAmount))
+            buf.pair("Dibayar", Formatters.formatRupiah(order.paidAmount))
+            if (isCash && order.changeAmount > 0L) {
+                buf.pairBold("Kembalian", Formatters.formatRupiah(order.changeAmount))
+            }
+            if (isPaidNonCash) {
+                buf.centerBold("LUNAS - ${order.paymentMethod.uppercase(Locale.ROOT)}")
             }
             if (order.remainingPreOrderDue > 0L) {
                 buf.pairBold("SISA PO", Formatters.formatRupiah(order.remainingPreOrderDue))
             }
             if (order.note.isNotBlank()) {
                 buf.divider()
-                buf.left("Ket: ${order.note}")
+                buf.left("Catatan: ${order.note}")
             }
             buf.divider()
-            buf.center("Cetak: ${nowDisplay()}")
-            buf.center("Terima kasih atas kunjungan Anda!")
-            buf.feed(3)
+            buf.center("Cetak: $printTimestamp")
+            buf.center("Terima kasih, selamat menikmati!")
+            if (settings.footerText.isNotBlank()) {
+                buf.center(settings.footerText.trim())
+            }
+            buf.feed(2)
             if (settings.autoCut) buf.cutPaper()
             allCopies.write(buf.toByteArray())
         }
@@ -482,7 +617,7 @@ object BluetoothPrinterHelper {
     ): ByteArray {
         val buf = EscPosBuilder(settings.charWidth)
         buf.init()
-        buf.appendLogo(context, settings.is80mm)
+        buf.appendLogo(context, settings.is80mm, showLogo = settings.printLogo)
         buf.appendBranchHeader(cabang, settings)
         buf.divider()
         buf.centerBold("STRUK TRANSAKSI")
@@ -529,7 +664,7 @@ object BluetoothPrinterHelper {
         }
         val buf = EscPosBuilder(settings.charWidth)
         buf.init()
-        buf.appendLogo(context, settings.is80mm)
+        buf.appendLogo(context, settings.is80mm, showLogo = settings.printLogo)
         buf.appendBranchHeader(cabang, settings)
         buf.divider()
         buf.centerBold("LAPORAN TUTUP KAS")
@@ -569,7 +704,7 @@ object BluetoothPrinterHelper {
         val payments = debt.parsePayments()
         val buf = EscPosBuilder(settings.charWidth)
         buf.init()
-        buf.appendLogo(context, settings.is80mm)
+        buf.appendLogo(context, settings.is80mm, showLogo = settings.printLogo)
         buf.appendBranchHeader(cabang, settings)
         buf.divider()
         buf.centerBold("NOTA ${debt.debtKind.label.uppercase(Locale.ROOT)}")
@@ -620,7 +755,7 @@ object BluetoothPrinterHelper {
 
         val buf = EscPosBuilder(settings.charWidth)
         buf.init()
-        buf.appendLogo(context, settings.is80mm)
+        buf.appendLogo(context, settings.is80mm, showLogo = settings.printLogo)
         buf.appendBranchHeader(cabang, settings, fallbackBranchName = branchLabel)
         buf.divider()
         buf.centerBold("LAPORAN ${periodTitle.uppercase(Locale.ROOT)}")
@@ -715,14 +850,15 @@ object BluetoothPrinterHelper {
             out.write(byteArrayOf(0x1B, 0x74, 0x00)) // CP437
         }
 
-        fun appendLogo(context: Context, is80mm: Boolean = lineWidth >= 48) {
+        fun appendLogo(context: Context, is80mm: Boolean = lineWidth >= 48, showLogo: Boolean = true) {
+            if (!showLogo) return
             val bmp = try {
-                BitmapFactory.decodeResource(context.resources, R.drawable.ic_warung_logo_nyanyak)
+                BitmapFactory.decodeResource(context.resources, R.drawable.ic_warung_logo_thermal)
             } catch (_: Throwable) {
                 null
             } ?: return
             alignCenter()
-            out.write(encodeBitmapToEscPosRaster(bmp, maxWidthPx = if (is80mm) 192 else 152))
+            out.write(encodeBitmapToEscPosRaster(bmp, maxWidthPx = if (is80mm) 184 else 144))
             out.write(byteArrayOf(0x0A))
         }
 
@@ -731,26 +867,27 @@ object BluetoothPrinterHelper {
             settings: PrinterSettings,
             fallbackBranchName: String = ""
         ) {
-            val headerTitle = cabang?.kepalaStruk?.trim()?.takeIf { it.isNotBlank() }
-                ?: if (fallbackBranchName.isNotBlank()) "WARUNG NYANYAK - $fallbackBranchName" else "WARUNG NYANYAK"
-            val branchName = cabang?.nama?.trim()?.takeIf { it.isNotBlank() } ?: fallbackBranchName.trim()
-            val address = cabang?.alamat?.trim()?.takeIf { it.isNotBlank() } ?: settings.storeAddress.trim()
-            val phone = cabang?.telepon?.trim().orEmpty()
-
+            val (headerTitle, address, phone) = resolveBranchHeader(cabang, settings, fallbackBranchName)
             centerBold(headerTitle.uppercase(Locale.ROOT))
-            if (branchName.isNotBlank() && !headerTitle.contains(branchName, ignoreCase = true)) {
-                center("Struk Kasir Warung Nyanyak - $branchName")
-            } else {
-                center("Struk Kasir Warung Nyanyak")
-            }
             if (address.isNotBlank()) center(address)
             if (phone.isNotBlank()) center("Telp: $phone")
+        }
+
+        fun bigCenterBold(text: String) {
+            alignCenter()
+            bold(true)
+            // GS ! 0x11 = lebar 2x, tinggi 2x agar Nomor Antrian menonjol
+            out.write(byteArrayOf(0x1D, 0x21, 0x11))
+            val maxChars = (lineWidth / 2).coerceAtLeast(8)
+            wrap(text, maxChars).forEach { writeLine(it) }
+            out.write(byteArrayOf(0x1D, 0x21, 0x00))
+            bold(false)
         }
 
         fun centerBold(text: String) {
             alignCenter()
             bold(true)
-            writeLine(text)
+            wrap(text, lineWidth).forEach { writeLine(it) }
             bold(false)
         }
 
@@ -810,11 +947,14 @@ object BluetoothPrinterHelper {
             out.write(0x0A)
         }
 
+        fun formatPairPublic(leftRaw: String, rightRaw: String): String = formatPair(leftRaw, rightRaw)
+        fun wrapPublic(text: String, width: Int): List<String> = wrap(text, width)
+
         private fun formatPair(leftRaw: String, rightRaw: String): String {
-            val rightLimit = if (lineWidth >= 48) 22 else 16
+            val rightLimit = (lineWidth - 4).coerceAtLeast(16)
             val right = rightRaw.trim().take(rightLimit)
             val maxLeft = (lineWidth - right.length - 1).coerceAtLeast(1)
-            val left = leftRaw.trim().take(maxLeft)
+            val left = leftRaw.trimEnd().take(maxLeft)
             val spaces = (lineWidth - left.length - right.length).coerceAtLeast(1)
             return left + " ".repeat(spaces) + right
         }

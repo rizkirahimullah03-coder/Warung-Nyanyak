@@ -113,6 +113,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -211,9 +212,11 @@ import com.example.viewmodel.PosViewModel
 import com.example.viewmodel.WarungViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 import com.example.data.MakolQueueRepository
 import com.example.model.MakolCalculations
@@ -2684,7 +2687,28 @@ private fun WarungAuthenticatedShell(
                                                                 stockItems = opsStockItems,
                                                                 menus = menus
                                                             ) { paidOrder ->
-                                                                justPaidOrder = paidOrder
+                                                                if (PrinterSettingsManager.isAutoPrintEnabled(context)) {
+                                                                    val targetPrinter = BluetoothPrinterHelper.getSavedPrinter(context)
+                                                                    if (targetPrinter == null) {
+                                                                        unprintedOrderBanner = paidOrder
+                                                                        scope.launch { snackbarHostState.showSnackbar("Printer belum terhubung") }
+                                                                    } else {
+                                                                        scope.launch {
+                                                                            val res = withContext(Dispatchers.IO) {
+                                                                                BluetoothPrinterHelper.printPosOrderDirect(context, paidOrder, cabang = selectedCabang)
+                                                                            }
+                                                                            if (res.isSuccess) {
+                                                                                unprintedOrderBanner = null
+                                                                                snackbarHostState.showSnackbar("Struk dicetak ke ${targetPrinter.name}")
+                                                                            } else {
+                                                                                unprintedOrderBanner = paidOrder
+                                                                                snackbarHostState.showSnackbar("Gagal terhubung ke ${targetPrinter.name}. Periksa printer Bluetooth.")
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                } else {
+                                                                    justPaidOrder = paidOrder
+                                                                }
                                                             }
                                                         },
                                                         onRequestCancelBill = { bill ->
@@ -3268,6 +3292,7 @@ private fun WarungAuthenticatedShell(
                                     stockItems = opsStockItems,
                                     menus = menus
                                 )
+                                val queueDeferred = CompletableDeferred<String>()
                                 suiteViewModel.createKitchenTicket(
                                     cabangName = selectedCabangLabel,
                                     orderType = paidOrder.orderTypeEnum,
@@ -3277,26 +3302,45 @@ private fun WarungAuthenticatedShell(
                                     sourceOrderId = paidOrder.id,
                                     existingQueueNumber = paidOrder.queueNumber
                                 ) { ticket ->
+                                    if (!queueDeferred.isCompleted) {
+                                        queueDeferred.complete(ticket.queueNumber)
+                                    }
                                     if (suiteState.billingSettings.autoPrintKitchenTicket) {
                                         KitchenTicketPrinter.printKitchenTicket(context, ticket)
                                     }
                                 }
-                                if (PrinterSettingsManager.isAutoPrintEnabled(context)) {
-                                    scope.launch {
-                                        val printRes = withContext(Dispatchers.IO) {
-                                            BluetoothPrinterHelper.printPosOrderDirect(context, paidOrder, cabang = selectedCabang)
-                                        }
-                                        if (printRes.isSuccess) {
-                                            unprintedOrderBanner = null
-                                            snackbarHostState.showSnackbar("Struk dicetak")
-                                        } else {
-                                            unprintedOrderBanner = paidOrder
-                                            snackbarHostState.showSnackbar("Printer belum terhubung")
-                                        }
+                                scope.launch {
+                                    val resolvedQueue = paidOrder.queueNumber.ifBlank {
+                                        withTimeoutOrNull(900L) { queueDeferred.await() }
+                                            ?: suiteState.kitchenTickets.firstOrNull { it.sourceOrderId == paidOrder.id }?.queueNumber
+                                            ?: ""
                                     }
-                                } else {
-                                    unprintedOrderBanner = null
-                                    justPaidOrder = paidOrder
+                                    val orderWithQueue = if (resolvedQueue.isNotBlank() && paidOrder.queueNumber != resolvedQueue) {
+                                        paidOrder.copy(queueNumber = resolvedQueue)
+                                    } else {
+                                        paidOrder
+                                    }
+                                    if (PrinterSettingsManager.isAutoPrintEnabled(context)) {
+                                        val savedPrinter = BluetoothPrinterHelper.getSavedPrinter(context)
+                                        if (savedPrinter == null) {
+                                            unprintedOrderBanner = orderWithQueue
+                                            snackbarHostState.showSnackbar("Printer belum terhubung")
+                                        } else {
+                                            val printRes = withContext(Dispatchers.IO) {
+                                                BluetoothPrinterHelper.printPosOrderDirect(context, orderWithQueue, cabang = selectedCabang)
+                                            }
+                                            if (printRes.isSuccess) {
+                                                unprintedOrderBanner = null
+                                                snackbarHostState.showSnackbar("Struk dicetak ke ${savedPrinter.name}")
+                                            } else {
+                                                unprintedOrderBanner = orderWithQueue
+                                                snackbarHostState.showSnackbar("Gagal terhubung ke ${savedPrinter.name}. Periksa printer Bluetooth.")
+                                            }
+                                        }
+                                    } else {
+                                        unprintedOrderBanner = null
+                                        justPaidOrder = orderWithQueue
+                                    }
                                 }
                             }
                         )
@@ -3316,19 +3360,31 @@ private fun WarungAuthenticatedShell(
                     },
                     onPrintOrder = { order ->
                         showKasirOrdersSheet = false
-                        if (BluetoothPrinterHelper.getSavedPrinter(context) != null) {
+                        val resolvedQueue = order.queueNumber.ifBlank {
+                            suiteState.kitchenTickets.firstOrNull { it.sourceOrderId == order.id }?.queueNumber.orEmpty()
+                        }
+                        val orderWithQueue = if (resolvedQueue.isNotBlank() && order.queueNumber != resolvedQueue) {
+                            order.copy(queueNumber = resolvedQueue)
+                        } else {
+                            order
+                        }
+                        val savedPrinter = BluetoothPrinterHelper.getSavedPrinter(context)
+                        if (savedPrinter != null) {
                             scope.launch {
                                 val res = withContext(Dispatchers.IO) {
-                                    BluetoothPrinterHelper.printPosOrderDirect(context, order, cabang = selectedCabang)
+                                    BluetoothPrinterHelper.printPosOrderDirect(context, orderWithQueue, cabang = selectedCabang)
                                 }
                                 if (res.isSuccess) {
-                                    snackbarHostState.showSnackbar("Struk dicetak")
+                                    unprintedOrderBanner = null
+                                    snackbarHostState.showSnackbar("Struk dicetak ke ${savedPrinter.name}")
                                 } else {
-                                    printTarget = PrintTarget.PosReceipt(order)
+                                    unprintedOrderBanner = orderWithQueue
+                                    snackbarHostState.showSnackbar("Gagal terhubung ke ${savedPrinter.name}. Periksa printer Bluetooth.")
                                 }
                             }
                         } else {
-                            printTarget = PrintTarget.PosReceipt(order)
+                            unprintedOrderBanner = orderWithQueue
+                            printTarget = PrintTarget.PosReceipt(orderWithQueue)
                         }
                     },
                     onCancelOrReturnOrder = { order, targetStatus, reason ->
@@ -3393,10 +3449,12 @@ private fun WarungAuthenticatedShell(
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) {
+                                val printerSettings = PrinterSettingsManager.load(context)
+                                val pdfFormat = if (printerSettings.is80mm) PrintPaperFormat.THERMAL_80MM else PrintPaperFormat.THERMAL_58MM
                                 val tempPdf = PrintHelper.generatePosOrderPdf(
                                     context = context,
                                     order = targetOrder,
-                                    format = PrintPaperFormat.THERMAL_58MM,
+                                    format = pdfFormat,
                                     cabang = selectedCabang
                                 )
                                 context.contentResolver.openOutputStream(destUri)?.use { out ->
@@ -3411,40 +3469,90 @@ private fun WarungAuthenticatedShell(
                 }
             }
 
-            justPaidOrder?.let { order ->
-                val receiptItems = remember(order.id, order.itemsJson) { order.parseItems() }
-                val typeLabel = when (order.orderTypeEnum) {
-                    OrderType.MAKAN_DI_TEMPAT -> if (order.tableNumber.isNotBlank()) "Makan di Tempat (Meja ${order.tableNumber})" else "Makan di Tempat"
-                    OrderType.MAKOL -> "Makol (${order.platformName})"
-                    OrderType.PRE_ORDER -> "Pre-Order (${Formatters.formatDateIndonesian(order.pickupDateKey)})"
-                    OrderType.BAWA_PULANG -> "Bawa Pulang"
+            justPaidOrder?.let { rawOrder ->
+                val resolvedQueue = rawOrder.queueNumber.ifBlank {
+                    suiteState.kitchenTickets.firstOrNull { it.sourceOrderId == rawOrder.id }?.queueNumber.orEmpty()
                 }
+                val order = if (resolvedQueue.isNotBlank() && rawOrder.queueNumber != resolvedQueue) {
+                    rawOrder.copy(queueNumber = resolvedQueue)
+                } else rawOrder
+                val receiptPrinterSettings = remember(showPrinterSettingsDialog, rawOrder.id) {
+                    PrinterSettingsManager.load(context)
+                }
+                val pdfThermalFormat = if (receiptPrinterSettings.is80mm) {
+                    PrintPaperFormat.THERMAL_80MM
+                } else {
+                    PrintPaperFormat.THERMAL_58MM
+                }
+                val (headerTitle, headerAddress, headerPhone) = remember(selectedCabang, receiptPrinterSettings, order.cabangName) {
+                    BluetoothPrinterHelper.resolveBranchHeader(selectedCabang, receiptPrinterSettings, order.cabangName)
+                }
+                val receiptItems = remember(order.id, order.itemsJson) { order.parseItems() }
+                val totalQty = remember(receiptItems) { receiptItems.sumOf { it.qty } }
+                val typeLabel = remember(order) { BluetoothPrinterHelper.formatOrderTypeLabel(order) }
+                val isCash = order.paymentMethod.contains("Tunai", ignoreCase = true)
+                val isPaidNonCash = BluetoothPrinterHelper.isOrderPaidNonCash(order)
+
+                val sendDirectBluetoothPrint: (Boolean) -> Unit = { closeAfter ->
+                    val savedPrinter = BluetoothPrinterHelper.getSavedPrinter(context)
+                    if (savedPrinter == null) {
+                        unprintedOrderBanner = order
+                        scope.launch { snackbarHostState.showSnackbar("Printer belum terhubung") }
+                        if (closeAfter) justPaidOrder = null
+                    } else {
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                BluetoothPrinterHelper.printPosOrderDirect(context, order, cabang = selectedCabang)
+                            }
+                            if (res.isSuccess) {
+                                unprintedOrderBanner = null
+                                snackbarHostState.showSnackbar("Struk dicetak ke ${savedPrinter.name}")
+                            } else {
+                                unprintedOrderBanner = order
+                                snackbarHostState.showSnackbar("Gagal terhubung ke ${savedPrinter.name}. Periksa printer Bluetooth.")
+                            }
+                        }
+                        if (closeAfter) justPaidOrder = null
+                    }
+                }
+
                 AlertDialog(
                     onDismissRequest = { justPaidOrder = null },
                     title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_warung_logo_nyanyak),
-                                contentDescription = "Logo Warung Nyanyak",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(PutihBersih)
-                                    .testTag("receipt_dialog_warung_logo")
-                            )
-                            Column {
-                                Text(
-                                    text = "Struk Kasir Warung Nyanyak",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            if (receiptPrinterSettings.printLogo) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_warung_logo_thermal),
+                                    contentDescription = "Logo Warung Nyanyak",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .size(width = 76.dp, height = 56.dp)
+                                        .testTag("receipt_dialog_warung_logo")
                                 )
+                            }
+                            Text(
+                                text = headerTitle.uppercase(),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                textAlign = TextAlign.Center
+                            )
+                            if (headerAddress.isNotBlank()) {
                                 Text(
-                                    text = order.receiptNumber,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = headerAddress,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            if (headerPhone.isNotBlank()) {
+                                Text(
+                                    text = "Telp: $headerPhone",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -3454,45 +3562,108 @@ private fun WarungAuthenticatedShell(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Text(
-                                text = "$typeLabel • Kasir: ${order.cashierName}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            HorizontalDivider()
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("No. Struk", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(order.receiptNumber, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Tanggal", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    "${Formatters.formatDateIndonesian(order.dateKey)} ${Formatters.formatTimeFromMillis(order.orderAtMillis)}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Jenis", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(typeLabel, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Kasir", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(order.cashierName.ifBlank { "-" }, style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (order.queueNumber.isNotBlank()) {
+                                HorizontalDivider()
+                                Text(
+                                    text = "ANTRIAN ${order.queueNumber.trim().uppercase()}",
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             HorizontalDivider()
                             receiptItems.forEach { item ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
                                     Text(
-                                        text = "${item.qty}x ${item.menuName}" +
-                                            if (item.variantsLabel.isNotBlank()) " (${item.variantsLabel})" else "",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = Formatters.formatRupiah(item.lineTotal),
+                                        text = item.menuName,
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
                                     )
+                                    if (item.variantsLabel.isNotBlank()) {
+                                        Text(
+                                            text = item.variantsLabel,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (item.note.isNotBlank()) {
+                                        Text(
+                                            text = "Catatan: ${item.note}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "${item.qty} x ${Formatters.formatRupiah(item.effectiveUnitPrice, withPrefix = false)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = Formatters.formatRupiah(item.lineTotal),
+                                            style = rupiahTextStyle(
+                                                fontSize = MaterialTheme.typography.bodySmall.fontSize,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        )
+                                    }
                                 }
                             }
                             HorizontalDivider()
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Jumlah Item", style = MaterialTheme.typography.bodySmall)
+                                Text("$totalQty item", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Subtotal", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    text = Formatters.formatRupiah(order.subtotal),
+                                    style = rupiahTextStyle(fontSize = MaterialTheme.typography.bodySmall.fontSize, fontWeight = FontWeight.SemiBold)
+                                )
+                            }
                             if (order.discountAmount > 0L) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Diskon", style = MaterialTheme.typography.bodySmall)
-                                    Text("-${Formatters.formatRupiah(order.discountAmount)}", style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        text = "-${Formatters.formatRupiah(order.discountAmount)}",
+                                        style = rupiahTextStyle(fontSize = MaterialTheme.typography.bodySmall.fontSize, fontWeight = FontWeight.SemiBold)
+                                    )
                                 }
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Total (${order.paymentMethod})", fontWeight = FontWeight.Bold)
+                                Text("Total", fontWeight = FontWeight.ExtraBold)
                                 Text(
                                     text = Formatters.formatRupiah(order.finalTotal),
                                     style = rupiahTextStyle(fontWeight = FontWeight.ExtraBold)
                                 )
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Metode Bayar", style = MaterialTheme.typography.bodySmall)
+                                Text(order.paymentMethod, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Dibayar", style = MaterialTheme.typography.bodySmall)
@@ -3501,7 +3672,7 @@ private fun WarungAuthenticatedShell(
                                     style = rupiahTextStyle(fontSize = MaterialTheme.typography.bodySmall.fontSize, fontWeight = FontWeight.SemiBold)
                                 )
                             }
-                            if (order.changeAmount > 0L) {
+                            if (isCash && order.changeAmount > 0L) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Kembalian", fontWeight = FontWeight.Bold, color = palette.incomeText)
                                     Text(
@@ -3511,36 +3682,47 @@ private fun WarungAuthenticatedShell(
                                     )
                                 }
                             }
+                            if (isPaidNonCash) {
+                                Surface(
+                                    color = palette.incomeContainer,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "LUNAS - ${order.paymentMethod.uppercase()}",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = palette.incomeText,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 6.dp)
+                                    )
+                                }
+                            }
+                            HorizontalDivider()
+                            Text(
+                                text = "Terima kasih, selamat menikmati!",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (receiptPrinterSettings.footerText.isNotBlank()) {
+                                Text(
+                                    text = receiptPrinterSettings.footerText.trim(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             Spacer(modifier = Modifier.height(6.dp))
                             Button(
-                                onClick = {
-                                    scope.launch {
-                                        try {
-                                            val file = withContext(Dispatchers.IO) {
-                                                PrintHelper.generatePosOrderPdf(
-                                                    context = context,
-                                                    order = order,
-                                                    format = PrintPaperFormat.THERMAL_58MM,
-                                                    cabang = selectedCabang
-                                                )
-                                            }
-                                            PrintHelper.printPdfFile(
-                                                context = context,
-                                                pdfFile = file,
-                                                jobName = "Struk ${order.receiptNumber}",
-                                                format = PrintPaperFormat.THERMAL_58MM
-                                            )
-                                        } catch (e: Exception) {
-                                            Toast.makeText(context, "Gagal mencetak struk: ${e.message}", Toast.LENGTH_LONG).show()
-                                        }
-                                    }
-                                },
+                                onClick = { sendDirectBluetoothPrint(false) },
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("receipt_print_58mm_button")
                             ) {
-                                Text("Cetak Struk (58 mm)")
+                                Text("Cetak Struk (${receiptPrinterSettings.paperWidthMm} mm)")
                             }
                             OutlinedButton(
                                 onClick = {
@@ -3584,7 +3766,7 @@ private fun WarungAuthenticatedShell(
                                     scope.launch {
                                         try {
                                             val pdf = withContext(Dispatchers.IO) {
-                                                PrintHelper.generatePosOrderPdf(context, order, PrintPaperFormat.THERMAL_58MM, selectedCabang)
+                                                PrintHelper.generatePosOrderPdf(context, order, pdfThermalFormat, selectedCabang)
                                             }
                                             KitchenTicketPrinter.shareFileToWhatsAppOrChooser(
                                                 context = context,
@@ -3618,7 +3800,10 @@ private fun WarungAuthenticatedShell(
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = { justPaidOrder = null }) {
+                        TextButton(
+                            onClick = { sendDirectBluetoothPrint(true) },
+                            modifier = Modifier.testTag("receipt_done_button")
+                        ) {
                             Text("Selesai")
                         }
                     }
@@ -3650,6 +3835,7 @@ private fun WarungAuthenticatedShell(
 
             if (showPrinterSettingsDialog) {
                 PrinterSettingsDialog(
+                    cabang = selectedCabang,
                     onDismiss = { showPrinterSettingsDialog = false }
                 )
             }
