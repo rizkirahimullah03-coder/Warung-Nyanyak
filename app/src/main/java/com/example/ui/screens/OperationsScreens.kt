@@ -60,7 +60,18 @@ import com.example.model.ReturnRecord
 import com.example.model.ScheduledOrderCalculations
 import com.example.model.StockItem
 import com.example.model.SupplierRecord
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.LocalOffer
+import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernBadgePill
+import com.example.ui.components.ModernEmptyCard
+import com.example.ui.components.ModernSectionHeroHeader
+import com.example.ui.components.rememberModernAccentColors
 import com.example.ui.theme.LocalWarungColors
+import com.example.ui.theme.PutihBersih
 import com.example.util.Formatters
 
 @Composable
@@ -81,8 +92,17 @@ fun PelangganSection(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
+            item {
+                ModernSectionHeroHeader(
+                    title = "Pelanggan",
+                    subtitle = "Simpan nama, kontak WhatsApp & riwayat belanja pelanggan",
+                    icon = Icons.Outlined.People,
+                    accent = ModernAccent.INDIGO,
+                    badgeText = "${customers.size} Org"
+                )
+            }
             if (customers.isEmpty()) {
-                item { EmptyOpsCard("Belum ada data pelanggan", "Tekan + untuk menyimpan nama, nomor HP, dan riwayat belanja.") }
+                item { EmptyOpsCard("Belum ada data pelanggan", "Tekan + untuk menyimpan nama, nomor HP, dan riwayat belanja.", ModernAccent.INDIGO) }
             }
             items(customers, key = { it.id }) { cust ->
                 val history = remember(invoices, cust.name) {
@@ -127,10 +147,12 @@ fun PelangganSection(
                 }
             }
         }
+        val indigoFab = rememberModernAccentColors(ModernAccent.INDIGO)
         FloatingActionButton(
             onClick = { editing = null; showForm = true },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = indigoFab.start,
+            contentColor = PutihBersih,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag("add_customer_fab")
         ) {
             Icon(Icons.Outlined.Add, contentDescription = "Tambah Pelanggan")
@@ -181,8 +203,17 @@ fun SupplierSection(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
+            item {
+                ModernSectionHeroHeader(
+                    title = "Supplier",
+                    subtitle = "Daftar pemasok, kontak & pantauan utang supplier",
+                    icon = Icons.Outlined.LocalShipping,
+                    accent = ModernAccent.AMBER,
+                    badgeText = "${suppliers.size} Supp."
+                )
+            }
             if (suppliers.isEmpty()) {
-                item { EmptyOpsCard("Belum ada data supplier", "Catat nama pemasok, kontak, dan sisa utang di sini.") }
+                item { EmptyOpsCard("Belum ada data supplier", "Catat nama pemasok, kontak, dan sisa utang di sini.", ModernAccent.AMBER) }
             }
             items(suppliers, key = { it.id }) { sup ->
                 Surface(
@@ -211,10 +242,12 @@ fun SupplierSection(
                 }
             }
         }
+        val amberFab = rememberModernAccentColors(ModernAccent.AMBER)
         FloatingActionButton(
             onClick = { editing = null; showForm = true },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = amberFab.start,
+            contentColor = PutihBersih,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag("add_supplier_fab")
         ) {
             Icon(Icons.Outlined.Add, contentDescription = "Tambah Supplier")
@@ -268,8 +301,18 @@ fun StokGudangSection(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
+            item {
+                val lowCount = remember(stockItems) { stockItems.count { it.isLow } }
+                ModernSectionHeroHeader(
+                    title = "Stok Bahan & Gudang",
+                    subtitle = if (lowCount > 0) "$lowCount bahan menipis • segera lakukan pembelian" else "Pantau stok bahan baku & batas peringatan",
+                    icon = Icons.Outlined.Inventory2,
+                    accent = ModernAccent.TEAL,
+                    badgeText = "${stockItems.size} Item"
+                )
+            }
             if (stockItems.isEmpty()) {
-                item { EmptyOpsCard("Belum ada stok bahan", "Tambahkan stok bahan baku atau menu opsional agar mendapat peringatan saat menipis.") }
+                item { EmptyOpsCard("Belum ada stok bahan", "Tambahkan stok bahan baku atau menu opsional agar mendapat peringatan saat menipis.", ModernAccent.TEAL) }
             }
             items(stockItems, key = { it.id }) { item ->
                 Surface(
@@ -310,10 +353,12 @@ fun StokGudangSection(
                 }
             }
         }
+        val tealFab = rememberModernAccentColors(ModernAccent.TEAL)
         FloatingActionButton(
             onClick = { editing = null; showForm = true },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = tealFab.start,
+            contentColor = PutihBersih,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag("add_stock_fab")
         ) {
             Icon(Icons.Outlined.Add, contentDescription = "Tambah Stok")
@@ -366,8 +411,17 @@ fun ReturBarangSection(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
+            item {
+                ModernSectionHeroHeader(
+                    title = "Retur Barang",
+                    subtitle = "Catat pengembalian barang & refund otomatis ke dompet",
+                    icon = Icons.AutoMirrored.Outlined.Undo,
+                    accent = ModernAccent.ROSE,
+                    badgeText = "${returns.size} Retur"
+                )
+            }
             if (returns.isEmpty()) {
-                item { EmptyOpsCard("Belum ada catatan retur", "Catat barang kembali dan otomatis kembalikan uang ke dompet yang dipilih.") }
+                item { EmptyOpsCard("Belum ada catatan retur", "Catat barang kembali dan otomatis kembalikan uang ke dompet yang dipilih.", ModernAccent.ROSE) }
             }
             items(returns, key = { it.id }) { ret ->
                 Surface(
@@ -387,10 +441,12 @@ fun ReturBarangSection(
                 }
             }
         }
+        val roseFab = rememberModernAccentColors(ModernAccent.ROSE)
         FloatingActionButton(
             onClick = { showForm = true },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = roseFab.start,
+            contentColor = PutihBersih,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag("add_return_fab")
         ) {
             Icon(Icons.Outlined.Add, contentDescription = "Catat Retur")
@@ -455,8 +511,18 @@ fun DiskonPromoSection(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
+            item {
+                val activePromo = remember(discounts) { discounts.count { it.active } }
+                ModernSectionHeroHeader(
+                    title = "Diskon & Promo",
+                    subtitle = "$activePromo promo aktif siap digunakan langsung di Kasir",
+                    icon = Icons.Outlined.LocalOffer,
+                    accent = ModernAccent.EMERALD,
+                    badgeText = "${discounts.size} Promo"
+                )
+            }
             if (discounts.isEmpty()) {
-                item { EmptyOpsCard("Belum ada promo diskon", "Buat promo persen atau nominal agar bisa langsung dipilih di Kasir.") }
+                item { EmptyOpsCard("Belum ada promo diskon", "Buat promo persen atau nominal agar bisa langsung dipilih di Kasir.", ModernAccent.EMERALD) }
             }
             items(discounts, key = { it.id }) { promo ->
                 val valueLabel = if (promo.modeEnum == DiscountMode.PERSEN) "${promo.value}%" else Formatters.formatRupiah(promo.value)
@@ -494,10 +560,12 @@ fun DiskonPromoSection(
                 }
             }
         }
+        val emeraldFab = rememberModernAccentColors(ModernAccent.EMERALD)
         FloatingActionButton(
             onClick = { editing = null; showForm = true },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = emeraldFab.start,
+            contentColor = PutihBersih,
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag("add_discount_fab")
         ) {
             Icon(Icons.Outlined.Add, contentDescription = "Tambah Diskon")
@@ -552,16 +620,15 @@ fun DiskonPromoSection(
 }
 
 @Composable
-private fun EmptyOpsCard(title: String, subtitle: String) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+private fun EmptyOpsCard(
+    title: String,
+    subtitle: String,
+    accent: ModernAccent = ModernAccent.SLATE
+) {
+    ModernEmptyCard(
+        icon = Icons.Outlined.Inventory2,
+        title = title,
+        subtitle = subtitle,
+        accent = accent
+    )
 }

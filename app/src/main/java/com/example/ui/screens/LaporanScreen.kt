@@ -92,7 +92,13 @@ import com.example.model.UserRole
 import com.example.model.WarungCategory
 import com.example.model.WarungTransaction
 import com.example.model.WarungUser
+import androidx.compose.ui.graphics.Brush
 import com.example.ui.components.BranchComparisonCard
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernIconBadge
+import com.example.ui.components.ModernMiniStatTile
+import com.example.ui.components.ModernSectionHeroHeader
+import com.example.ui.components.rememberModernAccentColors
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
@@ -207,6 +213,19 @@ fun LaporanScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item {
+            ModernSectionHeroHeader(
+                title = "Laporan Keuangan",
+                subtitle = buildString {
+                    if (branchLabel.isNotBlank()) append("$branchLabel • ")
+                    append(periodSubtitle)
+                },
+                icon = Icons.Outlined.BarChart,
+                accent = ModernAccent.PURPLE,
+                badgeText = period.label
+            )
+        }
+
         item {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 LaporanTab.entries.forEachIndexed { index, tab ->
@@ -347,36 +366,40 @@ fun LaporanScreen(
             )
         } else {
         item {
+            val netAccentColors = rememberModernAccentColors(
+                if (labaBersih >= 0) ModernAccent.TEAL else ModernAccent.ROSE
+            )
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    ReportMetricBox(
+                    ModernMiniStatTile(
                         label = "Pemasukan",
-                        amount = totalPemasukan,
-                        color = palette.incomeText,
+                        value = Formatters.formatRupiah(totalPemasukan),
+                        icon = Icons.Outlined.BarChart,
+                        accent = ModernAccent.EMERALD,
                         modifier = Modifier.weight(1f)
                     )
-                    ReportMetricBox(
+                    ModernMiniStatTile(
                         label = "Pengeluaran",
-                        amount = totalPengeluaran,
-                        color = palette.expenseText,
+                        value = Formatters.formatRupiah(totalPengeluaran),
+                        icon = Icons.Outlined.Description,
+                        accent = ModernAccent.TERRACOTTA,
                         modifier = Modifier.weight(1f)
                     )
                 }
                 Surface(
-                    color = if (labaBersih >= 0) palette.incomeContainer else palette.expenseContainer,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        (if (labaBersih >= 0) palette.income else palette.expense).copy(alpha = 0.35f)
-                    ),
+                    color = netAccentColors.start,
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 3.dp,
+                    border = BorderStroke(1.dp, PutihBersih.copy(alpha = 0.14f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .background(Brush.horizontalGradient(listOf(netAccentColors.start, netAccentColors.end)))
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -384,19 +407,20 @@ fun LaporanScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (labaBersih >= 0) "Laba Bersih" else "Rugi Bersih",
-                                style = MaterialTheme.typography.titleMedium
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = PutihBersih
                             )
                             Text(
                                 text = "${periodTransactions.size} transaksi operasional (tanpa pindah dana/pribadi)",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = PutihBersih.copy(alpha = 0.85f)
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = Formatters.formatRupiah(labaBersih),
                             style = rupiahTextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
-                            color = if (labaBersih >= 0) palette.incomeText else palette.expenseText
+                            color = PutihBersih
                         )
                     }
                 }
@@ -439,20 +463,31 @@ fun LaporanScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = if (userRole.canBackupData) "Ekspor, Cetak & Cadangan Data" else "Ekspor & Cetak Laporan",
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (userRole.canBackupData) {
-                            "Cetak laporan (A4 / 58 mm), ekspor ke Excel/PDF, atau unduh cadangan data lengkap."
-                        } else {
-                            "Cetak laporan (A4 / 58 mm) atau ekspor ringkasan & rincian ke Excel/PDF."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ModernIconBadge(
+                            icon = Icons.Outlined.Download,
+                            accent = ModernAccent.PURPLE,
+                            sizeDp = 38
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (userRole.canBackupData) "Ekspor, Cetak & Cadangan Data" else "Ekspor & Cetak Laporan",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                            )
+                            Text(
+                                text = if (userRole.canBackupData) {
+                                    "Cetak laporan (A4 / 58 mm), ekspor ke Excel/PDF, atau unduh cadangan data lengkap."
+                                } else {
+                                    "Cetak laporan (A4 / 58 mm) atau ekspor ringkasan & rincian ke Excel/PDF."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Row(

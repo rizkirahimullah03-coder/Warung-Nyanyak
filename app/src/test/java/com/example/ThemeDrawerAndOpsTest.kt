@@ -169,7 +169,8 @@ class ThemeDrawerAndOpsTest {
 
         // Kosongkan Data 2 langkah -> wajib ketik HAPUS
         composeRule.onNodeWithTag("pengaturan_section").performScrollToNode(hasTestTag("wipe_all_data_button"))
-        composeRule.onNodeWithTag("wipe_all_data_button").performClick()
+        composeRule.onNodeWithTag("wipe_all_data_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("Lanjutkan").performClick()
         composeRule.onNodeWithTag("wipe_confirm_execute_button").assertIsNotEnabled()
         composeRule.onNodeWithTag("wipe_confirm_input").performTextInput("HAPUS")

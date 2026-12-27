@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,24 +22,41 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.AssignmentReturn
+import androidx.compose.material.icons.automirrored.outlined.EventNote
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.CreditScore
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeliveryDining
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Kitchen
+import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.LockClock
 import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Percent
+import androidx.compose.material.icons.outlined.ReportProblem
+import androidx.compose.material.icons.outlined.RestaurantMenu
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.TableRestaurant
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -51,13 +71,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.ActivityLogEntry
+import com.example.model.AppThemeSettings
 import com.example.model.CashClosingRecord
+import com.example.model.CustomerRecord
 import com.example.model.DebtKind
 import com.example.model.DebtRecord
+import com.example.model.DiscountMode
+import com.example.model.DiscountPromo
 import com.example.model.DrawerMovement
 import com.example.model.EntryKind
 import com.example.model.InterBranchTransfer
@@ -66,23 +95,26 @@ import com.example.model.MenuCabangOverride
 import com.example.model.MenuCategory
 import com.example.model.MenuItem
 import com.example.model.PaymentMethod
+import com.example.model.ReturnRecord
 import com.example.model.SalesOrder
+import com.example.model.StockItem
+import com.example.model.SupplierRecord
 import com.example.model.TransactionType
 import com.example.model.UserRole
 import com.example.model.WarungCategory
 import com.example.model.WarungTransaction
-import com.example.model.AppThemeSettings
-import com.example.model.CustomerRecord
-import com.example.model.DiscountMode
-import com.example.model.DiscountPromo
-import com.example.model.ReturnRecord
-import com.example.model.StockItem
-import com.example.model.SupplierRecord
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernBadgePill
+import com.example.ui.components.ModernEmptyCard
+import com.example.ui.components.ModernGradientButton
+import com.example.ui.components.ModernIconBadge
+import com.example.ui.components.ModernListCard
+import com.example.ui.components.ModernSectionHeroHeader
 import com.example.ui.components.RoleBadgePill
+import com.example.ui.components.rememberModernAccentColors
+import com.example.ui.theme.LocalLowPowerMode
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
-import com.example.ui.theme.secondaryOutlinedBorder
-import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 
 enum class KelolaSubTab(val label: String) {
@@ -366,36 +398,71 @@ fun KelolaScreen(
         }
     }
 
+    val lowPower = LocalLowPowerMode.current
     Column(modifier = modifier.fillMaxSize()) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 2.dp,
+            shadowElevation = if (lowPower) 0.dp else 2.5.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column {
+            Column(
+                modifier = Modifier.padding(top = 10.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     allowedTabs.forEach { tab ->
-                        FilterChip(
-                            selected = activeTab == tab,
-                            onClick = { onSelectTab(tab) },
-                            label = {
+                        val (tabIcon, tabAccent) = kelolaTabVisual(tab)
+                        val colors = rememberModernAccentColors(tabAccent)
+                        val isSelected = activeTab == tab
+                        Surface(
+                            shape = RoundedCornerShape(13.dp),
+                            color = if (isSelected) colors.start else colors.tintBg,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isSelected) PutihBersih.copy(alpha = 0.22f) else colors.tintContent.copy(alpha = 0.20f)
+                            ),
+                            shadowElevation = if (isSelected && !lowPower) 2.5.dp else 0.dp,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .clickable { onSelectTab(tab) }
+                                .testTag("kelola_tab_${tab.name.lowercase()}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .then(
+                                        if (isSelected) Modifier.background(Brush.horizontalGradient(listOf(colors.start, colors.end)))
+                                        else Modifier
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = tabIcon,
+                                    contentDescription = null,
+                                    tint = if (isSelected) PutihBersih else colors.tintContent,
+                                    modifier = Modifier.size(17.dp)
+                                )
                                 Text(
                                     text = tab.label,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
+                                    ),
+                                    color = if (isSelected) PutihBersih else colors.tintContent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            modifier = Modifier.testTag("kelola_tab_${tab.name.lowercase()}")
-                        )
+                            }
+                        }
                     }
                 }
 
@@ -403,83 +470,88 @@ fun KelolaScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                        .padding(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isStaffModeActive && onExitStaffMode != null) {
-                        Button(
-                            onClick = onExitStaffMode,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("lainnya_exit_staff_mode_button")
-                        ) {
-                            Icon(Icons.Outlined.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Kembali ke Mode ${realRoleLabel.ifBlank { "CEO/Owner" }}",
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1
-                            )
-                        }
+                        ModernGradientButton(
+                            label = "Kembali ke Mode ${realRoleLabel.ifBlank { "CEO/Owner" }}",
+                            icon = Icons.Outlined.LockOpen,
+                            accent = ModernAccent.BRAND,
+                            testTag = "lainnya_exit_staff_mode_button",
+                            modifier = Modifier.weight(1f),
+                            onClick = onExitStaffMode
+                        )
                     } else {
-                        OutlinedButton(
-                            onClick = onOpenAccountManager,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = secondaryOutlinedColors(),
-                            border = secondaryOutlinedBorder(),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        val accColors = rememberModernAccentColors(ModernAccent.INDIGO)
+                        Surface(
+                            shape = RoundedCornerShape(13.dp),
+                            color = accColors.tintBg,
+                            border = BorderStroke(1.dp, accColors.tintContent.copy(alpha = 0.22f)),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .clickable(onClick = onOpenAccountManager)
                                 .testTag("lainnya_account_button")
                         ) {
-                            Icon(Icons.Outlined.Group, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (userRole.canManageUsers) "Kelola Akun & Peran" else "Profil & Keluar",
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Outlined.Group, contentDescription = null, tint = accColors.tintContent, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (userRole.canManageUsers) "Kelola Akun & Peran" else "Profil & Keluar",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
+                                    color = accColors.tintContent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
-                    OutlinedButton(
-                        onClick = { onToggleDarkMode(!darkMode) },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = secondaryOutlinedColors(),
-                        border = secondaryOutlinedBorder(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+
+                    val modeColors = rememberModernAccentColors(if (darkMode) ModernAccent.AMBER else ModernAccent.SLATE)
+                    Surface(
+                        shape = RoundedCornerShape(13.dp),
+                        color = modeColors.tintBg,
+                        border = BorderStroke(1.dp, modeColors.tintContent.copy(alpha = 0.22f)),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .clickable { onToggleDarkMode(!darkMode) }
                             .testTag("lainnya_dark_mode_button")
                     ) {
-                        Icon(Icons.Outlined.DarkMode, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (darkMode) "Terang" else "Gelap", style = MaterialTheme.typography.labelLarge)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Outlined.DarkMode, contentDescription = null, tint = modeColors.tintContent, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (darkMode) "Terang" else "Gelap",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
+                                color = modeColors.tintContent
+                            )
+                        }
                     }
                 }
 
                 if (canUseStaffMode && !isStaffModeActive && onEnterStaffMode != null) {
-                    Button(
-                        onClick = onEnterStaffMode,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    ModernGradientButton(
+                        label = "Ganti ke Mode Staf",
+                        icon = Icons.Outlined.Badge,
+                        accent = ModernAccent.TEAL,
+                        testTag = "lainnya_staff_mode_button",
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
-                            .heightIn(min = 48.dp)
-                            .testTag("lainnya_staff_mode_button")
-                    ) {
-                        Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Ganti ke Mode Staf",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
+                            .padding(horizontal = 14.dp),
+                        onClick = onEnterStaffMode
+                    )
                 }
             }
         }
@@ -690,6 +762,30 @@ fun KelolaScreen(
     }
 }
 
+private fun kelolaTabVisual(tab: KelolaSubTab): Pair<ImageVector, ModernAccent> = when (tab) {
+    KelolaSubTab.TUTUP_KAS -> Icons.Outlined.LockClock to ModernAccent.PURPLE
+    KelolaSubTab.DAPUR -> Icons.Outlined.Kitchen to ModernAccent.ROSE
+    KelolaSubTab.MEJA -> Icons.Outlined.TableRestaurant to ModernAccent.AMBER
+    KelolaSubTab.PESANAN_TERJADWAL -> Icons.AutoMirrored.Outlined.EventNote to ModernAccent.TEAL
+    KelolaSubTab.BON_FAKTUR -> Icons.Outlined.Description to ModernAccent.TERRACOTTA
+    KelolaSubTab.UANG_LACI -> Icons.Outlined.AccountBalanceWallet to ModernAccent.TEAL
+    KelolaSubTab.MENU_PRODUK -> Icons.Outlined.RestaurantMenu to ModernAccent.INDIGO
+    KelolaSubTab.RESEP -> Icons.AutoMirrored.Outlined.MenuBook to ModernAccent.EMERALD
+    KelolaSubTab.PEMBELIAN -> Icons.Outlined.ShoppingBag to ModernAccent.BLUE
+    KelolaSubTab.PELANGGAN -> Icons.Outlined.People to ModernAccent.INDIGO
+    KelolaSubTab.SUPPLIER -> Icons.Outlined.LocalShipping to ModernAccent.AMBER
+    KelolaSubTab.STOK -> Icons.Outlined.Inventory2 to ModernAccent.TEAL
+    KelolaSubTab.RETUR -> Icons.AutoMirrored.Outlined.AssignmentReturn to ModernAccent.ROSE
+    KelolaSubTab.DISKON -> Icons.Outlined.Percent to ModernAccent.EMERALD
+    KelolaSubTab.LABA_RUGI -> Icons.Outlined.Assessment to ModernAccent.PURPLE
+    KelolaSubTab.PEMBATALAN_DISKON -> Icons.Outlined.ReportProblem to ModernAccent.TERRACOTTA
+    KelolaSubTab.KASBON -> Icons.Outlined.CreditScore to ModernAccent.AMBER
+    KelolaSubTab.PINDAH_PRIBADI -> Icons.Outlined.SwapHoriz to ModernAccent.BLUE
+    KelolaSubTab.KATEGORI -> Icons.Outlined.Category to ModernAccent.INDIGO
+    KelolaSubTab.LOG_AKTIVITAS -> Icons.Outlined.History to ModernAccent.SLATE
+    KelolaSubTab.PENGATURAN -> Icons.Outlined.Settings to ModernAccent.SLATE
+}
+
 @Composable
 private fun InlineKategoriDanPlatformSection(
     categories: List<WarungCategory>,
@@ -716,92 +812,87 @@ private fun InlineKategoriDanPlatformSection(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Text(
-                text = "Kategori Transaksi",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-            )
-            Text(
-                text = "Tambah, ubah nama, atau sembunyikan kategori pemasukan & pengeluaran.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            ModernSectionHeroHeader(
+                title = "Kategori & Platform",
+                subtitle = "Atur kategori pemasukan, pengeluaran & platform Makol.",
+                icon = Icons.Outlined.Category,
+                accent = ModernAccent.INDIGO,
+                badgeText = "${categories.size} kat • ${platforms.size} plat"
             )
         }
 
         item {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                TransactionType.entries.forEachIndexed { idx, type ->
-                    SegmentedButton(
-                        selected = selectedType == type,
-                        onClick = { selectedType = type },
-                        shape = SegmentedButtonDefaults.itemShape(idx, TransactionType.entries.size),
-                        colors = SegmentedButtonDefaults.colors(
-                            activeContainerColor = if (type == TransactionType.PEMASUKAN) palette.income else MaterialTheme.colorScheme.primary,
-                            activeContentColor = PutihBersih
-                        )
-                    ) {
-                        Text(type.label)
+            ModernListCard(accent = if (selectedType == TransactionType.PEMASUKAN) ModernAccent.EMERALD else ModernAccent.TERRACOTTA, showStrip = false) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    TransactionType.entries.forEachIndexed { idx, type ->
+                        SegmentedButton(
+                            selected = selectedType == type,
+                            onClick = { selectedType = type },
+                            shape = SegmentedButtonDefaults.itemShape(idx, TransactionType.entries.size),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = if (type == TransactionType.PEMASUKAN) palette.income else MaterialTheme.colorScheme.primary,
+                                activeContentColor = PutihBersih
+                            )
+                        ) {
+                            Text(type.label)
+                        }
                     }
                 }
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it.take(40) },
-                    placeholder = { Text("Tambah kategori ${selectedType.label.lowercase()}...") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = {
-                        if (newName.isNotBlank()) {
-                            onAddCategory(newName.trim(), selectedType)
-                            newName = ""
-                        }
-                    },
-                    enabled = !isSaving && newName.isNotBlank(),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.heightIn(min = 54.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Outlined.Add, contentDescription = "Tambah kategori")
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Tambah")
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it.take(40) },
+                        placeholder = { Text("Tambah kategori ${selectedType.label.lowercase()}...") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    ModernGradientButton(
+                        label = "Tambah",
+                        icon = Icons.Outlined.Add,
+                        accent = if (selectedType == TransactionType.PEMASUKAN) ModernAccent.EMERALD else ModernAccent.TERRACOTTA,
+                        enabled = !isSaving && newName.isNotBlank(),
+                        onClick = {
+                            if (newName.isNotBlank()) {
+                                onAddCategory(newName.trim(), selectedType)
+                                newName = ""
+                            }
+                        }
+                    )
                 }
             }
         }
 
         items(filtered, key = { it.id }) { cat ->
-            Surface(
-                color = if (cat.hidden) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(16.dp),
-                shadowElevation = 1.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            val accent = when {
+                cat.hidden -> ModernAccent.SLATE
+                selectedType == TransactionType.PEMASUKAN -> ModernAccent.EMERALD
+                else -> ModernAccent.TERRACOTTA
+            }
+            ModernListCard(accent = accent) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    ModernIconBadge(icon = Icons.Outlined.Category, accent = accent, sizeDp = 38)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = cat.name,
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                        Text(
-                            text = if (cat.hidden) "Disembunyikan" else "Aktif saat catat transaksi",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (cat.hidden) palette.expenseText else palette.incomeText
+                        ModernBadgePill(
+                            label = if (cat.hidden) "Disembunyikan" else "Aktif saat catat transaksi",
+                            accent = if (cat.hidden) ModernAccent.TERRACOTTA else ModernAccent.EMERALD
                         )
                     }
                     IconButton(
@@ -828,72 +919,65 @@ private fun InlineKategoriDanPlatformSection(
 
         // Pengaturan Platform Makol (GoFood, GrabFood, ShopeeFood, dll)
         item {
-            Spacer(modifier = Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.DeliveryDining, contentDescription = null, tint = palette.goldAccent)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Platform Makol (Makan Online)",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                )
-            }
-            Text(
-                text = "Tambah atau atur daftar platform pesan-antar yang muncul saat memilih kategori Makol.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            Spacer(modifier = Modifier.height(6.dp))
+            ModernSectionHeroHeader(
+                title = "Platform Makol (Makan Online)",
+                subtitle = "Daftar platform pesan-antar untuk kategori Makol.",
+                icon = Icons.Outlined.DeliveryDining,
+                accent = ModernAccent.AMBER,
+                badgeText = "${platforms.size} platform"
             )
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = newPlatformName,
-                    onValueChange = { newPlatformName = it.take(40) },
-                    placeholder = { Text("Contoh: MaximFood / Traveloka Eats") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = {
-                        if (newPlatformName.isNotBlank()) {
-                            onAddPlatform(newPlatformName.trim())
-                            newPlatformName = ""
-                        }
-                    },
-                    enabled = !isSaving && newPlatformName.isNotBlank(),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.heightIn(min = 54.dp)
+            ModernListCard(accent = ModernAccent.AMBER, showStrip = false) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Outlined.Add, contentDescription = "Tambah platform")
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Tambah")
+                    OutlinedTextField(
+                        value = newPlatformName,
+                        onValueChange = { newPlatformName = it.take(40) },
+                        placeholder = { Text("Contoh: MaximFood / Traveloka Eats") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    ModernGradientButton(
+                        label = "Tambah",
+                        icon = Icons.Outlined.Add,
+                        accent = ModernAccent.AMBER,
+                        enabled = !isSaving && newPlatformName.isNotBlank(),
+                        onClick = {
+                            if (newPlatformName.isNotBlank()) {
+                                onAddPlatform(newPlatformName.trim())
+                                newPlatformName = ""
+                            }
+                        }
+                    )
                 }
             }
         }
 
         items(platforms, key = { "plat_${it.id}" }) { plat ->
-            Surface(
-                color = if (plat.hidden) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(16.dp),
-                shadowElevation = 1.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            val accent = if (plat.hidden) ModernAccent.SLATE else ModernAccent.AMBER
+            ModernListCard(accent = accent) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = plat.name, style = MaterialTheme.typography.titleMedium)
+                    ModernIconBadge(icon = Icons.Outlined.DeliveryDining, accent = accent, sizeDp = 38)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = if (plat.hidden) "Disembunyikan" else "Aktif untuk Makol",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (plat.hidden) palette.expenseText else palette.incomeText
+                            text = plat.name,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        ModernBadgePill(
+                            label = if (plat.hidden) "Disembunyikan" else "Aktif untuk Makol",
+                            accent = if (plat.hidden) ModernAccent.TERRACOTTA else ModernAccent.EMERALD
                         )
                     }
                     IconButton(
@@ -930,6 +1014,7 @@ private fun InlineKategoriDanPlatformSection(
                     onValueChange = { editName = it.take(40) },
                     label = { Text("Nama Kategori") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -961,6 +1046,7 @@ private fun InlineKategoriDanPlatformSection(
                     onValueChange = { editPlatformName = it.take(40) },
                     label = { Text("Nama Platform") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -986,93 +1072,66 @@ private fun InlineKategoriDanPlatformSection(
 private fun ActivityLogsSection(logs: List<ActivityLogEntry>) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = "Log Aktivitas (Khusus CEO)",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        text = "Mencatat login, penambahan, perubahan, penghapusan, tutup kas, kasbon, dan cadangan.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            ModernSectionHeroHeader(
+                title = "Log Aktivitas (CEO)",
+                subtitle = "Jejak login, transaksi, tutup kas, kasbon, dan cadangan.",
+                icon = Icons.Outlined.History,
+                accent = ModernAccent.SLATE,
+                badgeText = "${logs.size} log"
+            )
         }
 
         if (logs.isEmpty()) {
             item {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    shadowElevation = 2.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Belum ada aktivitas tercatat.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp)
-                    )
-                }
+                ModernEmptyCard(
+                    icon = Icons.Outlined.History,
+                    title = "Belum ada aktivitas",
+                    subtitle = "Semua aktivitas penting akan otomatis tercatat di sini.",
+                    accent = ModernAccent.SLATE
+                )
             }
         } else {
             items(logs, key = { it.id }) { entry ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    shadowElevation = 1.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(
-                                    text = entry.action.replace('_', ' '),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                            RoleBadgePill(role = entry.roleEnum)
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = entry.detail,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                val accent = when {
+                    entry.action.contains("HAPUS", ignoreCase = true) || entry.action.contains("DELETE", ignoreCase = true) -> ModernAccent.TERRACOTTA
+                    entry.action.contains("TAMBAH", ignoreCase = true) || entry.action.contains("ADD", ignoreCase = true) -> ModernAccent.EMERALD
+                    entry.action.contains("LOGIN", ignoreCase = true) -> ModernAccent.BLUE
+                    else -> ModernAccent.INDIGO
+                }
+                ModernListCard(accent = accent) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ModernBadgePill(
+                            label = entry.action.replace('_', ' '),
+                            accent = accent
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = buildString {
-                                if (entry.cabangName.isNotBlank()) {
-                                    append(entry.cabangName)
-                                    append(" • ")
-                                }
-                                append(entry.actorName.ifBlank { entry.actorEmail })
-                                append(" (${entry.actorEmail}) • ")
-                                append(Formatters.formatDateTimeFromMillis(entry.timestampMillis))
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        RoleBadgePill(role = entry.roleEnum)
                     }
+                    Text(
+                        text = entry.detail,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = buildString {
+                            if (entry.cabangName.isNotBlank()) {
+                                append(entry.cabangName)
+                                append(" • ")
+                            }
+                            append(entry.actorName.ifBlank { entry.actorEmail })
+                            append(" (${entry.actorEmail}) • ")
+                            append(Formatters.formatDateTimeFromMillis(entry.timestampMillis))
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

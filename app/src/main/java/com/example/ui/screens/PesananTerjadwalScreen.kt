@@ -82,7 +82,13 @@ import com.example.model.ScheduledOrderStatus
 import com.example.model.ScheduledOrderTab
 import com.example.model.ScheduledOrderType
 import com.example.model.UserRole
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernEmptyCard
+import com.example.ui.components.ModernIconBadge
+import com.example.ui.components.ModernMiniStatTile
+import com.example.ui.components.ModernSectionHeroHeader
 import com.example.ui.components.NyanyakPalette
+import com.example.ui.components.rememberModernAccentColors
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
@@ -160,7 +166,45 @@ fun PesananTerjadwalSection(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item(key = "header_controls") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val activeCount = remember(orders) {
+                    orders.count { it.statusEnum != ScheduledOrderStatus.BATAL && it.statusEnum != ScheduledOrderStatus.SELESAI }
+                }
+                val todayCount = remember(orders, todayKey) {
+                    orders.count { it.dateKey == todayKey && it.statusEnum != ScheduledOrderStatus.BATAL }
+                }
+                val tomorrowCount = remember(orders, tomorrowKey) {
+                    orders.count { it.dateKey == tomorrowKey && it.statusEnum != ScheduledOrderStatus.BATAL }
+                }
+                val tealColors = rememberModernAccentColors(ModernAccent.TEAL)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModernSectionHeroHeader(
+                        title = "Pesanan Terjadwal",
+                        subtitle = if (branchName.isNotBlank()) "$branchName • Pre-order, DP & pengingat dapur" else "Kelola pre-order, DP otomatis & pengingat dapur",
+                        icon = Icons.Outlined.CalendarMonth,
+                        accent = ModernAccent.TEAL,
+                        badgeText = "$activeCount Aktif"
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ModernMiniStatTile(
+                                label = "Hari Ini",
+                                value = "$todayCount order",
+                                icon = Icons.Outlined.Event,
+                                accent = ModernAccent.EMERALD,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ModernMiniStatTile(
+                                label = "Besok",
+                                value = "$tomorrowCount order",
+                                icon = Icons.Outlined.CalendarMonth,
+                                accent = ModernAccent.AMBER,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -180,8 +224,8 @@ fun PesananTerjadwalSection(
                         Surface(
                             onClick = { showCalendar = !showCalendar },
                             shape = RoundedCornerShape(14.dp),
-                            color = if (showCalendar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            color = if (showCalendar) tealColors.start else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (showCalendar) tealColors.start else tealColors.tintContent.copy(alpha = 0.25f)),
                             modifier = Modifier
                                 .size(52.dp)
                                 .testTag("scheduled_toggle_calendar_button")
@@ -190,7 +234,7 @@ fun PesananTerjadwalSection(
                                 Icon(
                                     imageVector = if (showCalendar) Icons.Outlined.FormatListBulleted else Icons.Outlined.CalendarMonth,
                                     contentDescription = if (showCalendar) "Tampilan daftar" else "Tampilan kalender",
-                                    tint = if (showCalendar) PutihBersih else MaterialTheme.colorScheme.onSurface
+                                    tint = if (showCalendar) PutihBersih else tealColors.tintContent
                                 )
                             }
                         }
@@ -259,37 +303,12 @@ fun PesananTerjadwalSection(
 
             if (filteredOrders.isEmpty()) {
                 item(key = "empty_scheduled") {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                Icons.Outlined.Event,
-                                contentDescription = null,
-                                tint = NyanyakPalette.BrickRed,
-                                modifier = Modifier.size(34.dp)
-                            )
-                            Text(
-                                text = "Belum ada pesanan terjadwal",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                            )
-                            Text(
-                                text = "Tekan + Pesanan Terjadwal untuk mencatat pesanan, DP otomatis, dan pengingat.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
+                    ModernEmptyCard(
+                        icon = Icons.Outlined.Event,
+                        title = "Belum ada pesanan terjadwal",
+                        subtitle = "Tekan + Pesanan Terjadwal untuk mencatat pesanan, DP otomatis, dan pengingat.",
+                        accent = ModernAccent.TEAL
+                    )
                 }
             } else {
                 items(filteredOrders, key = { it.id.ifBlank { "${it.dateKey}_${it.timeSlot}_${it.customerName}" } }) { order ->
@@ -336,10 +355,12 @@ fun PesananTerjadwalSection(
             }
         }
 
+        val fabTeal = rememberModernAccentColors(ModernAccent.TEAL)
         ExtendedFloatingActionButton(
             onClick = { onCreateNew(selectedCalendarDateKey ?: tomorrowKey) },
-            containerColor = NyanyakPalette.BrickRed,
+            containerColor = fabTeal.start,
             contentColor = PutihBersih,
+            shape = RoundedCornerShape(16.dp),
             icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
             text = { Text("+ Pesanan Terjadwal", fontWeight = FontWeight.Bold) },
             modifier = Modifier
@@ -418,10 +439,12 @@ private fun KitchenSummaryCard(
     summary: List<KitchenItemSummary>
 ) {
     val palette = LocalWarungColors.current
+    val amberColors = rememberModernAccentColors(ModernAccent.AMBER)
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.65f)),
+        border = BorderStroke(1.dp, amberColors.tintContent.copy(alpha = 0.25f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("scheduled_kitchen_summary_card")
@@ -437,19 +460,29 @@ private fun KitchenSummaryCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Outlined.Restaurant, contentDescription = null, tint = NyanyakPalette.BrickRed, modifier = Modifier.size(18.dp))
+                    ModernIconBadge(
+                        icon = Icons.Outlined.Restaurant,
+                        accent = ModernAccent.AMBER,
+                        sizeDp = 32
+                    )
                     Text(
                         text = "Ringkasan Dapur • ${Formatters.formatDateShort(dateKey)}",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold)
                     )
                 }
-                Text(
-                    text = "${summary.sumOf { it.totalQty }} porsi",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = NyanyakPalette.BrickRed
-                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = amberColors.tintBg
+                ) {
+                    Text(
+                        text = "${summary.sumOf { it.totalQty }} porsi",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = amberColors.tintContent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
             if (summary.isEmpty()) {
                 Text(
@@ -620,10 +653,20 @@ private fun ScheduledOrderCard(
         ScheduledOrderStatus.BATAL -> palette.expenseContainer to palette.expenseText
     }
 
+    val cardAccent = when (status) {
+        ScheduledOrderStatus.DIJADWALKAN -> ModernAccent.AMBER
+        ScheduledOrderStatus.DIPROSES -> ModernAccent.BLUE
+        ScheduledOrderStatus.SIAP -> ModernAccent.EMERALD
+        ScheduledOrderStatus.SELESAI -> ModernAccent.SLATE
+        ScheduledOrderStatus.BATAL -> ModernAccent.ROSE
+    }
+    val cardAccentColors = rememberModernAccentColors(cardAccent)
+
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, cardAccentColors.tintContent.copy(alpha = 0.22f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("scheduled_order_card_${order.id}")
@@ -643,14 +686,14 @@ private fun ScheduledOrderCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Surface(
-                        color = NyanyakPalette.BrickRed,
-                        shape = RoundedCornerShape(8.dp)
+                        color = cardAccentColors.start,
+                        shape = RoundedCornerShape(10.dp)
                     ) {
                         Text(
                             text = ScheduledOrderCalculations.normalizeTimeSlot(order.timeSlot),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                             color = PutihBersih,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {

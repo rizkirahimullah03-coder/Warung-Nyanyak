@@ -60,6 +60,10 @@ import androidx.compose.ui.unit.sp
 import com.example.model.CashClosingRecord
 import com.example.model.DrawerMovement
 import com.example.model.DrawerMovementKind
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernGradientButton
+import com.example.ui.components.ModernMiniStatTile
+import com.example.ui.components.ModernSectionHeroHeader
 import com.example.ui.components.ViaStaffModeBadge
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.rupiahTextStyle
@@ -133,30 +137,62 @@ fun TutupKasSection(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            ModernSectionHeroHeader(
+                title = "Tutup Kas Harian",
+                subtitle = if (branchName.isNotBlank()) {
+                    "$branchName • ${Formatters.formatDateFullIndonesian(activeDateKey)}"
+                } else {
+                    Formatters.formatDateFullIndonesian(activeDateKey)
+                },
+                icon = Icons.Outlined.CheckCircle,
+                accent = ModernAccent.PURPLE,
+                badgeText = "${displayedHistory.size} riwayat"
+            )
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ModernMiniStatTile(
+                    label = "Modal",
+                    value = Formatters.formatCompactRupiah(openingCash),
+                    icon = Icons.Outlined.Edit,
+                    accent = ModernAccent.TEAL,
+                    modifier = Modifier.weight(1f)
+                )
+                ModernMiniStatTile(
+                    label = "Masuk",
+                    value = "+${Formatters.formatCompactRupiah(cashInToday)}",
+                    icon = Icons.Outlined.Add,
+                    accent = ModernAccent.EMERALD,
+                    modifier = Modifier.weight(1f)
+                )
+                ModernMiniStatTile(
+                    label = "Keluar",
+                    value = "-${Formatters.formatCompactRupiah(cashOutToday)}",
+                    icon = Icons.Outlined.Remove,
+                    accent = ModernAccent.TERRACOTTA,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        item {
             Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(14.dp)) {
                     Text(
-                        text = "Hitung Tutup Kas Harian",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        text = if (branchName.isNotBlank()) {
-                            "$branchName • ${Formatters.formatDateFullIndonesian(activeDateKey)}"
-                        } else {
-                            Formatters.formatDateFullIndonesian(activeDateKey)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "Hitung Uang Fisik di Laci",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
 
                     if (canViewFullHistory && onSelectDateKey != null) {
@@ -371,11 +407,17 @@ fun TutupKasSection(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    Button(
+                    ModernGradientButton(
+                        label = "SIMPAN TUTUP KAS",
+                        icon = Icons.Outlined.Save,
+                        accent = ModernAccent.PURPLE,
+                        enabled = !isSaving,
+                        testTag = "save_tutup_kas_button",
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             if (actualDigits.isBlank()) {
                                 errorMsg = "Masukkan jumlah uang fisik di laci terlebih dahulu"
-                                return@Button
+                                return@ModernGradientButton
                             }
                             onSaveClosing(
                                 activeDateKey,
@@ -388,19 +430,8 @@ fun TutupKasSection(
                             )
                             actualDigits = ""
                             note = ""
-                        },
-                        enabled = !isSaving,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .testTag("save_tutup_kas_button")
-                    ) {
-                        Icon(Icons.Outlined.Save, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("SIMPAN TUTUP KAS", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    }
+                        }
+                    )
                 }
             }
         }

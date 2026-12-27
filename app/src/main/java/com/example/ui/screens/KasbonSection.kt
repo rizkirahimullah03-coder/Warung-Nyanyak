@@ -65,6 +65,12 @@ import androidx.compose.ui.unit.sp
 import com.example.model.DebtKind
 import com.example.model.DebtRecord
 import com.example.model.PaymentMethod
+import androidx.compose.material.icons.outlined.CreditScore
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernEmptyCard
+import com.example.ui.components.ModernGradientButton
+import com.example.ui.components.ModernMiniStatTile
+import com.example.ui.components.ModernSectionHeroHeader
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
@@ -125,60 +131,49 @@ fun KasbonSection(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            ModernSectionHeroHeader(
+                title = "Kasbon & Utang",
+                subtitle = "Pantau piutang pelanggan, kasbon karyawan & utang pemasok.",
+                icon = Icons.Outlined.CreditScore,
+                accent = ModernAccent.AMBER,
+                badgeText = "${debts.count { !it.settled }} aktif"
+            ) {
+                ModernGradientButton(
+                    label = "Catat Kasbon / Utang",
+                    icon = Icons.Outlined.Add,
+                    accent = ModernAccent.BRAND,
+                    testTag = "add_debt_button",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { showAddDialog = true }
+                )
+            }
+        }
+
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(
-                    color = palette.incomeContainer,
-                    shape = RoundedCornerShape(16.dp),
+                ModernMiniStatTile(
+                    label = "Piutang & Kasbon",
+                    value = Formatters.formatRupiah(totalPiutangBelum),
+                    icon = Icons.Outlined.Payments,
+                    accent = ModernAccent.EMERALD,
+                    subtitle = "belum lunas",
                     modifier = Modifier.weight(1f)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text("Piutang & Kasbon", style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            text = Formatters.formatRupiah(totalPiutangBelum),
-                            style = rupiahTextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
-                            color = palette.incomeText,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-                Surface(
-                    color = palette.expenseContainer,
-                    shape = RoundedCornerShape(16.dp),
+                )
+                ModernMiniStatTile(
+                    label = "Utang Pemasok",
+                    value = Formatters.formatRupiah(totalUtangBelum),
+                    icon = Icons.Outlined.CreditScore,
+                    accent = ModernAccent.TERRACOTTA,
+                    subtitle = "belum dibayar",
                     modifier = Modifier.weight(1f)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text("Utang Pemasok", style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            text = Formatters.formatRupiah(totalUtangBelum),
-                            style = rupiahTextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
-                            color = palette.expenseText,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            Button(
-                onClick = { showAddDialog = true },
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .testTag("add_debt_button")
-            ) {
-                Icon(Icons.Outlined.Add, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Catat Kasbon / Utang", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                )
             }
         }
 
@@ -231,19 +226,12 @@ fun KasbonSection(
 
         if (filteredDebts.isEmpty()) {
             item {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = if (showSettled) "Belum ada catatan yang lunas." else "Belum ada catatan kasbon atau utang yang belum lunas.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp)
-                    )
-                }
+                ModernEmptyCard(
+                    icon = Icons.Outlined.CreditScore,
+                    title = if (showSettled) "Belum ada yang lunas" else "Tidak ada kasbon aktif",
+                    subtitle = if (showSettled) "Catatan yang sudah dibayar lunas akan tampil di sini." else "Belum ada catatan kasbon atau utang yang belum lunas.",
+                    accent = ModernAccent.AMBER
+                )
             }
         } else {
             items(filteredDebts, key = { it.id }) { debt ->

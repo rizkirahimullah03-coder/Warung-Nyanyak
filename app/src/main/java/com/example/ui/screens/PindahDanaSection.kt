@@ -56,6 +56,10 @@ import com.example.model.InterBranchTransfer
 import com.example.model.PaymentMethod
 import com.example.model.WarungTransaction
 import androidx.compose.material3.OutlinedButton
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernEmptyCard
+import com.example.ui.components.ModernInfoBanner
+import com.example.ui.components.ModernSectionHeroHeader
 import com.example.ui.components.TransactionRowCard
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
@@ -107,34 +111,24 @@ fun PindahDanaSection(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Surface(
-                color = palette.infoContainer,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, palette.info.copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = null,
-                        tint = palette.infoText,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Pindah dana antar dompet (termasuk pencairan Saldo Platform ke Rekening) maupun setoran/pengambilan pribadi TIDAK dihitung dalam Laba Rugi.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
+            ModernSectionHeroHeader(
+                title = "Pindah & Cairkan Dana",
+                subtitle = "Transfer antar dompet, cairkan platform & catat uang pribadi.",
+                icon = Icons.Outlined.SwapHoriz,
+                accent = ModernAccent.BLUE,
+                badgeText = "${nonLabaTransactions.size} riwayat"
+            )
+        }
+        item {
+            ModernInfoBanner(
+                text = "Pindah dana antar dompet (termasuk pencairan Saldo Platform ke Rekening) maupun setoran/pengambilan pribadi TIDAK dihitung dalam Laba Rugi.",
+                icon = Icons.Outlined.Info,
+                accent = ModernAccent.BLUE
+            )
         }
 
         if (canTransferBetweenBranches && onOpenInterBranchTransfer != null) {
@@ -489,19 +483,12 @@ fun PindahDanaSection(
 
         if (nonLabaTransactions.isEmpty()) {
             item {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Belum ada catatan pindah dana atau uang pribadi.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp)
-                    )
-                }
+                ModernEmptyCard(
+                    icon = Icons.Outlined.SwapHoriz,
+                    title = "Belum ada mutasi non-laba",
+                    subtitle = "Belum ada catatan pindah dana atau uang pribadi.",
+                    accent = ModernAccent.BLUE
+                )
             }
         } else {
             items(nonLabaTransactions.take(25), key = { it.id }) { tx ->

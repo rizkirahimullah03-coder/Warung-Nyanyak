@@ -76,6 +76,12 @@ import com.example.model.OpenBillPlanner
 import com.example.model.OrderItemLine
 import com.example.model.PaymentMethod
 import com.example.model.UserRole
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernEmptyCard
+import com.example.ui.components.ModernGradientButton
+import com.example.ui.components.ModernMiniStatTile
+import com.example.ui.components.ModernSectionHeroHeader
+import com.example.ui.components.rememberModernAccentColors
 import com.example.ui.theme.LocalWarungColors
 import com.example.util.Formatters
 import com.example.util.KitchenTicketPrinter
@@ -95,6 +101,27 @@ fun DapurSection(
     val now = remember(tickets) { System.currentTimeMillis() }
 
     Column(modifier = modifier.fillMaxSize()) {
+        val baruCount = remember(tickets) { tickets.count { it.statusEnum == KitchenStatus.BARU } }
+        val dimasakCount = remember(tickets) { tickets.count { it.statusEnum == KitchenStatus.DIMASAK } }
+        val siapCount = remember(tickets) { tickets.count { it.statusEnum == KitchenStatus.SIAP } }
+        Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+            ModernSectionHeroHeader(
+                title = "Antrian Dapur",
+                subtitle = "Pantau pesanan masuk, dimasak & siap diantar",
+                icon = Icons.Outlined.Restaurant,
+                accent = ModernAccent.ROSE,
+                badgeText = "${tickets.size} Tiket"
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ModernMiniStatTile("Baru", "$baruCount", Icons.Outlined.Timer, ModernAccent.AMBER, modifier = Modifier.weight(1f))
+                    ModernMiniStatTile("Dimasak", "$dimasakCount", Icons.Outlined.Restaurant, ModernAccent.BLUE, modifier = Modifier.weight(1f))
+                    ModernMiniStatTile("Siap", "$siapCount", Icons.Outlined.Print, ModernAccent.EMERALD, modifier = Modifier.weight(1f))
+                }
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -123,25 +150,14 @@ fun DapurSection(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.Top
             ) {
-                Icon(
-                    Icons.Outlined.Restaurant,
-                    contentDescription = "Dapur kosong",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(48.dp)
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    "Belum ada tiket dapur aktif.",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                )
-                Text(
-                    "Pesanan yang dikirim dari Kasir atau Bill Meja akan muncul di sini.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                ModernEmptyCard(
+                    icon = Icons.Outlined.Restaurant,
+                    title = "Belum ada tiket dapur aktif.",
+                    subtitle = "Pesanan yang dikirim dari Kasir atau Bill Meja akan muncul di sini.",
+                    accent = ModernAccent.ROSE
                 )
             }
         } else {
@@ -331,34 +347,38 @@ fun MejaBillSection(
     val billsById = remember(openBills) { openBills.associateBy { it.id } }
 
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
+        val occupiedCount = tables.count { it.isOccupied }
+        val emptyCount = (tables.size - occupiedCount).coerceAtLeast(0)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Meja & Bill Terbuka",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-                val occupiedCount = tables.count { it.isOccupied }
-                Text(
-                    "${tables.size} meja • $occupiedCount terisi • tersinkron ke semua HP",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            ModernSectionHeroHeader(
+                title = "Meja & Bill Terbuka",
+                subtitle = "${tables.size} meja • $occupiedCount terisi • tersinkron ke semua HP",
+                icon = Icons.Outlined.TableRestaurant,
+                accent = ModernAccent.AMBER,
+                badgeText = "${tables.size} Meja"
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ModernMiniStatTile("Kosong", "$emptyCount meja", Icons.Outlined.TableRestaurant, ModernAccent.EMERALD, modifier = Modifier.weight(1f))
+                    ModernMiniStatTile("Terisi", "$occupiedCount meja", Icons.Outlined.Payments, ModernAccent.TERRACOTTA, modifier = Modifier.weight(1f))
+                }
             }
             if (userRole.canManageCategoriesAndPlatforms) {
-                Button(
-                    onClick = { showAddTableDialog = true },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("meja_add_button")
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = "Tambah meja", modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Meja")
-                }
+                ModernGradientButton(
+                    label = "Tambah Meja",
+                    icon = Icons.Outlined.Add,
+                    accent = ModernAccent.AMBER,
+                    testTag = "meja_add_button",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { showAddTableDialog = true }
+                )
             }
         }
 
@@ -366,25 +386,14 @@ fun MejaBillSection(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.Top
             ) {
-                Icon(
-                    Icons.Outlined.TableRestaurant,
-                    contentDescription = "Belum ada meja",
-                    modifier = Modifier.size(48.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    "Belum ada daftar meja.",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                )
-                Text(
-                    if (userRole.canManageCategoriesAndPlatforms) "Tekan + Meja untuk menambah nomor/nama meja bebas." else "Minta CEO/Owner menambahkan meja.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                ModernEmptyCard(
+                    icon = Icons.Outlined.TableRestaurant,
+                    title = "Belum ada daftar meja.",
+                    subtitle = if (userRole.canManageCategoriesAndPlatforms) "Tekan Tambah Meja untuk menambah nomor/nama meja bebas." else "Minta CEO/Owner menambahkan meja.",
+                    accent = ModernAccent.AMBER
                 )
             }
         } else {

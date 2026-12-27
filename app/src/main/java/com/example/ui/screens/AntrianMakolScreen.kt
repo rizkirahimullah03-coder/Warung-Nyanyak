@@ -80,7 +80,12 @@ import com.example.model.MakolPlatformBalanceRow
 import com.example.model.MakolPlatformKey
 import com.example.model.MakolQueueOrder
 import com.example.model.UserRole
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernEmptyCard
+import com.example.ui.components.ModernIconBadge
+import com.example.ui.components.ModernSoftPillButton
 import com.example.ui.components.NyanyakPalette
+import com.example.ui.components.rememberModernAccentColors
 import com.example.ui.components.rememberWaveCardColors
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
@@ -357,45 +362,13 @@ fun AntrianMakolContent(
 
                 if (filteredOrders.isEmpty()) {
                     item(key = "empty_state") {
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 28.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    color = palette.goldContainer,
-                                    shape = CircleShape,
-                                    modifier = Modifier.size(56.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.DeliveryDining,
-                                            contentDescription = null,
-                                            tint = NyanyakPalette.BrickRed,
-                                            modifier = Modifier.size(30.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = if (selectedFilter == null) "Belum ada pesanan Makol hari ini"
-                                    else "Tidak ada pesanan berstatus ${selectedFilter!!.label}",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                )
-                                Text(
-                                    text = "Tekan + Pesanan Makol atau Tambah dari Screenshot. Saldo Platform otomatis terisi saat pesanan ditandai Siap.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        ModernEmptyCard(
+                            icon = Icons.Outlined.DeliveryDining,
+                            title = if (selectedFilter == null) "Belum ada pesanan Makol hari ini"
+                            else "Tidak ada pesanan berstatus ${selectedFilter!!.label}",
+                            subtitle = "Tekan + Pesanan Makol atau Tambah dari Screenshot. Saldo Platform otomatis terisi saat pesanan ditandai Siap.",
+                            accent = ModernAccent.BRAND
+                        )
                     }
                 } else {
                     items(filteredOrders, key = { it.id.ifBlank { "${it.platform}_${it.createdAtMillis}" } }) { order ->
@@ -436,10 +409,12 @@ private fun MakolPlatformBalancesCard(
     onSesuaikan: () -> Unit
 ) {
     val palette = LocalWarungColors.current
+    val amberAccent = rememberModernAccentColors(ModernAccent.AMBER)
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, palette.goldAccent.copy(alpha = 0.6f)),
+        border = BorderStroke(1.dp, amberAccent.tintContent.copy(alpha = 0.25f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("makol_platform_balances_card")
@@ -457,22 +432,27 @@ private fun MakolPlatformBalancesCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AccountBalanceWallet,
-                        contentDescription = null,
-                        tint = NyanyakPalette.BrickRed,
-                        modifier = Modifier.size(20.dp)
+                    ModernIconBadge(
+                        icon = Icons.Outlined.AccountBalanceWallet,
+                        accent = ModernAccent.BRAND,
+                        sizeDp = 34
                     )
                     Text(
                         text = "Saldo Platform",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold)
                     )
                 }
-                Text(
-                    text = "Hari ini: ${dailyReport.orderCount} pesanan",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = amberAccent.tintBg
+                ) {
+                    Text(
+                        text = "Hari ini: ${dailyReport.orderCount}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = amberAccent.tintContent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
 
             Row(
@@ -553,28 +533,22 @@ private fun MakolPlatformBalancesCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = onCairkan,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("makol_cairkan_button")
-                ) {
-                    Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Cairkan / Pindah", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                OutlinedButton(
-                    onClick = onSesuaikan,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("makol_adjust_balance_button")
-                ) {
-                    Text("Cek / Sesuaikan", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                ModernSoftPillButton(
+                    label = "Cairkan / Pindah",
+                    icon = Icons.Outlined.SwapHoriz,
+                    accent = ModernAccent.BLUE,
+                    testTag = "makol_cairkan_button",
+                    modifier = Modifier.weight(1f),
+                    onClick = onCairkan
+                )
+                ModernSoftPillButton(
+                    label = "Cek / Sesuaikan",
+                    icon = Icons.Outlined.Tune,
+                    accent = ModernAccent.AMBER,
+                    testTag = "makol_adjust_balance_button",
+                    modifier = Modifier.weight(1f),
+                    onClick = onSesuaikan
+                )
             }
         }
     }
@@ -599,14 +573,15 @@ private fun MakolOrderQueueCard(
     val isUrgentDelay = status.isActiveQueue && elapsedMin >= MakolCalculations.DEFAULT_DELAY_URGENT_MINUTES
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         border = BorderStroke(
             width = if (isUrgentDelay) 1.5.dp else 1.dp,
             color = when {
                 isUrgentDelay -> MaterialTheme.colorScheme.error
                 status == MakolOrderStatus.SIAP -> Color(0xFF0E8A44).copy(alpha = 0.6f)
-                else -> MaterialTheme.colorScheme.outline
+                else -> brandColor.copy(alpha = 0.25f)
             }
         ),
         modifier = Modifier

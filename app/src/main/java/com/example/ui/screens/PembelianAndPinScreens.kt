@@ -20,11 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -66,6 +66,11 @@ import com.example.model.RecipeIngredientLine
 import com.example.model.StockItem
 import com.example.model.SupplierRecord
 import com.example.model.UserRole
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernBadgePill
+import com.example.ui.components.ModernIconBadge
+import com.example.ui.components.ModernSectionHeroHeader
+import com.example.ui.components.ModernSoftPillButton
 import com.example.ui.theme.LocalWarungColors
 import com.example.util.Formatters
 
@@ -277,7 +282,7 @@ fun ResepMenuSection(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(Icons.Outlined.MenuBook, contentDescription = null, modifier = Modifier.size(48.dp))
+            Icon(Icons.AutoMirrored.Outlined.MenuBook, contentDescription = null, modifier = Modifier.size(48.dp))
             Spacer(modifier = Modifier.height(8.dp))
             Text("Resep & HPP khusus CEO/Owner.")
         }
@@ -290,14 +295,12 @@ fun ResepMenuSection(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Text(
-                "Resep Menu & HPP Otomatis",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-            )
-            Text(
-                "Menjual menu otomatis memotong stok bahan dan menandai Habis jika bahan kosong.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            ModernSectionHeroHeader(
+                title = "Resep Menu & HPP Otomatis",
+                subtitle = "Menjual menu otomatis memotong stok bahan dan menandai Habis jika bahan kosong.",
+                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                accent = ModernAccent.EMERALD,
+                badgeText = "${menus.size} Menu"
             )
         }
         items(menus, key = { it.id }) { menu ->
@@ -332,10 +335,11 @@ fun ResepMenuSection(
                             )
                         }
                     }
-                    OutlinedButton(
-                        onClick = { editingMenu = menu },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) { Text(if (ingredients.isEmpty()) "Buat Resep" else "Atur") }
+                    ModernSoftPillButton(
+                        label = if (ingredients.isEmpty()) "Buat Resep" else "Atur",
+                        accent = if (lowIngredient) ModernAccent.AMBER else ModernAccent.EMERALD,
+                        onClick = { editingMenu = menu }
+                    )
                 }
             }
         }
@@ -487,17 +491,29 @@ fun PembelianBahanSection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            ModernSectionHeroHeader(
+                title = "Pembelian Bahan",
+                subtitle = "Catat belanja supplier • stok bertambah & pengeluaran tercatat otomatis",
+                icon = Icons.Outlined.ShoppingCart,
+                accent = ModernAccent.BLUE,
+                badgeText = "${purchases.size} Nota"
+            )
+        }
+        item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Catat Pembelian Bahan",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ModernIconBadge(Icons.Outlined.ShoppingCart, ModernAccent.BLUE, 34)
+                        Text(
+                            "Catat Pembelian Bahan",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                        )
+                    }
                     Text("Supplier:", style = MaterialTheme.typography.labelLarge)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

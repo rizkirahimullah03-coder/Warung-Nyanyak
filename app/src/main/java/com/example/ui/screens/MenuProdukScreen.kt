@@ -72,6 +72,12 @@ import com.example.model.OrderStatus
 import com.example.model.SalesOrder
 import com.example.model.UserRole
 import com.example.ui.components.MenuFormSheet
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernEmptyCard
+import com.example.ui.components.ModernInfoBanner
+import com.example.ui.components.ModernMiniStatTile
+import com.example.ui.components.ModernSectionHeroHeader
+import com.example.ui.components.rememberModernAccentColors
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
@@ -212,47 +218,45 @@ fun MenuProdukScreen(
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column {
-                        Text(
-                            text = "Daftar Menu Produk",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = if (canManageMenu) {
-                                "${menus.size} menu${if (branchName.isNotBlank()) " • $branchName" else ""} • Kelola harga jual, modal, varian & stok"
-                            } else {
-                                "${menus.size} menu • Tampilan harga jual & ketersediaan"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    val activeMenusCount = remember(menus) { menus.count { it.available } }
+                    ModernSectionHeroHeader(
+                        title = "Daftar Menu Produk",
+                        subtitle = if (canManageMenu) {
+                            "${menus.size} menu${if (branchName.isNotBlank()) " • $branchName" else ""} • Kelola harga jual, modal, varian & stok"
+                        } else {
+                            "${menus.size} menu • Tampilan harga jual & ketersediaan"
+                        },
+                        icon = Icons.Outlined.Fastfood,
+                        accent = ModernAccent.INDIGO,
+                        badgeText = "${menus.size} Menu"
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ModernMiniStatTile(
+                                label = "Tersedia",
+                                value = "$activeMenusCount menu",
+                                icon = Icons.Outlined.Fastfood,
+                                accent = ModernAccent.EMERALD,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ModernMiniStatTile(
+                                label = "Stok Tipis",
+                                value = "$lowStockCount menu",
+                                icon = Icons.Outlined.Inventory2,
+                                accent = if (lowStockCount > 0) ModernAccent.AMBER else ModernAccent.TEAL,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
 
                     if (canManageMenu && lowStockCount > 0) {
-                        Surface(
-                            color = palette.warningContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, palette.warning),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    Icons.Outlined.Inventory2,
-                                    contentDescription = null,
-                                    tint = palette.warningText,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = "$lowStockCount menu stok menipis atau habis",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = palette.warningText
-                                )
-                            }
-                        }
+                        ModernInfoBanner(
+                            text = "$lowStockCount menu stok menipis atau habis",
+                            icon = Icons.Outlined.Inventory2,
+                            accent = ModernAccent.AMBER
+                        )
                     }
 
                     OutlinedTextField(
@@ -359,9 +363,9 @@ fun MenuProdukScreen(
             if (filteredMenus.isEmpty()) {
                 item {
                     Card(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -371,11 +375,10 @@ fun MenuProdukScreen(
                                 .padding(28.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(
-                                Icons.Outlined.Fastfood,
-                                contentDescription = null,
-                                tint = palette.goldAccent,
-                                modifier = Modifier.size(44.dp)
+                            com.example.ui.components.ModernIconBadge(
+                                icon = Icons.Outlined.Fastfood,
+                                accent = ModernAccent.INDIGO,
+                                sizeDp = 58
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
@@ -391,6 +394,7 @@ fun MenuProdukScreen(
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(modifier = Modifier.height(16.dp))
+                                val indigoBtn = rememberModernAccentColors(ModernAccent.INDIGO)
                                 Button(
                                     onClick = {
                                         onClearSaveError()
@@ -398,7 +402,7 @@ fun MenuProdukScreen(
                                         showMenuForm = true
                                     },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        containerColor = indigoBtn.start,
                                         contentColor = PutihBersih
                                     ),
                                     shape = RoundedCornerShape(14.dp),
@@ -449,6 +453,7 @@ fun MenuProdukScreen(
         }
 
         if (canManageMenu) {
+            val indigoFab = rememberModernAccentColors(ModernAccent.INDIGO)
             ExtendedFloatingActionButton(
                 onClick = {
                     onClearSaveError()
@@ -457,7 +462,7 @@ fun MenuProdukScreen(
                 },
                 icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
                 text = { Text("Tambah Menu", fontWeight = FontWeight.Bold) },
-                containerColor = MaterialTheme.colorScheme.primary,
+                containerColor = indigoFab.start,
                 contentColor = PutihBersih,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
@@ -574,10 +579,17 @@ private fun MenuProdukCard(
     val isDrinkCategory = menu.category.equals("Minuman", ignoreCase = true)
     val variants = remember(menu.variantsJson) { menu.parseVariantGroups() }
 
+    val cardAccentColors = rememberModernAccentColors(
+        if (!menu.available) ModernAccent.SLATE
+        else if (menu.isLowStock || (menu.trackStock && menu.stockQty <= 0)) ModernAccent.AMBER
+        else if (isDrinkCategory) ModernAccent.TEAL
+        else ModernAccent.INDIGO
+    )
+
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, cardAccentColors.tintContent.copy(alpha = 0.22f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()

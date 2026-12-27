@@ -57,8 +57,15 @@ import com.example.model.DailyDrawerModal
 import com.example.model.DrawerMovement
 import com.example.model.DrawerMovementKind
 import com.example.model.ResolvedDailyDrawerModal
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import com.example.ui.components.HiddenBalanceText
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernSoftPillButton
+import com.example.ui.components.rememberModernAccentColors
 import com.example.ui.theme.LocalWarungColors
+import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
 import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
@@ -104,28 +111,30 @@ fun UangLaciSection(
         else -> null
     }
 
+    val tealColors = rememberModernAccentColors(ModernAccent.TEAL)
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .testTag("uang_laci_section"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Kartu Utama Saldo Uang Laci
+        // Kartu Utama Saldo Uang Laci (gaya deep teal serasi Beranda)
         item {
             Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = palette.goldContainer.copy(alpha = if (palette.isDark) 0.35f else 0.55f)
-                ),
-                border = BorderStroke(1.2.dp, palette.goldAccent),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = tealColors.start),
+                border = BorderStroke(1.dp, PutihBersih.copy(alpha = 0.16f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("uang_laci_card")
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.horizontalGradient(listOf(tealColors.start, tealColors.end)))
+                        .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
@@ -134,7 +143,7 @@ fun UangLaciSection(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Surface(
-                            color = palette.goldAccent.copy(alpha = 0.28f),
+                            color = PutihBersih.copy(alpha = 0.20f),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.size(42.dp)
                         ) {
@@ -142,7 +151,7 @@ fun UangLaciSection(
                                 Icon(
                                     imageVector = Icons.Outlined.AccountBalanceWallet,
                                     contentDescription = null,
-                                    tint = palette.gold,
+                                    tint = PutihBersih,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -150,13 +159,13 @@ fun UangLaciSection(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (branchName.isNotBlank()) "Uang Laci • $branchName" else "Uang Laci (Modal Kembalian)",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = PutihBersih
                             )
                             Text(
                                 text = "Terpisah dari pemasukan, laba, dan Total Uang",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = palette.gold
+                                color = PutihBersih.copy(alpha = 0.85f)
                             )
                         }
                     }
@@ -168,19 +177,19 @@ fun UangLaciSection(
                     ) {
                         Text(
                             text = "Saldo Uang Laci",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = PutihBersih.copy(alpha = 0.88f)
                         )
                         HiddenBalanceText(
                             amount = uangLaciBalance,
                             isVisible = balancesVisible,
                             onToggleVisibility = onToggleBalances,
                             style = rupiahTextStyle(
-                                fontSize = 22.sp,
+                                fontSize = 23.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 textAlign = TextAlign.End
                             ),
-                            color = if (balancesVisible && uangLaciBalance < 0L) palette.expenseText else palette.gold,
+                            color = if (balancesVisible && uangLaciBalance < 0L) Color(0xFFFFD5D5) else PutihBersih,
                             textAlign = TextAlign.End,
                             modifier = Modifier.testTag("uang_laci_balance_text")
                         )
@@ -191,36 +200,22 @@ fun UangLaciSection(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedButton(
-                                onClick = onAddToDrawer,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = secondaryOutlinedColors(),
-                                border = BorderStroke(1.dp, palette.income.copy(alpha = 0.7f)),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("uang_laci_add_button")
-                            ) {
-                                Icon(Icons.Outlined.Add, contentDescription = null, tint = palette.incomeText, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Tambah ke Laci", color = palette.incomeText, maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = onTakeFromDrawer,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = secondaryOutlinedColors(),
-                                border = BorderStroke(1.dp, palette.expense.copy(alpha = 0.7f)),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("uang_laci_take_button")
-                            ) {
-                                Icon(Icons.Outlined.Remove, contentDescription = null, tint = palette.expenseText, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Ambil dari Laci", color = palette.expenseText, maxLines = 1)
-                            }
+                            ModernSoftPillButton(
+                                label = "Tambah ke Laci",
+                                icon = Icons.Outlined.Add,
+                                accent = ModernAccent.EMERALD,
+                                testTag = "uang_laci_add_button",
+                                modifier = Modifier.weight(1f),
+                                onClick = onAddToDrawer
+                            )
+                            ModernSoftPillButton(
+                                label = "Ambil dari Laci",
+                                icon = Icons.Outlined.Remove,
+                                accent = ModernAccent.TERRACOTTA,
+                                testTag = "uang_laci_take_button",
+                                modifier = Modifier.weight(1f),
+                                onClick = onTakeFromDrawer
+                            )
                         }
                     }
 
@@ -228,35 +223,23 @@ fun UangLaciSection(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = onOpenTutupKas,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = secondaryOutlinedColors(),
-                            border = secondaryOutlinedBorder(),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("uang_laci_open_tutup_kas_button")
-                        ) {
-                            Icon(Icons.Outlined.LockClock, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Buka Tutup Kas", maxLines = 1)
-                        }
+                        ModernSoftPillButton(
+                            label = "Buka Tutup Kas",
+                            icon = Icons.Outlined.LockClock,
+                            accent = ModernAccent.PURPLE,
+                            testTag = "uang_laci_open_tutup_kas_button",
+                            modifier = Modifier.weight(1f),
+                            onClick = onOpenTutupKas
+                        )
                         if (canManageDrawer && onOpenPindahDana != null) {
-                            OutlinedButton(
-                                onClick = onOpenPindahDana,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = secondaryOutlinedColors(),
-                                border = secondaryOutlinedBorder(),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("uang_laci_transfer_button")
-                            ) {
-                                Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Pindah Dana", maxLines = 1)
-                            }
+                            ModernSoftPillButton(
+                                label = "Pindah Dana",
+                                icon = Icons.Outlined.SwapHoriz,
+                                accent = ModernAccent.BLUE,
+                                testTag = "uang_laci_transfer_button",
+                                modifier = Modifier.weight(1f),
+                                onClick = onOpenPindahDana
+                            )
                         }
                     }
                 }

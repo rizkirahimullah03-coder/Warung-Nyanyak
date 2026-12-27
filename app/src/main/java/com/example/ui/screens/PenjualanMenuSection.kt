@@ -57,6 +57,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.OrderStatus
 import com.example.model.SalesOrder
+import androidx.compose.ui.graphics.Brush
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernEmptyCard
+import com.example.ui.components.ModernIconBadge
+import com.example.ui.components.ModernMiniStatTile
+import com.example.ui.components.rememberModernAccentColors
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.rupiahTextStyle
@@ -105,18 +111,12 @@ fun LazyListScope.penjualanMenuItems(
 
     if (summary.periodOrders.isEmpty()) {
         item {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Belum ada penjualan kasir pada periode ini.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(20.dp)
-                )
-            }
+            ModernEmptyCard(
+                icon = Icons.Outlined.Restaurant,
+                title = "Belum ada penjualan kasir",
+                subtitle = "Belum ada penjualan kasir yang tercatat pada periode ini.",
+                accent = ModernAccent.INDIGO
+            )
         }
     } else {
         itemsIndexed(summary.periodOrders.take(40), key = { _, o -> o.id }) { _, order ->
@@ -132,89 +132,43 @@ fun LazyListScope.penjualanMenuItems(
 
 @Composable
 private fun SalesOverviewCard(summary: SalesReportSummary) {
-    val palette = LocalWarungColors.current
+    val grossColors = rememberModernAccentColors(
+        if (summary.grossProfit >= 0) ModernAccent.BLUE else ModernAccent.ROSE
+    )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(16.dp),
-                shadowElevation = 2.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ModernMiniStatTile(
+                label = "Penjualan Bersih",
+                value = Formatters.formatRupiah(summary.netRevenue),
+                icon = Icons.Outlined.LocalFireDepartment,
+                accent = ModernAccent.EMERALD,
+                subtitle = "${summary.paidOrdersCount} order • ${summary.totalItemsSold} porsi",
                 modifier = Modifier.weight(1f)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "Penjualan Bersih",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = Formatters.formatRupiah(summary.netRevenue),
-                        style = rupiahTextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold),
-                        color = palette.incomeText,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = "${summary.paidOrdersCount} order • ${summary.totalItemsSold} porsi",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(16.dp),
-                shadowElevation = 2.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            )
+            ModernMiniStatTile(
+                label = "Total Harga Modal",
+                value = Formatters.formatRupiah(summary.totalCost),
+                icon = Icons.Outlined.Restaurant,
+                accent = ModernAccent.TERRACOTTA,
+                subtitle = if (summary.cancelledOrReturnedCount > 0) "${summary.cancelledOrReturnedCount} batal/retur" else "Sesuai modal menu",
                 modifier = Modifier.weight(1f)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "Total Harga Modal",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = Formatters.formatRupiah(summary.totalCost),
-                        style = rupiahTextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold),
-                        color = palette.expenseText,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (summary.cancelledOrReturnedCount > 0) {
-                        Text(
-                            text = "${summary.cancelledOrReturnedCount} batal/retur",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.expenseText
-                        )
-                    } else {
-                        Text(
-                            text = "Sesuai modal menu",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
+            )
         }
 
         Surface(
-            color = if (summary.grossProfit >= 0) palette.incomeContainer else palette.expenseContainer,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(
-                1.dp,
-                (if (summary.grossProfit >= 0) palette.income else palette.expense).copy(alpha = 0.35f)
-            ),
+            color = grossColors.start,
+            shape = RoundedCornerShape(18.dp),
+            shadowElevation = 3.dp,
+            border = BorderStroke(1.dp, PutihBersih.copy(alpha = 0.14f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(Brush.horizontalGradient(listOf(grossColors.start, grossColors.end)))
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -222,20 +176,21 @@ private fun SalesOverviewCard(summary: SalesReportSummary) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Laba Kotor Penjualan",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = PutihBersih
                     )
                     val marginFmt = String.format(Locale.forLanguageTag("id-ID"), "%.1f%%", summary.profitMarginPercent)
                     Text(
                         text = "Harga jual bersih dikurangi modal • Margin $marginFmt",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = PutihBersih.copy(alpha = 0.85f)
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = Formatters.formatRupiah(summary.grossProfit),
                     style = rupiahTextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
-                    color = if (summary.grossProfit >= 0) palette.incomeText else palette.expenseText
+                    color = PutihBersih
                 )
             }
         }
@@ -257,10 +212,10 @@ private fun HourlySalesCard(points: List<HourlySalesPoint>) {
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.width(8.dp))
+                ModernIconBadge(icon = Icons.Outlined.Schedule, accent = ModernAccent.INDIGO, sizeDp = 36)
+                Spacer(modifier = Modifier.width(10.dp))
                 Column {
-                    Text("Penjualan per Jam", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    Text("Penjualan per Jam", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold))
                     Text(
                         text = if (peakHour != null) {
                             "Jam tersibuk ${peakHour.label} (${Formatters.formatRupiah(peakHour.revenue)} • ${peakHour.orderCount} order)"
@@ -355,9 +310,9 @@ private fun CategorySalesCard(rows: List<MenuCategorySalesRow>) {
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Restaurant, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Penjualan per Kategori Menu", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                ModernIconBadge(icon = Icons.Outlined.Restaurant, accent = ModernAccent.AMBER, sizeDp = 36)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text("Penjualan per Kategori Menu", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold))
             }
 
             if (rows.isEmpty()) {

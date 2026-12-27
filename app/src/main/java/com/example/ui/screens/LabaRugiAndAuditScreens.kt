@@ -59,6 +59,11 @@ import com.example.model.SalesOrder
 import com.example.model.StockItem
 import com.example.model.UserRole
 import com.example.model.WarungTransaction
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernEmptyCard
+import com.example.ui.components.ModernListCard
+import com.example.ui.components.ModernSectionHeroHeader
+import com.example.ui.components.ModernSoftPillButton
 import com.example.ui.theme.LocalWarungColors
 import com.example.util.Formatters
 import com.example.util.KitchenTicketPrinter
@@ -110,54 +115,44 @@ fun LabaRugiSection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ModernSectionHeroHeader(
+                title = "Laporan Laba Rugi",
+                subtitle = "$branchLabel • ${report.periodTitle}",
+                icon = Icons.Outlined.Assessment,
+                accent = ModernAccent.PURPLE,
+                badgeText = periodSubtitle.ifBlank { "P&L" }
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Laporan Laba Rugi",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        "$branchLabel • ${report.periodTitle}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                val file = KitchenTicketPrinter.exportProfitAndLossPdf(context, report, branchLabel)
-                                KitchenTicketPrinter.shareFileToWhatsAppOrChooser(
-                                    context, file, KitchenTicketPrinter.MIME_PDF,
-                                    "Laporan Laba Rugi $branchLabel - ${report.periodTitle}"
-                                )
-                                onNotify("PDF Laba Rugi siap dibagikan.")
-                            },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("pnl_export_pdf")
-                        ) {
-                            Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("PDF")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ModernSoftPillButton(
+                        label = "Ekspor PDF",
+                        icon = Icons.Outlined.PictureAsPdf,
+                        accent = ModernAccent.ROSE,
+                        testTag = "pnl_export_pdf",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val file = KitchenTicketPrinter.exportProfitAndLossPdf(context, report, branchLabel)
+                            KitchenTicketPrinter.shareFileToWhatsAppOrChooser(
+                                context, file, KitchenTicketPrinter.MIME_PDF,
+                                "Laporan Laba Rugi $branchLabel - ${report.periodTitle}"
+                            )
+                            onNotify("PDF Laba Rugi siap dibagikan.")
                         }
-                        OutlinedButton(
-                            onClick = {
-                                val file = KitchenTicketPrinter.exportProfitAndLossXlsx(context, report, branchLabel)
-                                KitchenTicketPrinter.shareFileToWhatsAppOrChooser(
-                                    context, file, KitchenTicketPrinter.MIME_XLSX,
-                                    "Excel Laba Rugi $branchLabel - ${report.periodTitle}"
-                                )
-                                onNotify("Excel Laba Rugi siap dibagikan.")
-                            },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("pnl_export_xlsx")
-                        ) {
-                            Icon(Icons.Outlined.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Excel")
+                    )
+                    ModernSoftPillButton(
+                        label = "Ekspor Excel",
+                        icon = Icons.Outlined.TableChart,
+                        accent = ModernAccent.EMERALD,
+                        testTag = "pnl_export_xlsx",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val file = KitchenTicketPrinter.exportProfitAndLossXlsx(context, report, branchLabel)
+                            KitchenTicketPrinter.shareFileToWhatsAppOrChooser(
+                                context, file, KitchenTicketPrinter.MIME_XLSX,
+                                "Excel Laba Rugi $branchLabel - ${report.periodTitle}"
+                            )
+                            onNotify("Excel Laba Rugi siap dibagikan.")
                         }
-                    }
+                    )
                 }
             }
         }
@@ -275,14 +270,12 @@ fun PembatalanDiskonSection(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Text(
-                "Laporan Pembatalan & Diskon",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-            )
-            Text(
-                "Rekap tindakan yang memerlukan PIN persetujuan per kasir.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            ModernSectionHeroHeader(
+                title = "Laporan Pembatalan & Diskon",
+                subtitle = "Rekap tindakan yang memerlukan PIN persetujuan per kasir.",
+                icon = Icons.Outlined.Description,
+                accent = ModernAccent.TERRACOTTA,
+                badgeText = "${logs.size} Log"
             )
         }
         items(summaries, key = { it.cashierName }) { sum ->
@@ -312,10 +305,11 @@ fun PembatalanDiskonSection(
         }
         if (logs.isEmpty()) {
             item {
-                Text(
-                    "Belum ada log pembatalan atau diskon besar.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                ModernEmptyCard(
+                    icon = Icons.Outlined.Description,
+                    title = "Belum ada log",
+                    subtitle = "Belum ada log pembatalan atau diskon besar.",
+                    accent = ModernAccent.TERRACOTTA
                 )
             }
         } else {

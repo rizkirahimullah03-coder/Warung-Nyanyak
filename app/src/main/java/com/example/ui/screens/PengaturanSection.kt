@@ -60,6 +60,9 @@ import com.example.model.UserRole
 import com.example.model.WarungThemePresets
 import com.example.ui.components.ColorSwatchRow
 import com.example.ui.components.CustomColorPickerDialog
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernIconBadge
+import com.example.ui.components.ModernSectionHeroHeader
 import com.example.ui.components.ThemeLivePreviewCard
 import com.example.ui.theme.LocalWarungColors
 
@@ -128,6 +131,16 @@ fun PengaturanSection(
         contentPadding = PaddingValues(14.dp, 12.dp, 14.dp, 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item {
+            ModernSectionHeroHeader(
+                title = "Pengaturan Aplikasi",
+                subtitle = "Warna tema, mode hemat daya, cadangan & data cabang",
+                icon = Icons.Outlined.Palette,
+                accent = ModernAccent.SLATE,
+                badgeText = if (userRole == UserRole.CEO) "CEO" else "Owner"
+            )
+        }
+
         // 1. WARNA TAMPILAN APLIKASI
         item {
             Surface(
@@ -142,9 +155,9 @@ fun PengaturanSection(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Outlined.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        ModernIconBadge(Icons.Outlined.Palette, ModernAccent.BRAND, 38)
                         Column {
                             Text(
                                 text = "Warna Tampilan Aplikasi",

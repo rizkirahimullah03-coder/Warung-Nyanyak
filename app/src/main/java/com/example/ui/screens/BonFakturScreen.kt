@@ -68,6 +68,13 @@ import com.example.model.UserRole
 import com.example.ui.components.BonBankSettingsDialog
 import com.example.ui.components.BonFormEditor
 import com.example.ui.components.BonPreviewDialog
+import com.example.ui.components.ModernAccent
+import com.example.ui.components.ModernBadgePill
+import com.example.ui.components.ModernEmptyCard
+import com.example.ui.components.ModernListCard
+import com.example.ui.components.ModernMiniStatTile
+import com.example.ui.components.ModernSectionHeroHeader
+import com.example.ui.components.ModernSoftPillButton
 import com.example.ui.theme.LocalWarungColors
 import com.example.ui.theme.PutihBersih
 import com.example.ui.theme.secondaryOutlinedBorder
@@ -190,47 +197,68 @@ fun BonFakturScreen(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header actions (Bon Kosong + Rekening)
+        // Header hero & actions (Bon Kosong + Rekening)
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        previewTarget = InvoiceRecord(
-                            invoiceNumber = suggestedInvoiceNumber,
-                            dateKey = Formatters.todayDateKey(),
-                            showBankBox = true
-                        ) to true
-                    },
-                    colors = secondaryOutlinedColors(),
-                    border = secondaryOutlinedBorder(),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("bon_kosong_button")
+            val settledTotal = remember(invoices) { invoices.filter { it.isSettled }.sumOf { it.totalAmount } }
+            val unpaidTotal = remember(invoices) { invoices.filter { !it.isSettled }.sumOf { it.totalAmount } }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ModernSectionHeroHeader(
+                    title = "Bon & Faktur",
+                    subtitle = if (branchLabel.isNotBlank()) "$branchLabel • Nota tagihan, faktur & tanda tangan digital" else "Kelola nota tagihan, faktur & tanda tangan digital",
+                    icon = Icons.Outlined.Description,
+                    accent = ModernAccent.TERRACOTTA,
+                    badgeText = "${invoices.size} Bon"
                 ) {
-                    Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Bon Kosong", maxLines = 1)
+                    if (canManageList) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ModernMiniStatTile(
+                                label = "Lunas",
+                                value = Formatters.formatRupiah(settledTotal),
+                                icon = Icons.Outlined.CheckCircle,
+                                accent = ModernAccent.EMERALD,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ModernMiniStatTile(
+                                label = "Belum Lunas",
+                                value = Formatters.formatRupiah(unpaidTotal),
+                                icon = Icons.Outlined.Description,
+                                accent = ModernAccent.AMBER,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
-                if (canManageList) {
-                    OutlinedButton(
-                        onClick = { showBankDialog = true },
-                        colors = secondaryOutlinedColors(),
-                        border = secondaryOutlinedBorder(),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("bon_bank_settings_button")
-                    ) {
-                        Icon(Icons.Outlined.AccountBalance, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Rekening & TTD", maxLines = 1)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ModernSoftPillButton(
+                        label = "Bon Kosong",
+                        icon = Icons.Outlined.Description,
+                        accent = ModernAccent.TERRACOTTA,
+                        testTag = "bon_kosong_button",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            previewTarget = InvoiceRecord(
+                                invoiceNumber = suggestedInvoiceNumber,
+                                dateKey = Formatters.todayDateKey(),
+                                showBankBox = true
+                            ) to true
+                        }
+                    )
+                    if (canManageList) {
+                        ModernSoftPillButton(
+                            label = "Rekening & TTD",
+                            icon = Icons.Outlined.AccountBalance,
+                            accent = ModernAccent.INDIGO,
+                            testTag = "bon_bank_settings_button",
+                            modifier = Modifier.weight(1f),
+                            onClick = { showBankDialog = true }
+                        )
                     }
                 }
             }
@@ -340,34 +368,12 @@ fun BonFakturScreen(
 
             if (filteredInvoices.isEmpty()) {
                 item {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                Icons.Outlined.Description,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(36.dp)
-                            )
-                            Text(
-                                text = if (invoices.isEmpty()) "Belum ada Bon tersimpan" else "Tidak ada Bon yang cocok",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                            Text(
-                                text = "Tekan \"Buat Bon\" untuk membuat nota atau faktur baru.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    ModernEmptyCard(
+                        icon = Icons.Outlined.Description,
+                        title = if (invoices.isEmpty()) "Belum ada Bon tersimpan" else "Tidak ada Bon yang cocok",
+                        subtitle = "Tekan \"Buat Bon\" untuk membuat nota atau faktur baru.",
+                        accent = ModernAccent.TERRACOTTA
+                    )
                 }
             } else {
                 val pageInvoices = filteredInvoices.take(visibleInvoiceLimit.intValue)
@@ -563,105 +569,81 @@ private fun InvoiceListCard(
     onDelete: () -> Unit
 ) {
     val palette = LocalWarungColors.current
-    val badgeColor = if (invoice.isSettled) palette.incomeText else palette.expenseText
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("bon_card_${invoice.id}")
+    val accent = if (invoice.isSettled) ModernAccent.EMERALD else ModernAccent.TERRACOTTA
+    ModernListCard(
+        accent = accent,
+        modifier = Modifier.testTag("bon_card_${invoice.id}")
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = invoice.invoiceNumber,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        text = invoice.customerName,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
-                    )
-                    Text(
-                        text = buildList {
-                            add(Formatters.formatDateIndonesian(invoice.dateKey))
-                            if (invoice.isSettled && invoice.paymentMethod.isNotBlank()) add(invoice.paymentMethod)
-                            else if (invoice.dueDateKey.isNotBlank()) add("Tempo ${Formatters.formatDateIndonesian(invoice.dueDateKey)}")
-                        }.joinToString(" • "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = Formatters.formatRupiah(invoice.totalAmount),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Surface(
-                        color = badgeColor.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Text(
-                            text = invoice.statusEnum.label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = badgeColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = invoice.invoiceNumber,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold)
+                )
+                Text(
+                    text = invoice.customerName,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Text(
+                    text = buildList {
+                        add(Formatters.formatDateIndonesian(invoice.dateKey))
+                        if (invoice.isSettled && invoice.paymentMethod.isNotBlank()) add(invoice.paymentMethod)
+                        else if (invoice.dueDateKey.isNotBlank()) add("Tempo ${Formatters.formatDateIndonesian(invoice.dueDateKey)}")
+                    }.joinToString(" • "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = Formatters.formatRupiah(invoice.totalAmount),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = if (invoice.isSettled) palette.incomeText else MaterialTheme.colorScheme.primary
+                )
+                ModernBadgePill(
+                    label = invoice.statusEnum.label,
+                    accent = accent
+                )
+            }
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onPreview,
-                    colors = secondaryOutlinedColors(),
-                    border = secondaryOutlinedBorder(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Icon(Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Unduh")
-                }
-                if (!invoice.isSettled) {
-                    Button(
-                        onClick = onMarkSettled,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Lunas")
-                    }
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.Edit, contentDescription = "Ubah Bon", modifier = Modifier.size(20.dp))
-                }
-                IconButton(onClick = onDuplicate, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplikat Bon", modifier = Modifier.size(20.dp))
-                }
-                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        Icons.Outlined.DeleteOutline,
-                        contentDescription = "Hapus Bon",
-                        tint = palette.expenseText,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ModernSoftPillButton(
+                label = "Unduh",
+                icon = Icons.Outlined.Visibility,
+                accent = ModernAccent.BLUE,
+                onClick = onPreview
+            )
+            if (!invoice.isSettled) {
+                ModernSoftPillButton(
+                    label = "Lunas",
+                    icon = Icons.Outlined.CheckCircle,
+                    accent = ModernAccent.EMERALD,
+                    onClick = onMarkSettled
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.Edit, contentDescription = "Ubah Bon", modifier = Modifier.size(20.dp))
+            }
+            IconButton(onClick = onDuplicate, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplikat Bon", modifier = Modifier.size(20.dp))
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.Outlined.DeleteOutline,
+                    contentDescription = "Hapus Bon",
+                    tint = palette.expenseText,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
