@@ -29,12 +29,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -1212,7 +1217,7 @@ private fun WarungAuthenticatedShell(
                     } else {
                         "open_access_sheet_button"
                     },
-                    onOpenDrawer = openDrawerAction
+                    onOpenDrawer = if (isWideScreen && !hideShellBars) null else openDrawerAction
                 )
 
                 val drawerContentBlock: @Composable () -> Unit = {
@@ -1250,7 +1255,7 @@ private fun WarungAuthenticatedShell(
                                     actionIconContentColor = onPrimaryHeaderFg
                                 ),
                                 navigationIcon = {
-                                    if (openDrawerAction != null) {
+                                    if (!isWideScreen) {
                                         IconButton(
                                             onClick = openDrawerAction,
                                             modifier = Modifier.testTag("topbar_open_drawer_button")
@@ -1564,8 +1569,33 @@ private fun WarungAuthenticatedShell(
                             .padding(innerPadding)
                     ) {
                         if (isWideScreen && !hideShellBars) {
-                            NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-                                Spacer(modifier = Modifier.height(12.dp))
+                            val railInsets = if (isBerandaRoute || isKasirRoute) {
+                                WindowInsets.statusBars
+                                    .union(WindowInsets.navigationBars)
+                                    .only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
+                            } else {
+                                WindowInsets.navigationBars
+                                    .only(WindowInsetsSides.Bottom + WindowInsetsSides.Start)
+                            }
+                            NavigationRail(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                windowInsets = railInsets,
+                                header = {
+                                    IconButton(
+                                        onClick = openDrawerAction,
+                                        modifier = Modifier
+                                            .padding(top = 6.dp, bottom = 2.dp)
+                                            .testTag("open_side_drawer_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Menu,
+                                            contentDescription = "Buka menu samping",
+                                            tint = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            ) {
+                                Spacer(modifier = Modifier.height(6.dp))
                                 navItems.forEach { (route, label, icons) ->
                                     val selected = currentRoute == route
                                     NavigationRailItem(
@@ -2034,7 +2064,7 @@ private fun WarungAuthenticatedShell(
                                                     branchName = selectedCabangLabel,
                                                     makolActiveQueueCount = makolActiveCount,
                                                     makolTabContent = { makolQueueComposable(true) },
-                                                    onOpenDrawer = openDrawerAction,
+                                                    onOpenDrawer = if (isWideScreen && !hideShellBars) null else openDrawerAction,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }

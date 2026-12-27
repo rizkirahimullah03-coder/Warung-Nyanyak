@@ -61,27 +61,29 @@ fun EditableQtyField(
     onQtyChanged: (Int) -> Unit,
     onRequestRemove: () -> Unit,
     testTag: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    itemKey: String = testTag
 ) {
-    var fieldValue by remember(qty) {
+    var fieldValue by remember(itemKey) {
+        val initial = qty.toString()
         mutableStateOf(
             TextFieldValue(
-                text = qty.toString(),
-                selection = TextRange(0, qty.toString().length)
+                text = initial,
+                selection = TextRange(initial.length)
             )
         )
     }
-    var hasFocus by remember { mutableStateOf(false) }
+    var hasFocus by remember(itemKey) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
-    // Sync external qty changes (e.g. from + / - buttons or dialog cancel) when not actively empty
+    // Sync external qty changes (e.g. from + / - buttons or dialog cancel) without hijacking active typing
     LaunchedEffect(qty) {
         val currentParsed = fieldValue.text.toIntOrNull()
         if (currentParsed != qty && !(hasFocus && fieldValue.text.isEmpty())) {
             val s = qty.toString()
             fieldValue = TextFieldValue(
                 text = s,
-                selection = if (hasFocus) TextRange(0, s.length) else TextRange(s.length)
+                selection = TextRange(s.length)
             )
         }
     }
@@ -90,7 +92,6 @@ fun EditableQtyField(
         val parsed = fieldValue.text.toIntOrNull() ?: 0
         if (parsed <= 0) {
             onRequestRemove()
-            // Restore visually until confirmation removes the row
             val s = qty.toString()
             fieldValue = TextFieldValue(text = s, selection = TextRange(s.length))
         } else if (parsed != qty) {
@@ -107,24 +108,34 @@ fun EditableQtyField(
         ),
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .widthIn(min = 48.dp, max = 64.dp)
-            .heightIn(min = 38.dp)
+            .widthIn(min = 52.dp, max = 72.dp)
+            .heightIn(min = 40.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
             BasicTextField(
                 value = fieldValue,
                 onValueChange = { incoming ->
                     val digits = incoming.text.filter { it.isDigit() }.take(4)
                     val trimmed = if (digits.length > 1) digits.trimStart('0').ifEmpty { "0" } else digits
-                    fieldValue = incoming.copy(
+                    val newSelection = if (trimmed == incoming.text) {
+                        TextRange(
+                            start = incoming.selection.start.coerceIn(0, trimmed.length),
+                            end = incoming.selection.end.coerceIn(0, trimmed.length)
+                        )
+                    } else {
+                        val removedChars = incoming.text.length - trimmed.length
+                        val adjusted = (incoming.selection.end - removedChars).coerceIn(0, trimmed.length)
+                        TextRange(adjusted)
+                    }
+                    fieldValue = TextFieldValue(
                         text = trimmed,
-                        selection = TextRange(trimmed.length.coerceAtMost(incoming.selection.end))
+                        selection = newSelection
                     )
                     val parsed = trimmed.toIntOrNull()
-                    if (parsed != null && parsed >= 1) {
+                    if (parsed != null && parsed >= 1 && parsed != qty) {
                         onQtyChanged(parsed)
                     }
                 },
@@ -257,9 +268,19 @@ fun QuickAddQuantityDialog(
                     onValueChange = { incoming ->
                         val digits = incoming.text.filter { it.isDigit() }.take(4)
                         val clean = if (digits.length > 1) digits.trimStart('0').ifEmpty { "0" } else digits
-                        qtyValue = incoming.copy(
+                        val newSelection = if (clean == incoming.text) {
+                            TextRange(
+                                start = incoming.selection.start.coerceIn(0, clean.length),
+                                end = incoming.selection.end.coerceIn(0, clean.length)
+                            )
+                        } else {
+                            val removedChars = incoming.text.length - clean.length
+                            val adjusted = (incoming.selection.end - removedChars).coerceIn(0, clean.length)
+                            TextRange(adjusted)
+                        }
+                        qtyValue = TextFieldValue(
                             text = clean,
-                            selection = TextRange(clean.length.coerceAtMost(incoming.selection.end))
+                            selection = newSelection
                         )
                         errorMsg = null
                     },

@@ -283,7 +283,8 @@ fun KasirOrderPanel(
                                         itemName = item.menuName,
                                         onQtyChanged = { newQty -> onSetQty(item.cartKey, newQty) },
                                         onRequestRemove = { pendingRemoveItem = item },
-                                        testTag = "kasir_split_qty_input_${item.menuId}"
+                                        testTag = "kasir_split_qty_input_${item.menuId}",
+                                        itemKey = item.cartKey
                                     )
                                     Surface(
                                         onClick = { onUpdateQty(item.cartKey, 1) },

@@ -18,12 +18,14 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.example.data.PosGateway
@@ -46,6 +48,7 @@ import com.example.model.WARUNG_ID
 import com.example.model.WarungTransaction
 import com.example.model.WarungUser
 import com.example.ui.components.KasirCartSheet
+import com.example.ui.components.KasirOrderPanel
 import com.example.ui.screens.KasirScreen
 import com.example.ui.screens.KelolaScreen
 import com.example.ui.screens.KelolaSubTab
@@ -403,6 +406,95 @@ class MenuAndKasirFlowTest {
         assertEquals("Tersimpan", viewModel.actionMessage.value)
         assertEquals("Minuman", gateway.transactionsFlow.value.single().category)
         assertEquals(5_000L, gateway.transactionsFlow.value.single().amount)
+    }
+
+    @Test
+    fun editableQtyField_supportsTypingMultiDigitTwentySequentially() {
+        val initialItem = OrderItemLine(
+            menuId = "m3",
+            menuName = "Ayam Penyet",
+            qty = 1,
+            unitSellPrice = 15_000L
+        )
+        composeRule.setContent {
+            KasWarungTheme {
+                var items by remember { mutableStateOf(listOf(initialItem)) }
+                KasirOrderPanel(
+                    cartItems = items,
+                    totalCartCount = items.sumOf { it.qty },
+                    cartSubtotal = items.sumOf { it.lineTotal },
+                    onUpdateQty = { key, delta ->
+                        items = items.mapNotNull { line ->
+                            if (line.cartKey != key) line
+                            else {
+                                val next = line.qty + delta
+                                if (next <= 0) null else line.copy(qty = next)
+                            }
+                        }
+                    },
+                    onSetQty = { key, newQty ->
+                        items = items.map { if (it.cartKey == key) it.copy(qty = newQty) else it }
+                    },
+                    onUpdateItemNote = { _, _ -> },
+                    onClearCart = { items = emptyList() },
+                    onHoldOrDraft = {},
+                    onCheckout = {}
+                )
+            }
+        }
+
+        val input = composeRule.onNodeWithTag("kasir_split_qty_input_m3")
+        input.performClick()
+        input.performTextClearance()
+        input.performTextInput("2")
+        composeRule.waitForIdle()
+        input.performTextInput("0")
+        composeRule.waitForIdle()
+
+        input.assertTextEquals("20")
+        assertTrue(composeRule.onAllNodesWithText("Rp 300.000", substring = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun editableQtyField_focusThenTypeTwenty_replacesInitialOneDirectly() {
+        val initialItem = OrderItemLine(
+            menuId = "m4",
+            menuName = "Es Teh",
+            qty = 1,
+            unitSellPrice = 5_000L
+        )
+        composeRule.setContent {
+            KasWarungTheme {
+                var items by remember { mutableStateOf(listOf(initialItem)) }
+                KasirOrderPanel(
+                    cartItems = items,
+                    totalCartCount = items.sumOf { it.qty },
+                    cartSubtotal = items.sumOf { it.lineTotal },
+                    onUpdateQty = { key, delta ->
+                        items = items.mapNotNull { line ->
+                            if (line.cartKey != key) line
+                            else {
+                                val next = line.qty + delta
+                                if (next <= 0) null else line.copy(qty = next)
+                            }
+                        }
+                    },
+                    onSetQty = { key, newQty ->
+                        items = items.map { if (it.cartKey == key) it.copy(qty = newQty) else it }
+                    },
+                    onUpdateItemNote = { _, _ -> },
+                    onClearCart = { items = emptyList() },
+                    onHoldOrDraft = {},
+                    onCheckout = {}
+                )
+            }
+        }
+
+        val input = composeRule.onNodeWithTag("kasir_split_qty_input_m4")
+        input.performTextReplacement("20")
+        composeRule.waitForIdle()
+        input.assertTextEquals("20")
+        assertTrue(composeRule.onAllNodesWithText("Rp 100.000", substring = true).fetchSemanticsNodes().isNotEmpty())
     }
 }
 

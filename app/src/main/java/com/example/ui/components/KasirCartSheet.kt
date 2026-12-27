@@ -361,7 +361,8 @@ fun KasirCartSheet(
                                     itemName = item.menuName,
                                     onQtyChanged = { newQty -> onSetQty(item.cartKey, newQty) },
                                     onRequestRemove = { pendingRemoveLine = item },
-                                    testTag = "kasir_cart_qty_input_${item.menuId}"
+                                    testTag = "kasir_cart_qty_input_${item.menuId}",
+                                    itemKey = item.cartKey
                                 )
                                 IconButton(
                                     onClick = { onUpdateQty(item.cartKey, 1) },
