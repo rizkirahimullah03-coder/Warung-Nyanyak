@@ -57,8 +57,6 @@ import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.RestaurantMenu
 import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -71,6 +69,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -84,16 +83,23 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.ALL_CABANG_ID
 import com.example.model.Cabang
 import com.example.model.DashboardKpiSummary
 import com.example.model.DrawerMovement
+import com.example.model.MakolQueueOrder
+import com.example.model.MenuItem
 import com.example.model.PaymentMethod
+import com.example.model.SalesOrder
 import com.example.model.UserRole
 import com.example.model.WarungTransaction
 import com.example.ui.components.BerandaGradientHeaderContent
@@ -102,10 +108,12 @@ import com.example.ui.components.BerandaMenuGridCard
 import com.example.ui.components.BukaKasirBannerCard
 import com.example.ui.components.HiddenBalanceText
 import com.example.ui.components.MASKED_RUPIAH
+import com.example.ui.components.MenuTerlarisEmptyCard
+import com.example.ui.components.MenuTerlarisHeader
+import com.example.ui.components.MenuTerlarisRowCard
 import com.example.ui.components.RingkasanHariIniGrid
 import com.example.ui.components.rememberBerandaMenuTiles
 import com.example.ui.components.SwipeableWalletCard
-import com.example.ui.components.ThinEyeToggleButton
 import com.example.ui.components.TransactionRowCard
 import com.example.ui.components.WaveAccentVariant
 import com.example.ui.components.WaveSurfaceCard
@@ -118,8 +126,10 @@ import com.example.ui.theme.rupiahTextStyle
 import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
+import com.example.viewmodel.BestSellerPeriod
 import com.example.viewmodel.DailyWalletAnalytics
 import com.example.viewmodel.DashboardSummary
+import com.example.viewmodel.MenuRankingAnalytics
 
 @Composable
 fun BerandaScreen(
@@ -161,16 +171,42 @@ fun BerandaScreen(
     onOpenLaporan: (() -> Unit)? = null,
     lowStockCount: Int = 0,
     readyMenuCount: Int = 0,
+    menus: List<MenuItem> = emptyList(),
+    salesOrders: List<SalesOrder> = emptyList(),
+    makolOrders: List<MakolQueueOrder> = emptyList(),
+    selectedCabangId: String = ALL_CABANG_ID,
+    selectedBranchLabel: String = "",
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
     var labaBreakdownExpanded by remember { mutableStateOf(false) }
+    var bestSellerPeriod by remember { mutableStateOf(BestSellerPeriod.HARI_INI) }
     val waveColors = rememberWaveCardColors(palette.isDark)
     val isStaf = userRole == UserRole.STAF
+    val effectiveBestSellerPeriod = if (isStaf) BestSellerPeriod.HARI_INI else bestSellerPeriod
     val canSwipeHistory = !isStaf && userRole.canViewReportsAndHistory
     val effectiveTransactions = allTransactions.ifEmpty { summary.transaksiTerbaru }
     val todayKey = todayDateKey
     val todayCardDate = formatBalanceCardDate(todayKey, todayKey)
+    val menuRankingRows = remember(
+        menus,
+        salesOrders,
+        makolOrders,
+        effectiveBestSellerPeriod,
+        todayKey,
+        selectedCabangId,
+        isAllCabangSelected
+    ) {
+        MenuRankingAnalytics.computeRanking(
+            menus = menus,
+            salesOrders = salesOrders,
+            makolOrders = makolOrders,
+            period = effectiveBestSellerPeriod,
+            todayDateKey = todayKey,
+            selectedCabangId = selectedCabangId,
+            isAllCabangSelected = isAllCabangSelected
+        )
+    }
     val listState = rememberLazyListState()
     val headerScrollOffsetPx by remember {
         derivedStateOf {
@@ -271,7 +307,18 @@ fun BerandaScreen(
                     ) {
                         if (!isWideTabletLayout && headerState != null) {
                             item(key = "beranda_gradient_header") {
-                                BerandaGradientHeaderContent(state = headerState)
+                                BerandaGradientHeaderContent(
+                                    state = headerState,
+                                    modifier = Modifier.layout { measurable, constraints ->
+                                        val extra = 16.dp.roundToPx()
+                                        val placeable = measurable.measure(
+                                            constraints.copy(maxWidth = constraints.maxWidth + extra * 2)
+                                        )
+                                        layout(constraints.maxWidth, placeable.height) {
+                                            placeable.place(-extra, 0)
+                                        }
+                                    }
+                                )
                             }
                         }
 
@@ -291,6 +338,7 @@ fun BerandaScreen(
                                 transaksiHariIniCount = summary.transaksiHariIniCount,
                                 lowStockCount = lowStockCount,
                                 balancesVisible = balancesVisible,
+                                balanceCountdownSeconds = balanceCountdownSeconds,
                                 isStaf = isStaf,
                                 showUangLaciCard = !(userRole == UserRole.CEO && isAllCabangSelected && cabangList.size > 1),
                                 showIncomeTile = !canSwipeHistory,
@@ -446,10 +494,15 @@ fun BerandaScreen(
                             )
                         }
                     } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(start = 50.dp)
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 46.dp)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onToggleBalances)
+                                .semantics { contentDescription = "Tampilkan atau sembunyikan saldo" }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.CenterStart
                         ) {
                             AnimatedContent(
                                 targetState = balancesVisible,
@@ -470,19 +523,6 @@ fun BerandaScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.testTag("laba_hari_ini_value")
-                                )
-                            }
-
-                            Surface(
-                                shape = CircleShape,
-                                color = PutihBersih.copy(alpha = 0.16f)
-                            ) {
-                                ThinEyeToggleButton(
-                                    isVisible = balancesVisible,
-                                    onToggle = onToggleBalances,
-                                    tint = PutihBersih,
-                                    contentDescriptionLabel = if (balancesVisible) "Sembunyikan laba hari ini" else "Tampilkan laba hari ini",
-                                    modifier = Modifier.testTag("laba_hari_ini_toggle_eye")
                                 )
                             }
                         }
@@ -648,24 +688,34 @@ fun BerandaScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        AnimatedContent(
-                            targetState = balancesVisible,
-                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
-                            label = "gabungan_semua_cabang_anim"
-                        ) { revealed ->
-                            Text(
-                                text = if (revealed) Formatters.formatRupiah(combinedAllBranches) else MASKED_RUPIAH,
-                                style = rupiahTextStyle(
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    textAlign = TextAlign.End
-                                ),
-                                color = if (revealed && combinedAllBranches < 0L) palette.expenseText else palette.gold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.testTag("gabungan_semua_cabang_value")
-                            )
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onToggleBalances)
+                                .semantics { contentDescription = "Tampilkan atau sembunyikan saldo" }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            AnimatedContent(
+                                targetState = balancesVisible,
+                                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
+                                label = "gabungan_semua_cabang_anim"
+                            ) { revealed ->
+                                Text(
+                                    text = if (revealed) Formatters.formatRupiah(combinedAllBranches) else MASKED_RUPIAH,
+                                    style = rupiahTextStyle(
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        textAlign = TextAlign.End
+                                    ),
+                                    color = if (revealed && combinedAllBranches < 0L) palette.expenseText else palette.gold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.testTag("gabungan_semua_cabang_value")
+                                )
+                            }
                         }
                     }
                 }
@@ -717,7 +767,9 @@ fun BerandaScreen(
                         icon = Icons.Outlined.Payments,
                         onClick = onToggleBalances,
                         testTag = "kpi_avg_order_card",
-                        modifier = Modifier.weight(1.1f)
+                        modifier = Modifier
+                            .weight(1.1f)
+                            .semantics { contentDescription = "Tampilkan atau sembunyikan saldo" }
                     )
                     KpiMetricCard(
                         label = "Terlaris",
@@ -742,6 +794,30 @@ fun BerandaScreen(
         if (!isStaf && salesTargetSlot != null) {
             item(key = "beranda_sales_target_slot") {
                 salesTargetSlot()
+            }
+        }
+
+        // Bagian Menu Terlaris (di bawah kartu ringkasan, tanpa nominal uang; Staf hanya Hari Ini)
+        item(key = "menu_terlaris_header") {
+            MenuTerlarisHeader(
+                selectedPeriod = effectiveBestSellerPeriod,
+                isStaf = isStaf,
+                branchLabel = selectedBranchLabel,
+                totalMenuCount = menus.size,
+                onSelectPeriod = { if (!isStaf) bestSellerPeriod = it }
+            )
+        }
+        if (menuRankingRows.isEmpty()) {
+            item(key = "menu_terlaris_empty") {
+                MenuTerlarisEmptyCard()
+            }
+        } else {
+            items(
+                items = menuRankingRows,
+                key = { "menu_terlaris_${it.menu.id}" },
+                contentType = { "menu_terlaris_row" }
+            ) { row ->
+                MenuTerlarisRowCard(row = row)
             }
         }
 

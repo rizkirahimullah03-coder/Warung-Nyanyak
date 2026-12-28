@@ -39,8 +39,6 @@ import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -54,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,6 +63,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -198,6 +199,13 @@ fun NotificationCenterSheet(
                     onSendTestNotification = onSendTestNotification
                 )
             } else {
+                if (!isStaf && notifications.isNotEmpty()) {
+                    BalanceRevealHintText(
+                        balancesVisible = balancesVisible,
+                        countdownSeconds = balanceCountdownSeconds,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                }
                 if (onSelectBranchFilter != null && cabangList.size > 1) {
                     Row(
                         modifier = Modifier
@@ -427,27 +435,22 @@ private fun NotificationCardItem(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     if (!hideNominalChip) {
-                        // Chip ketuk nominal agar user bisa buka/sembunyikan Rp langsung dari notifikasi
+                        // Chip ketuk nominal agar user bisa buka/sembunyikan Rp langsung dari notifikasi (tanpa ikon mata)
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable(onClick = onToggleNominal)
+                                .semantics { contentDescription = "Tampilkan atau sembunyikan saldo" }
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (nominalVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                                    contentDescription = if (nominalVisible) "Sembunyikan nominal" else "Lihat nominal",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = if (nominalVisible) Formatters.formatRupiahNoSpace(notification.amount) else "Rp •••••",
+                                    text = if (nominalVisible) Formatters.formatRupiahNoSpace(notification.amount) else MASKED_RUPIAH,
                                     style = rupiahTextStyle(fontSize = 11.sp, textAlign = TextAlign.Start),
                                     color = MaterialTheme.colorScheme.primary
                                 )

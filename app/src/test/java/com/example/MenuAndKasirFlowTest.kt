@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -446,9 +447,17 @@ class MenuAndKasirFlowTest {
         val input = composeRule.onNodeWithTag("kasir_split_qty_input_m3")
         input.performClick()
         input.performTextClearance()
+        composeRule.waitForIdle()
+        // Mid-edit empty input must NOT delete item or mutate subtotal to 0
+        assertTrue(composeRule.onAllNodesWithText("Ayam Penyet", substring = true).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Rp 15.000", substring = true).fetchSemanticsNodes().isNotEmpty())
         input.performTextInput("2")
         composeRule.waitForIdle()
         input.performTextInput("0")
+        composeRule.waitForIdle()
+        // Subtotal should not update before Done/focus-loss
+        assertTrue(composeRule.onAllNodesWithText("Rp 15.000", substring = true).fetchSemanticsNodes().isNotEmpty())
+        input.performImeAction()
         composeRule.waitForIdle()
 
         input.assertTextEquals("20")
@@ -492,9 +501,46 @@ class MenuAndKasirFlowTest {
 
         val input = composeRule.onNodeWithTag("kasir_split_qty_input_m4")
         input.performTextReplacement("20")
+        input.performImeAction()
         composeRule.waitForIdle()
         input.assertTextEquals("20")
         assertTrue(composeRule.onAllNodesWithText("Rp 100.000", substring = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun editableQtyField_emptyOrZeroOnCommit_restoresPreviousQty() {
+        val initialItem = OrderItemLine(
+            menuId = "m5",
+            menuName = "Mie Goreng",
+            qty = 4,
+            unitSellPrice = 10_000L
+        )
+        composeRule.setContent {
+            KasWarungTheme {
+                var items by remember { mutableStateOf(listOf(initialItem)) }
+                KasirOrderPanel(
+                    cartItems = items,
+                    totalCartCount = items.sumOf { it.qty },
+                    cartSubtotal = items.sumOf { it.lineTotal },
+                    onUpdateQty = { _, _ -> },
+                    onSetQty = { key, newQty ->
+                        items = items.map { if (it.cartKey == key) it.copy(qty = newQty) else it }
+                    },
+                    onUpdateItemNote = { _, _ -> },
+                    onClearCart = { items = emptyList() },
+                    onHoldOrDraft = {},
+                    onCheckout = {}
+                )
+            }
+        }
+
+        val input = composeRule.onNodeWithTag("kasir_split_qty_input_m5")
+        input.performClick()
+        input.performTextClearance()
+        input.performImeAction()
+        composeRule.waitForIdle()
+        input.assertTextEquals("4")
+        assertTrue(composeRule.onAllNodesWithText("Rp 40.000", substring = true).fetchSemanticsNodes().isNotEmpty())
     }
 }
 

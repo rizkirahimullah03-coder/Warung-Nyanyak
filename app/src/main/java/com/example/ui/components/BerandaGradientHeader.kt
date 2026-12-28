@@ -96,34 +96,33 @@ fun BerandaGradientHeaderContent(
             .padding(top = 10.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // BARIS ATAS: menu samping (HP), logo Warung Nyanyak + "Warung Nyanyak" (kiri), lonceng + keluar (kanan)
+        // BARIS ATAS: menu samping di ujung kiri atas (HP), logo Warung Nyanyak + "Warung Nyanyak", lonceng + keluar (kanan)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (state.onOpenDrawer != null) Modifier.padding(start = 4.dp, end = 16.dp)
+                    else Modifier
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (state.onOpenDrawer != null) 4.dp else 8.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 if (state.onOpenDrawer != null) {
-                    Surface(
-                        shape = CircleShape,
-                        color = onHeaderFg.copy(alpha = 0.14f),
-                        modifier = Modifier.minimumInteractiveComponentSize()
+                    IconButton(
+                        onClick = state.onOpenDrawer,
+                        modifier = Modifier.testTag("open_side_drawer_button")
                     ) {
-                        IconButton(
-                            onClick = state.onOpenDrawer,
-                            modifier = Modifier.testTag("open_side_drawer_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Menu,
-                                contentDescription = "Buka menu samping",
-                                tint = onHeaderFg,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Outlined.Menu,
+                            contentDescription = "Buka menu samping",
+                            tint = onHeaderFg,
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
                 }
                 Surface(
@@ -218,7 +217,14 @@ fun BerandaGradientHeaderContent(
         }
 
         // BARIS PROFIL: foto bulat Google (atau inisial emas) + nama putih + "Peran • Cabang" (ketuk untuk ganti cabang)
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (state.onOpenDrawer != null) Modifier.padding(horizontal = 16.dp)
+                    else Modifier
+                )
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

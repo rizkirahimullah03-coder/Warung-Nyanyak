@@ -17,10 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -194,7 +194,7 @@ fun CategoryManagerDialog(
                                     enabled = !isSaving
                                 ) {
                                     Icon(
-                                        imageVector = if (cat.hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        imageVector = if (cat.hidden) Icons.Outlined.DoNotDisturbOn else Icons.Outlined.CheckCircle,
                                         contentDescription = if (cat.hidden) "Tampilkan ${cat.name}" else "Sembunyikan ${cat.name}",
                                         tint = if (cat.hidden) MaterialTheme.colorScheme.primary else palette.incomeText,
                                         modifier = Modifier.size(20.dp)

@@ -236,7 +236,7 @@ class FiveChangesTest {
         composeRule.onNodeWithTag("laba_hari_ini_value", useUnmergedTree = true)
             .assertTextEquals("Rp •••••••")
 
-        composeRule.onNodeWithTag("laba_hari_ini_toggle_eye").performClick()
+        composeRule.onNodeWithTag("laba_hari_ini_value", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("laba_hari_ini_value", useUnmergedTree = true)
             .assertTextContains("200.000", substring = true)

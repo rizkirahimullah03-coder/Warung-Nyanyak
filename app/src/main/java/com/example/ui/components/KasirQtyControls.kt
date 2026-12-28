@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -48,39 +49,40 @@ import com.example.ui.theme.LocalWarungColors
 import com.example.util.Formatters
 
 /**
- * Editable numeric quantity box for Kasir order lines.
- * - Selects all text automatically on focus/tap so typing immediately replaces the previous value.
- * - Commits valid positive quantities live so line totals & subtotal recalculate immediately.
- * - If cleared or set to 0 and submitted/unfocused, invokes [onRequestRemove] so the caller shows
- *   a brief confirmation dialog; canceling restores [qty].
+ * Editable numeric quantity box for Kasir, Makol, Pesanan Terjadwal, and Bon lines.
+ * - Selects all text automatically on focus/tap so typing "20" immediately replaces the old value.
+ * - Keeps text in local [TextFieldValue] without updating parent state on every keystroke.
+ * - Allows temporary empty input while typing (never deletes or resets to 1 mid-edit).
+ * - Commits on keyboard Done or focus loss; restores previous [qty] if empty or 0.
+ * - Digits only, max 3 digits (1..999).
  */
 @Composable
 fun EditableQtyField(
     qty: Int,
     itemName: String,
     onQtyChanged: (Int) -> Unit,
-    onRequestRemove: () -> Unit,
+    onRequestRemove: () -> Unit = {},
     testTag: String,
     modifier: Modifier = Modifier,
     itemKey: String = testTag
 ) {
     var fieldValue by remember(itemKey) {
-        val initial = qty.toString()
+        val initial = qty.coerceAtLeast(1).toString()
         mutableStateOf(
             TextFieldValue(
                 text = initial,
-                selection = TextRange(initial.length)
+                selection = TextRange(0, initial.length)
             )
         )
     }
     var hasFocus by remember(itemKey) { mutableStateOf(false) }
+    var needsSelectAll by remember(itemKey) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
-    // Sync external qty changes (e.g. from + / - buttons or dialog cancel) without hijacking active typing
+    // Sync external qty changes (e.g. from + / - buttons) only when not actively editing
     LaunchedEffect(qty) {
-        val currentParsed = fieldValue.text.toIntOrNull()
-        if (currentParsed != qty && !(hasFocus && fieldValue.text.isEmpty())) {
-            val s = qty.toString()
+        if (!hasFocus) {
+            val s = qty.coerceAtLeast(1).toString()
             fieldValue = TextFieldValue(
                 text = s,
                 selection = TextRange(s.length)
@@ -88,14 +90,18 @@ fun EditableQtyField(
         }
     }
 
-    fun commitOrConfirm() {
+    fun commitOrRestore() {
         val parsed = fieldValue.text.toIntOrNull() ?: 0
         if (parsed <= 0) {
-            onRequestRemove()
-            val s = qty.toString()
-            fieldValue = TextFieldValue(text = s, selection = TextRange(s.length))
-        } else if (parsed != qty) {
-            onQtyChanged(parsed)
+            val fallback = qty.coerceAtLeast(1).toString()
+            fieldValue = TextFieldValue(text = fallback, selection = TextRange(fallback.length))
+        } else {
+            val clamped = parsed.coerceIn(1, 999)
+            val normalized = clamped.toString()
+            fieldValue = TextFieldValue(text = normalized, selection = TextRange(normalized.length))
+            if (clamped != qty) {
+                onQtyChanged(clamped)
+            }
         }
     }
 
@@ -118,7 +124,18 @@ fun EditableQtyField(
             BasicTextField(
                 value = fieldValue,
                 onValueChange = { incoming ->
-                    val digits = incoming.text.filter { it.isDigit() }.take(4)
+                    if (incoming.text == fieldValue.text) {
+                        if (needsSelectAll && incoming.selection.collapsed && fieldValue.text.isNotEmpty()) {
+                            needsSelectAll = false
+                            fieldValue = incoming.copy(selection = TextRange(0, fieldValue.text.length))
+                        } else {
+                            needsSelectAll = false
+                            fieldValue = incoming
+                        }
+                        return@BasicTextField
+                    }
+                    needsSelectAll = false
+                    val digits = incoming.text.filter { it.isDigit() }.take(3)
                     val trimmed = if (digits.length > 1) digits.trimStart('0').ifEmpty { "0" } else digits
                     val newSelection = if (trimmed == incoming.text) {
                         TextRange(
@@ -134,10 +151,6 @@ fun EditableQtyField(
                         text = trimmed,
                         selection = newSelection
                     )
-                    val parsed = trimmed.toIntOrNull()
-                    if (parsed != null && parsed >= 1 && parsed != qty) {
-                        onQtyChanged(parsed)
-                    }
                 },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.titleSmall.copy(
@@ -153,7 +166,7 @@ fun EditableQtyField(
                 ),
                 keyboardActions = KeyboardActions(
                     onDone = {
-                        commitOrConfirm()
+                        commitOrRestore()
                         focusManager.clearFocus()
                     }
                 ),
@@ -162,18 +175,20 @@ fun EditableQtyField(
                     .onFocusChanged { state ->
                         if (state.isFocused && !hasFocus) {
                             hasFocus = true
+                            needsSelectAll = true
                             val s = fieldValue.text
                             fieldValue = fieldValue.copy(selection = TextRange(0, s.length))
                         } else if (!state.isFocused && hasFocus) {
                             hasFocus = false
-                            commitOrConfirm()
+                            needsSelectAll = false
+                            commitOrRestore()
                         }
                     }
                     .testTag(testTag)
             )
             if (fieldValue.text.isEmpty() && !hasFocus) {
                 Text(
-                    text = qty.toString(),
+                    text = qty.coerceAtLeast(1).toString(),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -229,21 +244,25 @@ fun QuickAddQuantityDialog(
     var qtyValue by remember(menu.id) {
         mutableStateOf(TextFieldValue("1", selection = TextRange(0, 1)))
     }
+    var lastValidQty by remember(menu.id) { mutableStateOf(1) }
+    var hasFocus by remember(menu.id) { mutableStateOf(false) }
+    var needsSelectAll by remember(menu.id) { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
+        withFrameNanos { }
         runCatching { focusRequester.requestFocus() }
     }
 
     val parsedQty = qtyValue.text.toIntOrNull() ?: 0
-    val maxAllowed = if (menu.trackStock) menu.stockQty.coerceAtLeast(0) else 9999
+    val maxAllowed = if (menu.trackStock) menu.stockQty.coerceAtLeast(0).coerceAtMost(999) else 999
 
     fun submit() {
+        val candidate = if (parsedQty <= 0) lastValidQty else parsedQty
         when {
-            parsedQty <= 0 -> errorMsg = "Masukkan jumlah minimal 1"
-            menu.trackStock && parsedQty > maxAllowed -> errorMsg = "Stok tersisa hanya $maxAllowed"
-            else -> onConfirm(parsedQty)
+            menu.trackStock && candidate > maxAllowed -> errorMsg = "Stok tersisa hanya $maxAllowed"
+            else -> onConfirm(candidate.coerceIn(1, 999))
         }
     }
 
@@ -266,7 +285,18 @@ fun QuickAddQuantityDialog(
                 OutlinedTextField(
                     value = qtyValue,
                     onValueChange = { incoming ->
-                        val digits = incoming.text.filter { it.isDigit() }.take(4)
+                        if (incoming.text == qtyValue.text) {
+                            if (needsSelectAll && incoming.selection.collapsed && qtyValue.text.isNotEmpty()) {
+                                needsSelectAll = false
+                                qtyValue = incoming.copy(selection = TextRange(0, qtyValue.text.length))
+                            } else {
+                                needsSelectAll = false
+                                qtyValue = incoming
+                            }
+                            return@OutlinedTextField
+                        }
+                        needsSelectAll = false
+                        val digits = incoming.text.filter { it.isDigit() }.take(3)
                         val clean = if (digits.length > 1) digits.trimStart('0').ifEmpty { "0" } else digits
                         val newSelection = if (clean == incoming.text) {
                             TextRange(
@@ -282,6 +312,8 @@ fun QuickAddQuantityDialog(
                             text = clean,
                             selection = newSelection
                         )
+                        val p = clean.toIntOrNull() ?: 0
+                        if (p >= 1) lastValidQty = p.coerceAtMost(999)
                         errorMsg = null
                     },
                     label = { Text("Jumlah porsi") },
@@ -303,6 +335,21 @@ fun QuickAddQuantityDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focusRequester)
+                        .onFocusChanged { state ->
+                            if (state.isFocused && !hasFocus) {
+                                hasFocus = true
+                                needsSelectAll = true
+                                val s = qtyValue.text
+                                qtyValue = qtyValue.copy(selection = TextRange(0, s.length))
+                            } else if (!state.isFocused && hasFocus) {
+                                hasFocus = false
+                                needsSelectAll = false
+                                if ((qtyValue.text.toIntOrNull() ?: 0) <= 0) {
+                                    val fallback = lastValidQty.toString()
+                                    qtyValue = TextFieldValue(fallback, TextRange(fallback.length))
+                                }
+                            }
+                        }
                         .testTag("quick_add_qty_input")
                 )
             }
@@ -310,7 +357,7 @@ fun QuickAddQuantityDialog(
         confirmButton = {
             Button(
                 onClick = { submit() },
-                enabled = parsedQty > 0 && (!menu.trackStock || parsedQty <= maxAllowed),
+                enabled = !menu.trackStock || maxAllowed >= 1,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("quick_add_qty_confirm_button")

@@ -30,10 +30,12 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CreditScore
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.History
@@ -50,8 +52,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TableRestaurant
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -907,7 +907,7 @@ private fun InlineKategoriDanPlatformSection(
                         onClick = { onUpdateCategory(cat.id, cat.name, !cat.hidden) }
                     ) {
                         Icon(
-                            imageVector = if (cat.hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            imageVector = if (cat.hidden) Icons.Outlined.DoNotDisturbOn else Icons.Outlined.CheckCircle,
                             contentDescription = if (cat.hidden) "Tampilkan" else "Sembunyikan",
                             tint = if (cat.hidden) palette.expense else palette.income,
                             modifier = Modifier.size(20.dp)
@@ -992,7 +992,7 @@ private fun InlineKategoriDanPlatformSection(
                         onClick = { onUpdatePlatform(plat.id, plat.name, !plat.hidden) }
                     ) {
                         Icon(
-                            imageVector = if (plat.hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            imageVector = if (plat.hidden) Icons.Outlined.DoNotDisturbOn else Icons.Outlined.CheckCircle,
                             contentDescription = if (plat.hidden) "Tampilkan platform" else "Sembunyikan platform",
                             tint = if (plat.hidden) palette.expense else palette.income,
                             modifier = Modifier.size(20.dp)

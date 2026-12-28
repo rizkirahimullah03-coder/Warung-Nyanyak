@@ -1,8 +1,5 @@
 package com.example.ui.components
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -33,7 +30,6 @@ import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.QrCode2
@@ -68,8 +64,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -390,7 +387,6 @@ private fun TotalUangHeroCard(
     val primaryDark = palette.primaryDark
     val accent = palette.goldAccent
     val onCard = MaterialTheme.colorScheme.onPrimary
-    val context = LocalContext.current
     val dateTitle = remember(snapshot.dateKey, todayKey) {
         formatBalanceCardDate(snapshot.dateKey, todayKey)
     }
@@ -400,23 +396,6 @@ private fun TotalUangHeroCard(
     }
     val gradEnd = remember(primary, accent) {
         ThemeColorMath.blend(primary, accent, 0.22f)
-    }
-
-    val copySummary: () -> Unit = {
-        val branchHeader = if (branchLabel.isNotBlank()) " • $branchLabel" else ""
-        val summaryText = buildString {
-            appendLine("Ringkasan Warung Nyanyak$branchHeader")
-            appendLine("Tanggal: $dateTitle")
-            appendLine("Total Uang: ${Formatters.formatRupiah(snapshot.totalUang)}")
-            appendLine("Uang Masuk: ${Formatters.formatRupiah(snapshot.totalUangMasuk)}")
-            appendLine("Tunai: ${Formatters.formatRupiah(snapshot.tunai.saldo)} (Masuk ${Formatters.formatRupiah(snapshot.tunai.masuk)} / Keluar ${Formatters.formatRupiah(snapshot.tunai.keluar)})")
-            appendLine("QRIS: ${Formatters.formatRupiah(snapshot.qris.saldo)} (Masuk ${Formatters.formatRupiah(snapshot.qris.masuk)} / Keluar ${Formatters.formatRupiah(snapshot.qris.keluar)})")
-            appendLine("Transfer: ${Formatters.formatRupiah(snapshot.transfer.saldo)} (Masuk ${Formatters.formatRupiah(snapshot.transfer.masuk)} / Keluar ${Formatters.formatRupiah(snapshot.transfer.keluar)})")
-            append("Saldo Platform: ${Formatters.formatRupiah(snapshot.saldoPlatform.saldo)} (Masuk ${Formatters.formatRupiah(snapshot.saldoPlatform.masuk)} / Keluar ${Formatters.formatRupiah(snapshot.saldoPlatform.keluar)})")
-        }
-        val clipboard = context.getSystemService(ClipboardManager::class.java)
-        clipboard?.setPrimaryClip(ClipData.newPlainText("Ringkasan Saldo", summaryText))
-        Toast.makeText(context, "Ringkasan saldo disalin", Toast.LENGTH_SHORT).show()
     }
 
     Surface(
@@ -502,86 +481,77 @@ private fun TotalUangHeroCard(
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = dateTitle,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.5.sp
-                            ),
-                            color = onCard.copy(alpha = 0.84f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("${tagPrefix}_total_uang_date")
-                        )
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = copySummary)
-                                .testTag("${tagPrefix}_copy_summary_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ContentCopy,
-                                contentDescription = "Salin ringkasan saldo",
-                                tint = onCard.copy(alpha = 0.85f),
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
+                    Text(
+                        text = dateTitle,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.5.sp
+                        ),
+                        color = onCard.copy(alpha = 0.84f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("${tagPrefix}_total_uang_date")
+                    )
                 }
             }
 
-            // Bagian bawah: angka saldo besar putih + pil mata + keterangan
+            // Bagian bawah: angka saldo besar (ketuk untuk tampil/sembunyi) + sisa waktu halus saat terbuka
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AnimatedContent(
-                        targetState = balancesVisible,
-                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
-                        label = "total_uang_value_anim"
-                    ) { revealed ->
-                        Text(
-                            text = if (revealed) Formatters.formatRupiah(snapshot.totalUang) else MASKED_RUPIAH,
-                            style = rupiahTextStyle(
-                                fontSize = 27.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                textAlign = TextAlign.Start
-                            ).copy(
-                                fontFamily = InterFamily,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = if (revealed && snapshot.totalUang < 0L) {
-                                Color(0xFFFFD5D5)
-                            } else {
-                                onCard
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("${tagPrefix}_total_uang_value")
-                        )
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onToggleBalances)
+                            .semantics { contentDescription = "Tampilkan atau sembunyikan saldo" }
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        AnimatedContent(
+                            targetState = balancesVisible,
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
+                            label = "total_uang_value_anim"
+                        ) { revealed ->
+                            Text(
+                                text = if (revealed) Formatters.formatRupiah(snapshot.totalUang) else MASKED_RUPIAH,
+                                style = rupiahTextStyle(
+                                    fontSize = 27.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    textAlign = TextAlign.Start
+                                ).copy(
+                                    fontFamily = InterFamily,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (revealed && snapshot.totalUang < 0L) {
+                                    Color(0xFFFFD5D5)
+                                } else {
+                                    onCard
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("${tagPrefix}_total_uang_value")
+                            )
+                        }
                     }
 
-                    Surface(
-                        shape = CircleShape,
-                        color = onCard.copy(alpha = 0.16f)
-                    ) {
-                        ThinEyeToggleButton(
-                            isVisible = balancesVisible,
-                            countdownSeconds = balanceCountdownSeconds,
-                            showCountdown = true,
-                            onToggle = onToggleBalances,
-                            tint = onCard,
-                            contentDescriptionLabel = if (balancesVisible) "Sembunyikan semua saldo" else "Tampilkan semua saldo",
-                            modifier = Modifier.testTag("${tagPrefix}_total_uang_eye_toggle")
-                        )
+                    if (balancesVisible && balanceCountdownSeconds > 0) {
+                        Surface(
+                            shape = CircleShape,
+                            color = onCard.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = "${balanceCountdownSeconds}d",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
+                                ),
+                                color = onCard,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
 
@@ -696,42 +666,37 @@ private fun UangMasukDayCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("${tagPrefix}_uang_masuk_date")
                 )
-                AnimatedContent(
-                    targetState = balancesVisible,
-                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
-                    label = "uang_masuk_total_anim"
-                ) { revealed ->
-                    Text(
-                        text = if (revealed) Formatters.formatRupiah(snapshot.totalUangMasuk) else MASKED_RUPIAH,
-                        style = rupiahTextStyle(
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            textAlign = TextAlign.Start
-                        ).copy(
-                            fontFamily = InterFamily,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = PutihBersih,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("${tagPrefix}_uang_masuk_total")
-                    )
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onToggleBalances)
+                        .semantics { contentDescription = "Tampilkan atau sembunyikan saldo" }
+                        .padding(vertical = 2.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    AnimatedContent(
+                        targetState = balancesVisible,
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
+                        label = "uang_masuk_total_anim"
+                    ) { revealed ->
+                        Text(
+                            text = if (revealed) Formatters.formatRupiah(snapshot.totalUangMasuk) else MASKED_RUPIAH,
+                            style = rupiahTextStyle(
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Start
+                            ).copy(
+                                fontFamily = InterFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = PutihBersih,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("${tagPrefix}_uang_masuk_total")
+                        )
+                    }
                 }
-            }
-
-            Surface(
-                shape = CircleShape,
-                color = PutihBersih.copy(alpha = 0.18f)
-            ) {
-                ThinEyeToggleButton(
-                    isVisible = balancesVisible,
-                    countdownSeconds = balanceCountdownSeconds,
-                    showCountdown = false,
-                    onToggle = onToggleBalances,
-                    tint = PutihBersih,
-                    contentDescriptionLabel = if (balancesVisible) "Sembunyikan uang masuk" else "Tampilkan uang masuk",
-                    modifier = Modifier.testTag("${tagPrefix}_uang_masuk_eye_toggle")
-                )
             }
         }
     }
@@ -858,37 +823,23 @@ private fun BankingDailyWalletFlowCard(
                     }
                 }
 
-                // Pil aksi kalender & mata transparan kontras tinggi di atas header gelap
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = PutihBersih.copy(alpha = 0.16f)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(0.dp)
+                // Aksi kalender (tanpa ikon mata) di atas header gelap
+                if (onOpenCalendar != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = PutihBersih.copy(alpha = 0.16f)
                     ) {
-                        if (onOpenCalendar != null) {
-                            IconButton(
-                                onClick = onOpenCalendar,
-                                modifier = Modifier.testTag("${tagPrefix}_calendar_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CalendarMonth,
-                                    contentDescription = "Pilih tanggal saldo dompet",
-                                    tint = PutihBersih,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
+                        IconButton(
+                            onClick = onOpenCalendar,
+                            modifier = Modifier.testTag("${tagPrefix}_calendar_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CalendarMonth,
+                                contentDescription = "Pilih tanggal saldo dompet",
+                                tint = PutihBersih,
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
-                        ThinEyeToggleButton(
-                            isVisible = balancesVisible,
-                            countdownSeconds = balanceCountdownSeconds,
-                            showCountdown = false,
-                            onToggle = onToggleBalances,
-                            tint = PutihBersih,
-                            contentDescriptionLabel = if (balancesVisible) "Sembunyikan saldo dompet" else "Tampilkan saldo dompet",
-                            modifier = Modifier.testTag("${tagPrefix}_eye_toggle")
-                        )
                     }
                 }
             }
@@ -911,6 +862,7 @@ private fun BankingDailyWalletFlowCard(
                     iconTint = if (palette.isDark) Color(0xFF6EE7B7) else Color(0xFF1A7F5B),
                     iconBgOverride = if (palette.isDark) Color(0xFF1D4436) else Color(0xFFD5F2E6),
                     onClick = { onTapWalletRow(PaymentMethod.TUNAI) },
+                    onToggleBalances = onToggleBalances,
                     tagPrefix = tagPrefix
                 )
                 DailyWalletFlowRow(
@@ -924,6 +876,7 @@ private fun BankingDailyWalletFlowCard(
                     iconTint = if (palette.isDark) Color(0xFF64B5F6) else Color(0xFF1565C0),
                     iconBgOverride = if (palette.isDark) Color(0xFF1D3B5E) else Color(0xFFD7E9FC),
                     onClick = { onTapWalletRow(PaymentMethod.QRIS) },
+                    onToggleBalances = onToggleBalances,
                     tagPrefix = tagPrefix
                 )
                 DailyWalletFlowRow(
@@ -937,6 +890,7 @@ private fun BankingDailyWalletFlowCard(
                     iconTint = if (palette.isDark) Color(0xFF9FA8DA) else Color(0xFF3949AB),
                     iconBgOverride = if (palette.isDark) Color(0xFF2A315B) else Color(0xFFDCE1FA),
                     onClick = { onTapWalletRow(PaymentMethod.TRANSFER) },
+                    onToggleBalances = onToggleBalances,
                     tagPrefix = tagPrefix
                 )
                 DailyWalletFlowRow(
@@ -950,6 +904,7 @@ private fun BankingDailyWalletFlowCard(
                     iconTint = if (palette.isDark) Color(0xFFEF9A9A) else Color(0xFFB3342F),
                     iconBgOverride = if (palette.isDark) Color(0xFF4C2826) else Color(0xFFF9DDDB),
                     onClick = { onTapWalletRow(PaymentMethod.SALDO_PLATFORM) },
+                    onToggleBalances = onToggleBalances,
                     tagPrefix = tagPrefix
                 )
 
@@ -966,6 +921,7 @@ private fun BankingDailyWalletFlowCard(
                     iconTint = if (palette.isDark) Color(0xFFF2C86B) else Color(0xFF9A6B11),
                     iconBgOverride = if (palette.isDark) Color(0xFF4C3A1A) else Color(0xFFF8E8BE),
                     onClick = { onTapWalletRow(PaymentMethod.UANG_LACI) },
+                    onToggleBalances = onToggleBalances,
                     tagPrefix = tagPrefix
                 )
 
@@ -992,6 +948,7 @@ private fun DailyWalletFlowRow(
     isVisible: Boolean,
     canOpenDetail: Boolean,
     onClick: () -> Unit,
+    onToggleBalances: () -> Unit,
     tagPrefix: String,
     subtitle: String? = null,
     tileBg: Color,
@@ -1068,27 +1025,37 @@ private fun DailyWalletFlowRow(
 
                     Spacer(modifier = Modifier.width(8.dp))
 
-                    AnimatedContent(
-                        targetState = isVisible,
-                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
-                        label = "saldo_amount_anim_$methodKey"
-                    ) { revealed ->
-                        Text(
-                            text = if (revealed) Formatters.formatRupiah(flow.saldo) else MASKED_RUPIAH,
-                            style = rupiahTextStyle(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                textAlign = TextAlign.End
-                            ).copy(
-                                fontFamily = InterFamily,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = if (revealed) saldoColor else waveColors.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.testTag("${tagPrefix}_${methodKey}_saldo")
-                        )
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onToggleBalances)
+                            .semantics { contentDescription = "Tampilkan atau sembunyikan saldo" }
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        AnimatedContent(
+                            targetState = isVisible,
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
+                            label = "saldo_amount_anim_$methodKey"
+                        ) { revealed ->
+                            Text(
+                                text = if (revealed) Formatters.formatRupiah(flow.saldo) else MASKED_RUPIAH,
+                                style = rupiahTextStyle(
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    textAlign = TextAlign.End
+                                ).copy(
+                                    fontFamily = InterFamily,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (revealed) saldoColor else waveColors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.testTag("${tagPrefix}_${methodKey}_saldo")
+                            )
+                        }
                     }
                 }
 

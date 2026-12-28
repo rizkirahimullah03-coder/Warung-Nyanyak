@@ -65,6 +65,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -249,6 +251,7 @@ fun RingkasanHariIniGrid(
     transaksiHariIniCount: Int,
     lowStockCount: Int,
     balancesVisible: Boolean,
+    balanceCountdownSeconds: Int = 0,
     isStaf: Boolean,
     showUangLaciCard: Boolean = true,
     showIncomeTile: Boolean = isStaf,
@@ -290,12 +293,9 @@ fun RingkasanHariIniGrid(
                 ),
                 color = ink
             )
-            Text(
-                text = "Ketuk kartu untuk aksi cepat",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                color = muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            BalanceRevealHintText(
+                balancesVisible = balancesVisible,
+                countdownSeconds = balanceCountdownSeconds
             )
         }
 
@@ -309,6 +309,7 @@ fun RingkasanHariIniGrid(
                 gradientStart = if (isDark) SummaryTileColors.TealStartDark else SummaryTileColors.TealStartLight,
                 gradientEnd = if (isDark) SummaryTileColors.TealEndDark else SummaryTileColors.TealEndLight,
                 onClick = if (isStaf) onToggleBalances else onOpenUangLaci,
+                onToggleBalances = onToggleBalances,
                 onEditDrawerInitial = onEditDrawerInitial,
                 onAddToDrawer = onAddToDrawer,
                 onTakeFromDrawer = onTakeFromDrawer,
@@ -424,6 +425,7 @@ private fun UangDiKasirActionCard(
     gradientStart: Color,
     gradientEnd: Color,
     onClick: () -> Unit,
+    onToggleBalances: () -> Unit,
     onEditDrawerInitial: (() -> Unit)?,
     onAddToDrawer: (() -> Unit)?,
     onTakeFromDrawer: (() -> Unit)?,
@@ -504,26 +506,36 @@ private fun UangDiKasirActionCard(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        AnimatedContent(
-                            targetState = balancesVisible,
-                            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                            label = "wide_laci_val"
-                        ) { revealed ->
-                            Text(
-                                text = if (revealed) Formatters.formatRupiah(uangLaciBalance) else MASKED_RUPIAH,
-                                style = rupiahTextStyle(
-                                    fontSize = 17.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    textAlign = TextAlign.Start
-                                ).copy(
-                                    fontFamily = InterFamily,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = if (revealed && uangLaciBalance < 0L) Color(0xFFFFD5D5) else PutihBersih,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("uang_laci_balance_text")
-                            )
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onToggleBalances)
+                                .semantics { contentDescription = "Tampilkan atau sembunyikan saldo" }
+                                .padding(vertical = 2.dp, horizontal = 2.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            AnimatedContent(
+                                targetState = balancesVisible,
+                                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                                label = "wide_laci_val"
+                            ) { revealed ->
+                                Text(
+                                    text = if (revealed) Formatters.formatRupiah(uangLaciBalance) else MASKED_RUPIAH,
+                                    style = rupiahTextStyle(
+                                        fontSize = 17.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        textAlign = TextAlign.Start
+                                    ).copy(
+                                        fontFamily = InterFamily,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = if (revealed && uangLaciBalance < 0L) Color(0xFFFFD5D5) else PutihBersih,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("uang_laci_balance_text")
+                                )
+                            }
                         }
                         Text(
                             text = if (balancesVisible) "Modal awal ${Formatters.formatRupiah(drawerInitialAmount)}" else "Modal kembalian laci",

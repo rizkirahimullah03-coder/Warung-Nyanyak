@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -468,8 +466,7 @@ fun WaveSurfaceCard(
 }
 
 /**
- * Ikon mata tipis di samping angka saldo.
- * Tertutup (masked) = VisibilityOff (mata tercoret). Terbuka = Visibility (mata terbuka).
+ * Badge sisa waktu singkat saat nominal saldo sedang terbuka (tanpa ikon mata).
  */
 @Composable
 fun ThinEyeToggleButton(
@@ -478,57 +475,26 @@ fun ThinEyeToggleButton(
     tint: Color,
     countdownSeconds: Int = 0,
     showCountdown: Boolean = false,
-    contentDescriptionLabel: String = if (isVisible) "Sembunyikan saldo" else "Tampilkan saldo",
+    contentDescriptionLabel: String = "Tampilkan atau sembunyikan saldo",
     modifier: Modifier = Modifier
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        IconButton(
+    if (showCountdown && isVisible && countdownSeconds > 0) {
+        Surface(
+            color = tint.copy(alpha = 0.16f),
+            shape = RoundedCornerShape(10.dp),
             onClick = onToggle,
-            modifier = modifier.semantics { contentDescription = contentDescriptionLabel }
+            modifier = modifier
+                .semantics { contentDescription = contentDescriptionLabel }
         ) {
-            if (com.example.ui.theme.LocalLowPowerMode.current) {
-                Icon(
-                    imageVector = if (isVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(21.dp)
-                )
-            } else {
-                AnimatedContent(
-                    targetState = isVisible,
-                    transitionSpec = {
-                        (fadeIn(tween(160)) + scaleIn(initialScale = 0.85f, animationSpec = tween(160))) togetherWith
-                            (fadeOut(tween(130)) + scaleOut(targetScale = 0.85f, animationSpec = tween(130)))
-                    },
-                    label = "thin_eye_icon_anim"
-                ) { revealed ->
-                    Icon(
-                        imageVector = if (revealed) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                        contentDescription = null,
-                        tint = tint,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-            }
-        }
-        if (showCountdown && isVisible && countdownSeconds > 0) {
-            Surface(
-                color = tint.copy(alpha = 0.12f),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text(
-                    text = "${countdownSeconds}d",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = tint,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
+            Text(
+                text = "${countdownSeconds}d",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = tint,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            )
         }
     }
 }

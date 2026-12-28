@@ -226,7 +226,7 @@ class DailyWalletCardTest {
         composeRule.onNodeWithTag("wallet_card_uang_masuk_total", useUnmergedTree = true).assertTextEquals("Rp •••••••")
         composeRule.onNodeWithTag("wallet_card_tunai_masuk", useUnmergedTree = true).assertTextEquals("Rp •••••••")
 
-        composeRule.onNodeWithTag("wallet_card_total_uang_eye_toggle", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("wallet_card_total_uang_value", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
 
         // Total Uang = kemarin (265k) + hari ini (250k) = 515k (TANPA Uang Laci 900k!)
@@ -247,10 +247,10 @@ class DailyWalletCardTest {
         composeRule.onNodeWithTag("wallet_card_total_uang_value", useUnmergedTree = true).assertTextEquals("Rp •••••••")
 
         // Buka mata lagi di Kemarin -> cek semua angka sesuai akhir hari kemarin
-        composeRule.onNodeWithTag("wallet_card_total_uang_eye_toggle", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("wallet_card_total_uang_value", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("wallet_card_total_uang_date", useUnmergedTree = true).assertTextContains("Kemarin", substring = true)
-        composeRule.onNodeWithTag("wallet_card_copy_summary_button", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("wallet_card_copy_summary_button", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithTag("wallet_card_total_uang_value", useUnmergedTree = true).assertTextEquals("Rp 265.000")
         composeRule.onNodeWithTag("wallet_card_uang_masuk_date", useUnmergedTree = true).assertTextContains("Kemarin", substring = true)
         composeRule.onNodeWithTag("wallet_card_uang_masuk_total", useUnmergedTree = true).assertTextEquals("Rp 265.000")

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -559,14 +560,45 @@ fun MakolQuickInputSheet(
                     itemLines.forEachIndexed { index, line ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${line.qty}x ${line.name}",
+                                text = line.name,
                                 style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                            IconButton(
+                                onClick = {
+                                    if (line.qty > 1) itemLines[index] = line.copy(qty = line.qty - 1)
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Remove,
+                                    contentDescription = "Kurangi ${line.name}",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            EditableQtyField(
+                                qty = line.qty,
+                                itemName = line.name,
+                                onQtyChanged = { newQty -> itemLines[index] = line.copy(qty = newQty) },
+                                testTag = "makol_item_qty_input_$index",
+                                itemKey = "makol_${index}_${line.name}"
+                            )
+                            IconButton(
+                                onClick = {
+                                    itemLines[index] = line.copy(qty = (line.qty + 1).coerceAtMost(999))
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Add,
+                                    contentDescription = "Tambah ${line.name}",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             IconButton(onClick = { itemLines.removeAt(index) }) {
                                 Icon(
                                     Icons.Outlined.DeleteOutline,

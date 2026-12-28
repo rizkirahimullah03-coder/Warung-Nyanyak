@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -112,6 +113,7 @@ fun AntrianMakolContent(
     onOpenPenyesuaianSaldo: () -> Unit,
     onMarkStatus: (MakolQueueOrder, MakolOrderStatus) -> Unit,
     onRequestCancel: (MakolQueueOrder) -> Unit,
+    onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -164,7 +166,7 @@ fun AntrianMakolContent(
                         .fillMaxWidth()
                         .background(headerGradient)
                         .statusBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .padding(start = if (onOpenDrawer != null) 4.dp else 14.dp, end = 14.dp, top = 8.dp, bottom = 10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -173,9 +175,22 @@ fun AntrianMakolContent(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
+                            if (onOpenDrawer != null) {
+                                androidx.compose.material3.IconButton(
+                                    onClick = onOpenDrawer,
+                                    modifier = Modifier.testTag("makol_open_drawer_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Menu,
+                                        contentDescription = "Buka menu samping",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = PutihBersih,

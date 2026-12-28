@@ -19,13 +19,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PersonSearch
 import androidx.compose.material.icons.outlined.RestaurantMenu
 import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -400,18 +400,23 @@ fun BonFormEditor(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                OutlinedTextField(
-                                    value = row.qtyText,
-                                    onValueChange = { input ->
-                                        row.qtyText = input.filter { it.isDigit() }.take(5)
-                                    },
-                                    label = { Text("Jumlah") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .weight(0.35f)
-                                        .testTag("bon_item_qty_$index")
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Qty",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    EditableQtyField(
+                                        qty = row.qtyText.filter { it.isDigit() }.toIntOrNull()?.coerceIn(1, 999) ?: 1,
+                                        itemName = row.name.ifBlank { "Barang ${index + 1}" },
+                                        onQtyChanged = { newQty -> row.qtyText = newQty.toString() },
+                                        testTag = "bon_item_qty_$index",
+                                        itemKey = "bon_row_${formKey}_$index"
+                                    )
+                                }
                                 OutlinedTextField(
                                     value = row.priceDigits,
                                     onValueChange = { input ->
@@ -423,7 +428,7 @@ fun BonFormEditor(
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     singleLine = true,
                                     modifier = Modifier
-                                        .weight(0.65f)
+                                        .weight(1f)
                                         .testTag("bon_item_price_$index")
                                 )
                             }
@@ -599,7 +604,7 @@ fun BonFormEditor(
                     .heightIn(min = 50.dp)
                     .testTag("bon_preview_button")
             ) {
-                Icon(Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Outlined.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Pratinjau")
             }

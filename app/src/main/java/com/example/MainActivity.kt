@@ -1896,7 +1896,12 @@ private fun WarungAuthenticatedShell(
                                                 },
                                                 readyMenuCount = remember(menus) {
                                                     menus.count { it.available }
-                                                }
+                                                },
+                                                menus = menus,
+                                                salesOrders = salesOrders,
+                                                makolOrders = makolOrders,
+                                                selectedCabangId = selectedCabangId,
+                                                selectedBranchLabel = selectedCabangLabel
                                             )
                                         }
 
@@ -2024,6 +2029,20 @@ private fun WarungAuthenticatedShell(
                                                         onRequestCancel = { order -> makolCancellingOrder = order }
                                                     )
                                                 }
+                                                val kasirSoldQtyMap = remember(kasirMenus, salesOrders, makolOrders, currentTodayKey, selectedCabangId, isAllCabangSelected) {
+                                                    com.example.viewmodel.MenuRankingAnalytics.computeSoldQtyByMenuId(
+                                                        menus = kasirMenus,
+                                                        salesOrders = salesOrders,
+                                                        makolOrders = makolOrders,
+                                                        period = com.example.viewmodel.BestSellerPeriod.SEMUA,
+                                                        todayDateKey = currentTodayKey,
+                                                        selectedCabangId = selectedCabangId,
+                                                        isAllCabangSelected = isAllCabangSelected
+                                                    )
+                                                }
+                                                val kasirTopThreeIds = remember(kasirSoldQtyMap) {
+                                                    com.example.viewmodel.MenuRankingAnalytics.topThreeMenuIds(kasirSoldQtyMap)
+                                                }
                                                 KasirScreen(
                                                     userRole = role,
                                                     menus = kasirMenus,
@@ -2065,6 +2084,8 @@ private fun WarungAuthenticatedShell(
                                                     makolActiveQueueCount = makolActiveCount,
                                                     makolTabContent = { makolQueueComposable(true) },
                                                     onOpenDrawer = if (isWideScreen && !hideShellBars) null else openDrawerAction,
+                                                    topSellerMenuIds = kasirTopThreeIds,
+                                                    soldQtyByMenuId = kasirSoldQtyMap,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }
@@ -2129,7 +2150,8 @@ private fun WarungAuthenticatedShell(
                                                         }
                                                     }
                                                 },
-                                                onRequestCancel = { order -> makolCancellingOrder = order }
+                                                onRequestCancel = { order -> makolCancellingOrder = order },
+                                                onOpenDrawer = if (isWideScreen && !hideShellBars) null else openDrawerAction
                                             )
                                         }
 

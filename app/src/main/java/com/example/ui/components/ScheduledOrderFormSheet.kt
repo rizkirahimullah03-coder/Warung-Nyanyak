@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -413,17 +414,37 @@ fun ScheduledOrderFormSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        OutlinedTextField(
-                            value = line.qty.toString(),
-                            onValueChange = { raw ->
-                                val parsed = raw.filter(Char::isDigit).toIntOrNull()?.coerceIn(1, 9999) ?: 1
-                                items[idx] = line.copy(qty = parsed)
-                            },
-                            label = { Text("Qty") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.width(72.dp)
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    if (line.qty > 1) items[idx] = line.copy(qty = line.qty - 1)
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Remove,
+                                    contentDescription = "Kurangi ${line.name}",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            EditableQtyField(
+                                qty = line.qty,
+                                itemName = line.name,
+                                onQtyChanged = { newQty -> items[idx] = line.copy(qty = newQty) },
+                                testTag = "scheduled_item_qty_input_$idx",
+                                itemKey = "sched_${idx}_${line.menuId}_${line.name}"
+                            )
+                            IconButton(
+                                onClick = {
+                                    items[idx] = line.copy(qty = (line.qty + 1).coerceAtMost(999))
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Add,
+                                    contentDescription = "Tambah ${line.name}",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                         IconButton(onClick = { items.removeAt(idx) }) {
                             Icon(
                                 Icons.Outlined.DeleteOutline,

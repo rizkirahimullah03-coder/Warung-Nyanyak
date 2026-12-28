@@ -116,6 +116,7 @@ import com.example.model.OrderStatus
 import com.example.model.OrderType
 import com.example.model.SalesOrder
 import com.example.model.UserRole
+import com.example.ui.components.EditableQtyField
 import com.example.ui.components.KasirOrderPanel
 import com.example.ui.components.NyanyakPalette
 import com.example.ui.components.QuickAddQuantityDialog
@@ -166,6 +167,8 @@ fun KasirScreen(
     onOpenMeja: (() -> Unit)? = null,
     mejaOccupiedCount: Int = 0,
     onOpenDrawer: (() -> Unit)? = null,
+    topSellerMenuIds: Set<String> = emptySet(),
+    soldQtyByMenuId: Map<String, Int> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -183,14 +186,23 @@ fun KasirScreen(
     var selectedCategory by remember { mutableStateOf("Semua Kategori") }
     var showCategoryMenu by remember { mutableStateOf(false) }
     var isGridView by rememberSaveable { mutableStateOf(true) }
+    var sortByBestSeller by rememberSaveable { mutableStateOf(false) }
     var pickingVariantMenu by remember { mutableStateOf<MenuItem?>(null) }
     var quickAddQtyMenu by remember { mutableStateOf<MenuItem?>(null) }
     var showBarcodeDialog by remember { mutableStateOf(false) }
 
-    val quickBestSellers = remember(menus) {
-        val flagged = menus.filter { it.bestSeller && !it.isOutOfStock }
-        if (flagged.isNotEmpty()) flagged.take(8)
-        else menus.filter { it.favorite && !it.isOutOfStock }.take(8)
+    val quickBestSellers = remember(menus, soldQtyByMenuId) {
+        val ranked = menus
+            .filter { !it.isOutOfStock && (soldQtyByMenuId[it.id] ?: 0) > 0 }
+            .sortedByDescending { soldQtyByMenuId[it.id] ?: 0 }
+        when {
+            ranked.isNotEmpty() -> ranked.take(8)
+            else -> {
+                val flagged = menus.filter { it.bestSeller && !it.isOutOfStock }
+                if (flagged.isNotEmpty()) flagged.take(8)
+                else menus.filter { it.favorite && !it.isOutOfStock }.take(8)
+            }
+        }
     }
 
     val onHeaderFg = MaterialTheme.colorScheme.onPrimary
@@ -208,19 +220,27 @@ fun KasirScreen(
         }
     }
 
-    val filteredMenus = remember(menus, debouncedSearchQuery, selectedCategory) {
+    val filteredMenus = remember(menus, debouncedSearchQuery, selectedCategory, sortByBestSeller, soldQtyByMenuId, topSellerMenuIds) {
         val q = debouncedSearchQuery.trim().lowercase()
-        menus.filter { menu ->
+        val matched = menus.filter { menu ->
             val matchQ = q.isEmpty() ||
                 menu.name.lowercase().contains(q) ||
                 menu.category.lowercase().contains(q)
             val matchCat = when (selectedCategory) {
                 "Semua Kategori", "Semua" -> true
                 "Favorit" -> menu.favorite
-                "Terlaris" -> menu.bestSeller
+                "Terlaris" -> menu.id in topSellerMenuIds || menu.bestSeller
                 else -> menu.category.equals(selectedCategory, ignoreCase = true)
             }
             matchQ && matchCat
+        }
+        if (sortByBestSeller) {
+            matched.sortedWith(
+                compareByDescending<MenuItem> { soldQtyByMenuId[it.id] ?: 0 }
+                    .thenBy { it.name.lowercase() }
+            )
+        } else {
+            matched
         }
     }
 
@@ -262,7 +282,7 @@ fun KasirScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (!isFullscreen) Modifier.statusBarsPadding() else Modifier)
-                        .padding(horizontal = 12.dp)
+                        .padding(start = if (onOpenDrawer != null) 4.dp else 12.dp, end = 12.dp)
                         .padding(top = 8.dp, bottom = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -749,6 +769,42 @@ fun KasirScreen(
                                 }
                             }
 
+                            // Pilihan urutan "Terlaris"
+                            Surface(
+                                onClick = { sortByBestSeller = !sortByBestSeller },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (sortByBestSeller) MaterialTheme.colorScheme.primary else waveColors.cardBg,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (sortByBestSeller) MaterialTheme.colorScheme.primary else waveColors.border
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("kasir_sort_terlaris_chip")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.LocalFireDepartment,
+                                        contentDescription = null,
+                                        tint = if (sortByBestSeller) onHeaderFg else waveColors.accentBrick,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Terlaris",
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (sortByBestSeller) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (sortByBestSeller) onHeaderFg else waveColors.ink,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
                             // Toggle List / Grid
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -858,6 +914,7 @@ fun KasirScreen(
                                     KasirGridMenuCard(
                                         menu = menu,
                                         qtyInCart = qtyByMenuId[menu.id] ?: 0,
+                                        isTopSeller = menu.id in topSellerMenuIds,
                                         waveColors = waveColors,
                                         onTap = { onMenuTap(menu) },
                                         onLongPress = {
@@ -899,6 +956,7 @@ fun KasirScreen(
                                     KasirListMenuRow(
                                         menu = menu,
                                         qtyInCart = qtyByMenuId[menu.id] ?: 0,
+                                        isTopSeller = menu.id in topSellerMenuIds,
                                         waveColors = waveColors,
                                         onTap = { onMenuTap(menu) },
                                         onLongPress = {
@@ -1219,6 +1277,7 @@ private fun EmptyKasirCard(
 private fun KasirGridMenuCard(
     menu: MenuItem,
     qtyInCart: Int,
+    isTopSeller: Boolean = false,
     waveColors: WaveCardColors,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
@@ -1316,14 +1375,33 @@ private fun KasirGridMenuCard(
                         .padding(6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (menu.bestSeller && !menu.isOutOfStock) {
-                        Surface(color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(6.dp)) {
-                            Icon(
-                                Icons.Outlined.LocalFireDepartment,
-                                contentDescription = "Terlaris",
-                                tint = PutihBersih,
-                                modifier = Modifier.padding(4.dp).size(13.dp)
-                            )
+                    if (isTopSeller && !menu.isOutOfStock) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.testTag("kasir_badge_terlaris_${menu.id}")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.LocalFireDepartment,
+                                    contentDescription = "Terlaris",
+                                    tint = PutihBersih,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = "Terlaris",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = PutihBersih,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                     if (menu.favorite && !menu.isOutOfStock) {
@@ -1477,6 +1555,7 @@ private fun KasirGridMenuCard(
 private fun KasirListMenuRow(
     menu: MenuItem,
     qtyInCart: Int,
+    isTopSeller: Boolean = false,
     waveColors: WaveCardColors,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
@@ -1572,6 +1651,23 @@ private fun KasirListMenuRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (isTopSeller && !menu.isOutOfStock) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.testTag("kasir_badge_terlaris_${menu.id}")
+                        ) {
+                            Text(
+                                text = "Terlaris",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = PutihBersih,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                            )
+                        }
+                    }
                     if (qtyInCart > 0 && !menu.isOutOfStock) {
                         Surface(color = NyanyakPalette.BrickRed, shape = RoundedCornerShape(999.dp)) {
                             Text(
@@ -1813,12 +1909,14 @@ private fun MenuVariantPickerDialog(
                         IconButton(onClick = { if (qty > 1) qty-- }) {
                             Icon(Icons.Outlined.Remove, contentDescription = "Kurangi")
                         }
-                        Text(
-                            text = qty.toString(),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                        EditableQtyField(
+                            qty = qty,
+                            itemName = menu.name,
+                            onQtyChanged = { newQty -> qty = newQty.coerceIn(1, 999) },
+                            testTag = "kasir_variant_qty_input",
+                            itemKey = "variant_${menu.id}"
                         )
-                        IconButton(onClick = { qty++ }) {
+                        IconButton(onClick = { if (qty < 999) qty++ }) {
                             Icon(Icons.Outlined.Add, contentDescription = "Tambah")
                         }
                     }

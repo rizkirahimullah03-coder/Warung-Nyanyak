@@ -25,9 +25,9 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -618,7 +618,7 @@ private fun InvoiceListCard(
         ) {
             ModernSoftPillButton(
                 label = "Unduh",
-                icon = Icons.Outlined.Visibility,
+                icon = Icons.Outlined.Download,
                 accent = ModernAccent.BLUE,
                 onClick = onPreview
             )

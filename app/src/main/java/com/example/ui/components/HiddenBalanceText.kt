@@ -17,10 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,9 +60,11 @@ fun HiddenBalanceText(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onToggleVisibility)
-            .padding(vertical = 2.dp)
+            .semantics { contentDescription = "Tampilkan atau sembunyikan saldo" }
+            .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
         AnimatedContent(
             targetState = isVisible,
@@ -84,23 +84,28 @@ fun HiddenBalanceText(
                 modifier = Modifier.weight(1f, fill = false)
             )
         }
-        if (showEyeIcon) {
-            Spacer(modifier = Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                    contentDescription = if (isVisible) "Sembunyikan saldo" else "Tampilkan saldo selama 10 detik",
-                    tint = eyeTint,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
     }
+}
+
+@Composable
+fun BalanceRevealHintText(
+    balancesVisible: Boolean,
+    countdownSeconds: Int,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = if (balancesVisible && countdownSeconds > 0) {
+            "Tersembunyi otomatis dalam ${countdownSeconds}d"
+        } else {
+            "Ketuk angka untuk melihat"
+        },
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium
+        ),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -128,28 +133,21 @@ fun BalanceEyePill(
         palette.goldAccent.copy(alpha = 0.7f)
     }
 
-    Surface(
-        onClick = onToggle,
-        shape = RoundedCornerShape(20.dp),
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor),
-        modifier = modifier
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+    if (isVisible && countdownSeconds > 0) {
+        Surface(
+            onClick = onToggle,
+            shape = RoundedCornerShape(20.dp),
+            color = bgColor,
+            border = BorderStroke(1.dp, borderColor),
+            modifier = modifier
+                .minimumInteractiveComponentSize()
+                .semantics { contentDescription = "Tampilkan atau sembunyikan saldo" }
         ) {
-            Icon(
-                imageVector = if (isVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                contentDescription = if (isVisible) "Sembunyikan saldo" else "Tampilkan saldo",
-                tint = contentColor,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
             Text(
-                text = if (isVisible) "Tutup (${countdownSeconds}d)" else "Lihat",
+                text = "Sembunyi (${countdownSeconds}d)",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = contentColor
+                color = contentColor,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
             )
         }
     }
