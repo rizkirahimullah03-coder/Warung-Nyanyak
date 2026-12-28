@@ -1015,6 +1015,23 @@ fun MenuFormSheet(
                         photoBase64,
                         MenuItem.encodeVariantGroups(variantGroups)
                     )
+                    if (editingMenu != null &&
+                        onSaveBranchOverride != null &&
+                        branchOverride != null &&
+                        branchOverride.sellPriceOverride > 0L &&
+                        sellPrice != editingMenu.sellPrice &&
+                        branchSellOverrideInput == branchOverride.sellPriceOverride.toString()
+                    ) {
+                        onSaveBranchOverride(
+                            branchEnabled,
+                            sellPrice,
+                            branchCostOverrideInput.toLongOrNull() ?: 0L,
+                            available,
+                            trackStock,
+                            stockQtyInput.toIntOrNull() ?: 0,
+                            lowThresholdInput.toIntOrNull() ?: 5
+                        )
+                    }
                 },
                 enabled = !isSaving && !isProcessingPhoto,
                 colors = ButtonDefaults.buttonColors(

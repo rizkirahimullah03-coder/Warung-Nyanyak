@@ -141,6 +141,13 @@ interface PosGateway {
         actorRole = actorRole
     ).map { MenuSaveOutcome(menuId = existingId.orEmpty()) }
 
+    suspend fun updateMenuNameAndPrice(
+        menuId: String,
+        name: String,
+        sellPrice: Long,
+        actorRole: UserRole
+    ): Result<Unit> = Result.failure(UnsupportedOperationException("updateMenuNameAndPrice belum diimplementasikan."))
+
     suspend fun toggleMenuFlags(
         menu: MenuItem,
         available: Boolean = menu.available,
@@ -835,6 +842,46 @@ class PosRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateMenuNameAndPrice(
+        menuId: String,
+        name: String,
+        sellPrice: Long,
+        actorRole: UserRole
+    ): Result<Unit> {
+        return try {
+            requireUserId()
+            require(actorRole == UserRole.CEO || actorRole == UserRole.OWNER) {
+                "Hanya CEO atau Owner yang dapat mengubah menu."
+            }
+            require(menuId.isNotBlank()) { "ID menu tidak valid." }
+            val cleanedName = name.trim().take(60)
+            require(cleanedName.isNotBlank()) { "Nama menu tidak boleh kosong." }
+            require(sellPrice in 1L..100_000_000L) { "Harga jual harus lebih dari Rp 0." }
+            val now = System.currentTimeMillis()
+            awaitCommitOrOfflineQueued(
+                db.collection("menu").document(menuId).update(
+                    mapOf(
+                        "name" to cleanedName,
+                        "sellPrice" to sellPrice,
+                        "updatedAtMillis" to now,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            )
+            repository.logActivity(
+                action = "KELOLA_MENU",
+                detail = "Ubah nama/harga menu: $cleanedName (${Formatters.formatRupiah(sellPrice)})",
+                actorRole = actorRole
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("PosRepository", "Gagal mengubah nama/harga menu", e)
             Result.failure(e)
         }
     }

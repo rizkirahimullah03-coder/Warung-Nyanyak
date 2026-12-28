@@ -75,6 +75,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +98,7 @@ import com.example.model.Cabang
 import com.example.model.DashboardKpiSummary
 import com.example.model.DrawerMovement
 import com.example.model.MakolQueueOrder
+import com.example.model.MenuCabangOverride
 import com.example.model.MenuItem
 import com.example.model.PaymentMethod
 import com.example.model.SalesOrder
@@ -108,8 +110,10 @@ import com.example.ui.components.BerandaMenuGridCard
 import com.example.ui.components.BukaKasirBannerCard
 import com.example.ui.components.HiddenBalanceText
 import com.example.ui.components.MASKED_RUPIAH
+import com.example.ui.components.MenuQuickEditDialog
 import com.example.ui.components.MenuTerlarisEmptyCard
 import com.example.ui.components.MenuTerlarisHeader
+import com.example.ui.components.MenuTerlarisPullUpHandle
 import com.example.ui.components.MenuTerlarisRowCard
 import com.example.ui.components.RingkasanHariIniGrid
 import com.example.ui.components.rememberBerandaMenuTiles
@@ -176,11 +180,16 @@ fun BerandaScreen(
     makolOrders: List<MakolQueueOrder> = emptyList(),
     selectedCabangId: String = ALL_CABANG_ID,
     selectedBranchLabel: String = "",
+    menuCabangOverrides: Map<String, MenuCabangOverride> = emptyMap(),
+    isMenuSaving: Boolean = false,
+    onQuickUpdateMenu: ((menu: MenuItem, newName: String, newSellPrice: Long, onDone: () -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
     var labaBreakdownExpanded by remember { mutableStateOf(false) }
     var bestSellerPeriod by remember { mutableStateOf(BestSellerPeriod.HARI_INI) }
+    var menuTerlarisExpanded by rememberSaveable { mutableStateOf(true) }
+    var quickEditMenuTarget by remember { mutableStateOf<MenuItem?>(null) }
     val waveColors = rememberWaveCardColors(palette.isDark)
     val isStaf = userRole == UserRole.STAF
     val effectiveBestSellerPeriod = if (isStaf) BestSellerPeriod.HARI_INI else bestSellerPeriod
@@ -797,27 +806,55 @@ fun BerandaScreen(
             }
         }
 
-        // Bagian Menu Terlaris (di bawah kartu ringkasan, tanpa nominal uang; Staf hanya Hari Ini)
+        // Bagian Menu Terlaris (di bawah kartu ringkasan, bisa ditarik ke atas/disembunyikan; Staf hanya Hari Ini)
         item(key = "menu_terlaris_header") {
             MenuTerlarisHeader(
                 selectedPeriod = effectiveBestSellerPeriod,
                 isStaf = isStaf,
                 branchLabel = selectedBranchLabel,
                 totalMenuCount = menus.size,
+                isExpanded = menuTerlarisExpanded,
+                onToggleExpanded = { menuTerlarisExpanded = !menuTerlarisExpanded },
                 onSelectPeriod = { if (!isStaf) bestSellerPeriod = it }
             )
         }
-        if (menuRankingRows.isEmpty()) {
-            item(key = "menu_terlaris_empty") {
-                MenuTerlarisEmptyCard()
-            }
-        } else {
-            items(
-                items = menuRankingRows,
-                key = { "menu_terlaris_${it.menu.id}" },
-                contentType = { "menu_terlaris_row" }
-            ) { row ->
-                MenuTerlarisRowCard(row = row)
+        item(key = "menu_terlaris_body") {
+            val lowPower = com.example.ui.theme.LocalLowPowerMode.current
+            androidx.compose.animation.AnimatedVisibility(
+                visible = menuTerlarisExpanded,
+                enter = expandVertically(
+                    expandFrom = Alignment.Top,
+                    animationSpec = tween(durationMillis = if (lowPower) 0 else 260)
+                ) + fadeIn(animationSpec = tween(durationMillis = if (lowPower) 0 else 180)),
+                exit = shrinkVertically(
+                    shrinkTowards = Alignment.Top,
+                    animationSpec = tween(durationMillis = if (lowPower) 0 else 240)
+                ) + fadeOut(animationSpec = tween(durationMillis = if (lowPower) 0 else 160))
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (menuRankingRows.isEmpty()) {
+                        MenuTerlarisEmptyCard()
+                    } else {
+                        menuRankingRows.forEach { row ->
+                            androidx.compose.runtime.key(row.menu.id) {
+                                MenuTerlarisRowCard(
+                                    row = row,
+                                    onEditMenu = if (!isStaf && onQuickUpdateMenu != null) {
+                                        { quickEditMenuTarget = row.menu }
+                                    } else {
+                                        null
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    MenuTerlarisPullUpHandle(
+                        onCollapse = { menuTerlarisExpanded = false }
+                    )
+                }
             }
         }
 
@@ -1007,6 +1044,23 @@ fun BerandaScreen(
         }
         }
         }
+    }
+
+    val editingTarget = quickEditMenuTarget
+    if (!isStaf && onQuickUpdateMenu != null && editingTarget != null) {
+        val hasBranchPriceOv = !isAllCabangSelected && (menuCabangOverrides[editingTarget.id]?.sellPriceOverride ?: 0L) > 0L
+        MenuQuickEditDialog(
+            menu = editingTarget,
+            isSaving = isMenuSaving,
+            branchLabel = selectedBranchLabel,
+            hasBranchPriceOverride = hasBranchPriceOv,
+            onDismiss = { quickEditMenuTarget = null },
+            onSave = { newName, newSellPrice ->
+                onQuickUpdateMenu(editingTarget, newName, newSellPrice) {
+                    quickEditMenuTarget = null
+                }
+            }
+        )
     }
 }
 

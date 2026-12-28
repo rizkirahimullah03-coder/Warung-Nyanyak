@@ -1901,7 +1901,21 @@ private fun WarungAuthenticatedShell(
                                                 salesOrders = salesOrders,
                                                 makolOrders = makolOrders,
                                                 selectedCabangId = selectedCabangId,
-                                                selectedBranchLabel = selectedCabangLabel
+                                                selectedBranchLabel = selectedCabangLabel,
+                                                menuCabangOverrides = menuCabangOverrides,
+                                                isMenuSaving = isPosSaving,
+                                                onQuickUpdateMenu = if (!isStaffModeActive && (realRole == UserRole.CEO || realRole == UserRole.OWNER)) {
+                                                    { targetMenu, newName, newSellPrice, onDone ->
+                                                        posViewModel.quickUpdateMenuNameAndPrice(
+                                                            menu = targetMenu,
+                                                            newName = newName,
+                                                            newSellPrice = newSellPrice,
+                                                            cabangId = selectedCabangId,
+                                                            branchOverride = menuCabangOverrides[targetMenu.id],
+                                                            onSuccess = onDone
+                                                        )
+                                                    }
+                                                } else null
                                             )
                                         }
 

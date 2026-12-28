@@ -1,10 +1,22 @@
 package com.example
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import com.example.model.ALL_CABANG_ID
 import com.example.model.MakolOrderItemLine
 import com.example.model.MakolOrderStatus
@@ -14,7 +26,9 @@ import com.example.model.OrderItemLine
 import com.example.model.OrderStatus
 import com.example.model.SalesOrder
 import com.example.model.UserRole
+import com.example.ui.components.MenuQuickEditDialog
 import com.example.ui.components.MenuTerlarisHeader
+import com.example.ui.components.MenuTerlarisPullUpHandle
 import com.example.ui.components.MenuTerlarisRowCard
 import com.example.ui.theme.KasWarungTheme
 import com.example.viewmodel.BestSellerPeriod
@@ -225,4 +239,131 @@ class MenuRankingAnalyticsTest {
         // Keep compiler happy if UserRole imported for clarity
         assertEquals(UserRole.STAF, UserRole.STAF)
     }
+
+    @Test
+    fun menuTerlaris_toggleAndPullUpCollapseAndExpandRowsAndPeriodFilters() {
+        val sampleRow = MenuRankingAnalytics.computeRanking(
+            menus = menus,
+            salesOrders = listOf(
+                salesOrder("s1", "c1", "2026-12-27", OrderStatus.PAID, listOf(OrderItemLine(menuId = "m1", menuName = "Ayam Geprek", qty = 5)))
+            ),
+            makolOrders = emptyList(),
+            period = BestSellerPeriod.HARI_INI,
+            todayDateKey = "2026-12-27",
+            selectedCabangId = "c1",
+            isAllCabangSelected = false
+        ).first()
+
+        composeRule.setContent {
+            KasWarungTheme {
+                var expanded by remember { mutableStateOf(true) }
+                Column {
+                    MenuTerlarisHeader(
+                        selectedPeriod = BestSellerPeriod.HARI_INI,
+                        isStaf = false,
+                        branchLabel = "Cabang Pusat",
+                        totalMenuCount = menus.size,
+                        isExpanded = expanded,
+                        onToggleExpanded = { expanded = !expanded },
+                        onSelectPeriod = {}
+                    )
+                    AnimatedVisibility(visible = expanded) {
+                        Column {
+                            MenuTerlarisRowCard(row = sampleRow, onEditMenu = {})
+                            MenuTerlarisPullUpHandle(onCollapse = { expanded = false })
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("menu_terlaris_row_m1").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_terlaris_period_hari_ini").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_terlaris_edit_m1").assertIsDisplayed()
+
+        // Collapse via toggle button
+        composeRule.onNodeWithTag("menu_terlaris_toggle_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("menu_terlaris_row_m1").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("menu_terlaris_period_hari_ini").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithText("Tampilkan").assertIsDisplayed()
+
+        // Expand via downward swipe gesture on header
+        composeRule.onNodeWithTag("menu_terlaris_section_header").performTouchInput { swipeDown() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_terlaris_row_m1").assertIsDisplayed()
+
+        // Collapse via pull-up handle click
+        composeRule.onNodeWithTag("menu_terlaris_pull_up_handle").performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("menu_terlaris_row_m1").fetchSemanticsNodes().isEmpty())
+
+        // Expand via toggle button and collapse via upward swipe gesture
+        composeRule.onNodeWithTag("menu_terlaris_toggle_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_terlaris_pull_up_handle").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithTag("menu_terlaris_row_m1").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun menuTerlarisRow_stafHasNoEditButton() {
+        val sampleRow = MenuRankingAnalytics.computeRanking(
+            menus = menus,
+            salesOrders = emptyList(),
+            makolOrders = emptyList(),
+            period = BestSellerPeriod.HARI_INI,
+            todayDateKey = "2026-12-27",
+            selectedCabangId = "c1",
+            isAllCabangSelected = false
+        ).first()
+
+        composeRule.setContent {
+            KasWarungTheme {
+                MenuTerlarisRowCard(row = sampleRow, onEditMenu = null)
+            }
+        }
+
+        assertTrue(composeRule.onAllNodesWithTag("menu_terlaris_edit_${sampleRow.menu.id}").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun menuQuickEditDialog_editsNameAndPriceAndShowsBranchNotice() {
+        var savedName: String? = null
+        var savedPrice: Long? = null
+        val menu = MenuItem(id = "m1", name = "Ayam Geprek", sellPrice = 18_000L)
+
+        composeRule.setContent {
+            KasWarungTheme {
+                MenuQuickEditDialog(
+                    menu = menu,
+                    branchLabel = "Cabang Barat",
+                    hasBranchPriceOverride = true,
+                    onDismiss = {},
+                    onSave = { n, p ->
+                        savedName = n
+                        savedPrice = p
+                    }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Harga khusus cabang Cabang Barat akan ikut diperbarui.").assertIsDisplayed()
+
+        // Blank name rejected
+        composeRule.onNodeWithTag("quick_edit_menu_name_input").performTextClearance()
+        composeRule.onNodeWithTag("quick_edit_menu_save_button").performClick()
+        composeRule.onNodeWithTag("quick_edit_menu_error").assertIsDisplayed()
+        assertEquals(null, savedName)
+
+        // Valid edit saved
+        composeRule.onNodeWithTag("quick_edit_menu_name_input").performTextInput("Ayam Geprek Keju")
+        composeRule.onNodeWithTag("quick_edit_menu_price_input").performTextClearance()
+        composeRule.onNodeWithTag("quick_edit_menu_price_input").performTextInput("22000")
+        composeRule.onNodeWithTag("quick_edit_menu_save_button").performClick()
+
+        assertEquals("Ayam Geprek Keju", savedName)
+        assertEquals(22_000L, savedPrice)
+    }
 }
+

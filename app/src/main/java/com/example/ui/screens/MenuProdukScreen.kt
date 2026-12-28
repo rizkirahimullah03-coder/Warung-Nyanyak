@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -597,7 +598,9 @@ private fun MenuProdukCard(
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (canManageMenu) Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onEdit) else Modifier),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
@@ -713,33 +716,35 @@ private fun MenuProdukCard(
             }
 
             if (canManageMenu) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        IconButton(onClick = onToggleFavorite) {
-                            Icon(
-                                imageVector = Icons.Outlined.Star,
-                                contentDescription = if (menu.favorite) "Hapus dari favorit" else "Tandai favorit",
-                                tint = if (menu.favorite) palette.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            )
-                        }
-                        IconButton(onClick = onToggleBestSeller) {
-                            Icon(
-                                imageVector = Icons.Outlined.LocalFireDepartment,
-                                contentDescription = if (menu.bestSeller) "Hapus tanda terlaris" else "Tandai terlaris",
-                                tint = if (menu.bestSeller) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onToggleFavorite) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Star,
+                                    contentDescription = if (menu.favorite) "Hapus dari favorit" else "Tandai favorit",
+                                    tint = if (menu.favorite) palette.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                )
+                            }
+                            IconButton(onClick = onToggleBestSeller) {
+                                Icon(
+                                    imageVector = Icons.Outlined.LocalFireDepartment,
+                                    contentDescription = if (menu.bestSeller) "Hapus tanda terlaris" else "Tandai terlaris",
+                                    tint = if (menu.bestSeller) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                )
+                            }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = if (menu.available) "Tersedia" else "Habis",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = if (menu.available) palette.incomeText else palette.expenseText
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Switch(
                                 checked = menu.available,
                                 onCheckedChange = { onToggleAvailable() },
@@ -749,23 +754,25 @@ private fun MenuProdukCard(
                     }
 
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
                             onClick = onEdit,
                             colors = secondaryOutlinedColors(),
                             border = secondaryOutlinedBorder(),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("edit_menu_${menu.id}")
                         ) {
                             Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Ubah", style = MaterialTheme.typography.labelMedium)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Ubah Nama & Harga", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
+                        Spacer(modifier = Modifier.width(4.dp))
                         IconButton(
                             onClick = onDelete,
                             modifier = Modifier.testTag("delete_menu_${menu.id}")

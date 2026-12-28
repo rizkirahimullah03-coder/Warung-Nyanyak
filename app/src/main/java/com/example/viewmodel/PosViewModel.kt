@@ -437,6 +437,72 @@ class PosViewModel(
         }
     }
 
+    fun quickUpdateMenuNameAndPrice(
+        menu: MenuItem,
+        newName: String,
+        newSellPrice: Long,
+        cabangId: String = selectedCabangIdFlow.value,
+        branchOverride: MenuCabangOverride? = menuCabangOverridesState.value[menu.id],
+        onSuccess: () -> Unit = {}
+    ) {
+        val role = currentRole()
+        if (role != UserRole.CEO && role != UserRole.OWNER) {
+            _actionMessage.value = "Hanya CEO atau Owner yang dapat mengubah menu."
+            return
+        }
+        val cleanedName = newName.trim().take(60)
+        if (cleanedName.isBlank()) {
+            _actionMessage.value = "Nama menu tidak boleh kosong."
+            return
+        }
+        if (newSellPrice <= 0L) {
+            _actionMessage.value = "Harga jual harus lebih dari Rp 0."
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = posRepository.updateMenuNameAndPrice(
+                menuId = menu.id,
+                name = cleanedName,
+                sellPrice = newSellPrice,
+                actorRole = role
+            )
+            var branchSyncError: String? = null
+            if (res.isSuccess &&
+                cabangId.isNotBlank() &&
+                cabangId != ALL_CABANG_ID &&
+                branchOverride != null &&
+                branchOverride.sellPriceOverride > 0L &&
+                newSellPrice != menu.sellPrice
+            ) {
+                val ovRes = posRepository.saveMenuCabangOverride(
+                    menuId = menu.id,
+                    cabangId = cabangId,
+                    enabled = branchOverride.enabled,
+                    sellPriceOverride = newSellPrice,
+                    costPriceOverride = null,
+                    available = branchOverride.available,
+                    trackStock = branchOverride.trackStock,
+                    stockQty = branchOverride.stockQty,
+                    lowStockThreshold = branchOverride.lowStockThreshold,
+                    actorRole = role
+                )
+                ovRes.onFailure { branchSyncError = it.message }
+            }
+            _isSaving.value = false
+            res.onSuccess {
+                _actionMessage.value = if (branchSyncError != null) {
+                    "Nama/harga utama disimpan, harga cabang gagal disinkronkan: $branchSyncError"
+                } else {
+                    "Menu diperbarui: $cleanedName (${Formatters.formatRupiah(newSellPrice)})"
+                }
+                onSuccess()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal memperbarui nama dan harga menu"
+            }
+        }
+    }
+
     fun toggleMenuAvailability(menu: MenuItem) {
         viewModelScope.launch {
             val res = posRepository.toggleMenuFlags(menu = menu, available = !menu.available, actorRole = currentRole())
