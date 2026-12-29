@@ -71,9 +71,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.auth.StaffModeState
+import com.example.model.ALL_CABANG_ID
+import com.example.model.AccountStatus
+import com.example.model.AccountValidation
 import com.example.model.Cabang
 import com.example.model.DEFAULT_CABANG_ID
+import com.example.model.DisplayNameValidationResult
 import com.example.model.FIRST_CEO_EMAIL
+import com.example.model.MAX_USER_DISPLAY_NAME_LENGTH
 import com.example.model.UserRole
 import com.example.model.WarungUser
 import com.example.ui.theme.LocalWarungColors
@@ -140,8 +145,10 @@ fun AccessManagerSheet(
     onOpenBonBankSettings: (() -> Unit)? = null,
     bonBankSummary: String = "",
     cabangList: List<Cabang> = emptyList(),
+    defaultCabangId: String = DEFAULT_CABANG_ID,
     onOpenCabangManager: (() -> Unit)? = null,
     onSaveUserRoleWithBranches: ((email: String, displayName: String, role: UserRole, active: Boolean, cabangIds: List<String>) -> Unit)? = null,
+    onAddUsersBatch: ((rawEmails: String, optionalDisplayName: String, role: UserRole, cabangIds: List<String>, onResult: (Result<List<String>>) -> Unit) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
@@ -253,12 +260,7 @@ fun AccessManagerSheet(
 
     val palette = LocalWarungColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var newEmail by remember { mutableStateOf("") }
-    var newName by remember { mutableStateOf("") }
-    var newRole by remember { mutableStateOf(UserRole.STAF) }
-    var newCabangIds by remember(cabangList) {
-        mutableStateOf(listOf(cabangList.firstOrNull { it.aktif }?.effectiveId ?: DEFAULT_CABANG_ID))
-    }
+    var showAddAccountDialog by remember { mutableStateOf(false) }
     var editingUser by remember { mutableStateOf<WarungUser?>(null) }
     var deletingUser by remember { mutableStateOf<WarungUser?>(null) }
 
@@ -967,11 +969,31 @@ fun AccessManagerSheet(
 
             if (currentRole.canManageUsers) {
                 Spacer(modifier = Modifier.height(18.dp))
-                Text(
-                    text = "Daftar Akun Terdaftar (${users.size})",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Daftar Akun (${users.size})",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = { showAddAccountDialog = true },
+                        enabled = !isSaving,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("open_add_account_dialog_button")
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Tambah Akun", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Surface(
                     color = palette.goldContainer,
@@ -982,7 +1004,7 @@ fun AccessManagerSheet(
                         Icon(Icons.Outlined.Info, contentDescription = null, tint = palette.gold, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Aturan peran dikunci langsung di server Firestore. CEO utama ($FIRST_CEO_EMAIL) otomatis aktif sejak login pertama.",
+                            text = "Hanya CEO yang dapat menambah, mengubah, menonaktifkan, atau menghapus akun (dikunci di server Firestore).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -992,14 +1014,21 @@ fun AccessManagerSheet(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 users.forEach { u ->
-                    val isMainCeo = u.email.equals(FIRST_CEO_EMAIL, ignoreCase = true)
+                    val canDelete = AccountValidation.canDeleteUser(u, users)
+                    val statusEnum = u.accountStatus
+                    val (statusBg, statusFg) = when (statusEnum) {
+                        AccountStatus.AKTIF -> palette.incomeContainer to palette.incomeText
+                        AccountStatus.BELUM_PERNAH_MASUK -> palette.goldContainer to palette.gold
+                        AccountStatus.NONAKTIF -> palette.expenseContainer to palette.expenseText
+                    }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        color = if (u.active) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
+                        color = if (statusEnum == AccountStatus.NONAKTIF) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
+                            .testTag("account_row_${u.email}")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1008,22 +1037,25 @@ fun AccessManagerSheet(
                             Icon(
                                 imageVector = Icons.Outlined.AdminPanelSettings,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = if (statusEnum == AccountStatus.NONAKTIF) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = u.displayName.ifBlank { u.email.substringBefore("@") },
-                                    style = MaterialTheme.typography.titleSmall
+                                    text = u.effectiveDisplayName,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                                 )
                                 Text(
                                     text = u.email,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Spacer(modifier = Modifier.height(5.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     RoleBadgePill(role = u.userRole)
                                     val branchTag = when {
                                         u.userRole == UserRole.CEO -> "Semua Cabang"
@@ -1043,151 +1075,47 @@ fun AccessManagerSheet(
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
-                                    if (!u.active) {
-                                        Surface(
-                                            color = palette.expenseContainer,
-                                            shape = RoundedCornerShape(6.dp)
-                                        ) {
-                                            Text(
-                                                text = "Nonaktif",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = palette.expenseText,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
+                                    Surface(
+                                        color = statusBg,
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier.testTag("account_status_${u.email}")
+                                    ) {
+                                        Text(
+                                            text = statusEnum.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = statusFg,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
                                     }
                                 }
                             }
-                            if (!isMainCeo) {
-                                IconButton(onClick = { editingUser = u }, enabled = !isSaving) {
-                                    Icon(Icons.Outlined.Edit, contentDescription = "Ubah peran ${u.email}", modifier = Modifier.size(20.dp))
-                                }
-                                IconButton(onClick = { deletingUser = u }, enabled = !isSaving) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus ${u.email}", tint = palette.expenseText, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = "Tambah Akun Baru (CEO / Owner / Staf)",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = newEmail,
-                    onValueChange = { newEmail = it },
-                    label = { Text("Email Google") },
-                    placeholder = { Text("contoh@gmail.com") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("add_email_input")
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it.take(80) },
-                    label = { Text("Nama Panggilan (Opsional)") },
-                    placeholder = { Text("Contoh: Budi (Kasir)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("Pilih Peran:", style = MaterialTheme.typography.labelLarge)
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    UserRole.entries.forEach { role ->
-                        FilterChip(
-                            selected = newRole == role,
-                            onClick = { newRole = role },
-                            label = { Text(role.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = PutihBersih
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                Text(
-                    text = newRole.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (cabangList.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = when (newRole) {
-                            UserRole.CEO -> "Akses Cabang: Semua Cabang"
-                            UserRole.OWNER -> "Pilih Cabang (boleh lebih dari satu):"
-                            UserRole.STAF -> "Pilih Cabang Staf (hanya satu):"
-                        },
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    if (newRole != UserRole.CEO) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            cabangList.forEach { cabang ->
-                                val cid = cabang.effectiveId
-                                val isSelected = newCabangIds.contains(cid)
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = {
-                                        newCabangIds = if (newRole == UserRole.STAF) {
-                                            listOf(cid)
-                                        } else {
-                                            if (isSelected && newCabangIds.size > 1) newCabangIds - cid
-                                            else if (!isSelected) newCabangIds + cid
-                                            else newCabangIds
-                                        }
-                                    },
-                                    label = { Text(cabang.displayName) },
-                                    modifier = Modifier.testTag("add_user_branch_${cid}")
+                            IconButton(
+                                onClick = { editingUser = u },
+                                enabled = !isSaving,
+                                modifier = Modifier.testTag("edit_user_${u.email}")
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Edit,
+                                    contentDescription = "Ubah nama dan peran ${u.email}",
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
+                            if (canDelete) {
+                                IconButton(
+                                    onClick = { deletingUser = u },
+                                    enabled = !isSaving,
+                                    modifier = Modifier.testTag("delete_user_${u.email}")
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Hapus ${u.email}",
+                                        tint = palette.expenseText,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Button(
-                    onClick = {
-                        val assigned = if (newRole == UserRole.CEO) {
-                            emptyList()
-                        } else if (newRole == UserRole.STAF) {
-                            listOf(newCabangIds.firstOrNull() ?: cabangList.firstOrNull()?.effectiveId ?: DEFAULT_CABANG_ID)
-                        } else {
-                            newCabangIds.ifEmpty { listOf(cabangList.firstOrNull()?.effectiveId ?: DEFAULT_CABANG_ID) }
-                        }
-                        if (onSaveUserRoleWithBranches != null) {
-                            onSaveUserRoleWithBranches(newEmail, newName, newRole, true, assigned)
-                        } else {
-                            onSaveUserRole(newEmail, newName, newRole, true)
-                        }
-                        newEmail = ""
-                        newName = ""
-                    },
-                    enabled = !isSaving && newEmail.isNotBlank(),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .testTag("add_email_button")
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Simpan Akun & Peran", style = MaterialTheme.typography.titleMedium)
                 }
             }
 
@@ -1212,8 +1140,201 @@ fun AccessManagerSheet(
         }
     }
 
+    if (showAddAccountDialog) {
+        val initialBranchId = remember(cabangList, defaultCabangId) {
+            when {
+                defaultCabangId.isNotBlank() && defaultCabangId != ALL_CABANG_ID &&
+                    cabangList.any { it.effectiveId == defaultCabangId } -> defaultCabangId
+                cabangList.isNotEmpty() -> cabangList.firstOrNull { it.aktif }?.effectiveId ?: cabangList.first().effectiveId
+                defaultCabangId.isNotBlank() && defaultCabangId != ALL_CABANG_ID -> defaultCabangId
+                else -> DEFAULT_CABANG_ID
+            }
+        }
+        var rawEmails by remember { mutableStateOf("") }
+        var optionalName by remember { mutableStateOf("") }
+        var selectedRole by remember { mutableStateOf(UserRole.STAF) }
+        var selectedCabangIds by remember(initialBranchId) { mutableStateOf(listOf(initialBranchId)) }
+        var emailError by remember { mutableStateOf<String?>(null) }
+        val existingEmails = remember(users) { users.map { it.email } }
+        val parsedCount = remember(rawEmails) {
+            rawEmails.split(Regex("[,;\\s\\r\\n]+")).count { it.trim().isNotBlank() }
+        }
+        val isBatchMode = parsedCount > 1
+
+        AlertDialog(
+            onDismissRequest = { if (!isSaving) showAddAccountDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Tambah Akun") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = rawEmails,
+                        onValueChange = {
+                            rawEmails = it
+                            emailError = null
+                        },
+                        label = { Text("Email Google *") },
+                        placeholder = { Text("contoh@gmail.com") },
+                        supportingText = {
+                            val err = emailError
+                            if (err != null) {
+                                Text(err, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("add_email_error"))
+                            } else {
+                                Text("Bisa tempel beberapa email (pisahkan koma atau baris baru)")
+                            }
+                        },
+                        isError = emailError != null,
+                        minLines = 1,
+                        maxLines = 4,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("add_email_input")
+                    )
+
+                    Text(
+                        text = "Opsional (sudah terisi)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(UserRole.STAF, UserRole.OWNER, UserRole.CEO).forEach { r ->
+                            FilterChip(
+                                selected = selectedRole == r,
+                                onClick = {
+                                    selectedRole = r
+                                    if (r == UserRole.STAF && selectedCabangIds.size > 1) {
+                                        selectedCabangIds = listOf(selectedCabangIds.first())
+                                    }
+                                },
+                                label = { Text(r.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = PutihBersih
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("add_user_role_${r.value}")
+                            )
+                        }
+                    }
+
+                    if (cabangList.isNotEmpty() && selectedRole != UserRole.CEO) {
+                        Text(
+                            text = if (selectedRole == UserRole.STAF) "Cabang (awal: cabang dipilih):" else "Cabang (boleh lebih dari satu):",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            cabangList.forEach { cabang ->
+                                val cid = cabang.effectiveId
+                                val isSelected = selectedCabangIds.contains(cid)
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        selectedCabangIds = if (selectedRole == UserRole.STAF) {
+                                            listOf(cid)
+                                        } else {
+                                            if (isSelected && selectedCabangIds.size > 1) selectedCabangIds - cid
+                                            else if (!isSelected) selectedCabangIds + cid
+                                            else selectedCabangIds
+                                        }
+                                    },
+                                    label = { Text(cabang.displayName) },
+                                    modifier = Modifier.testTag("add_user_branch_${cid}")
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = optionalName,
+                        onValueChange = { optionalName = it.take(MAX_USER_DISPLAY_NAME_LENGTH) },
+                        label = { Text("Nama (Opsional)") },
+                        placeholder = { Text("Kosong = otomatis dari profil Google") },
+                        supportingText = {
+                            if (isBatchMode) {
+                                Text("Saat menambah beberapa email, nama otomatis diambil dari email / Google.")
+                            } else {
+                                Text("${optionalName.length}/$MAX_USER_DISPLAY_NAME_LENGTH • Boleh dikosongkan")
+                            }
+                        },
+                        enabled = !isBatchMode,
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("add_name_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val validation = AccountValidation.parseAndValidateEmails(rawEmails, existingEmails)
+                        val err = validation.firstErrorMessage()
+                        if (err != null) {
+                            emailError = err
+                            return@Button
+                        }
+                        val assigned = when (selectedRole) {
+                            UserRole.CEO -> emptyList()
+                            UserRole.STAF -> listOf(selectedCabangIds.firstOrNull() ?: initialBranchId)
+                            UserRole.OWNER -> selectedCabangIds.ifEmpty { listOf(initialBranchId) }
+                        }
+                        val cleanOptName = if (isBatchMode) "" else optionalName.trim()
+                        if (onAddUsersBatch != null) {
+                            onAddUsersBatch(rawEmails, cleanOptName, selectedRole, assigned) { result ->
+                                result.onSuccess {
+                                    showAddAccountDialog = false
+                                }.onFailure { fail ->
+                                    emailError = fail.message ?: "Gagal menambahkan akun."
+                                }
+                            }
+                        } else {
+                            validation.validEmails.forEach { email ->
+                                if (onSaveUserRoleWithBranches != null) {
+                                    onSaveUserRoleWithBranches(email, cleanOptName, selectedRole, true, assigned)
+                                } else {
+                                    onSaveUserRole(email, cleanOptName, selectedRole, true)
+                                }
+                            }
+                            showAddAccountDialog = false
+                        }
+                    },
+                    enabled = !isSaving && rawEmails.isNotBlank(),
+                    modifier = Modifier.testTag("add_email_button")
+                ) {
+                    Text(if (isBatchMode) "Simpan ($parsedCount)" else "Simpan")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showAddAccountDialog = false },
+                    enabled = !isSaving
+                ) { Text("Batal") }
+            }
+        )
+    }
+
     editingUser?.let { target ->
-        var editName by remember(target) { mutableStateOf(target.displayName) }
+        val canChangeRoleOrActive = remember(target, users) {
+            AccountValidation.canDemoteOrDeactivate(target, users)
+        }
+        var editName by remember(target) { mutableStateOf(target.effectiveDisplayName.take(MAX_USER_DISPLAY_NAME_LENGTH)) }
+        var editNameError by remember(target) { mutableStateOf<String?>(null) }
         var editRole by remember(target) { mutableStateOf(target.userRole) }
         var editActive by remember(target) { mutableStateOf(target.active) }
         var editCabangIds by remember(target) {
@@ -1226,21 +1347,40 @@ fun AccessManagerSheet(
         AlertDialog(
             onDismissRequest = { editingUser = null },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Ubah Peran & Cabang") },
+            title = { Text("Ubah Akun & Nama") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(target.email, style = MaterialTheme.typography.labelLarge)
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(target.email, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         value = editName,
-                        onValueChange = { editName = it.take(80) },
-                        label = { Text("Nama") },
+                        onValueChange = {
+                            editName = it.take(MAX_USER_DISPLAY_NAME_LENGTH)
+                            editNameError = null
+                        },
+                        label = { Text("Nama Tampilan *") },
+                        supportingText = {
+                            val err = editNameError
+                            if (err != null) {
+                                Text(err, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("edit_user_name_error"))
+                            } else {
+                                Text("${editName.length}/$MAX_USER_DISPLAY_NAME_LENGTH karakter")
+                            }
+                        },
+                        isError = editNameError != null,
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("edit_user_name_input")
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        UserRole.entries.forEach { role ->
+                        listOf(UserRole.STAF, UserRole.OWNER, UserRole.CEO).forEach { role ->
                             FilterChip(
                                 selected = editRole == role,
+                                enabled = canChangeRoleOrActive || role == UserRole.CEO,
                                 onClick = {
                                     editRole = role
                                     if (role == UserRole.STAF && editCabangIds.size > 1) {
@@ -1251,37 +1391,42 @@ fun AccessManagerSheet(
                             )
                         }
                     }
-                    if (cabangList.isNotEmpty()) {
+                    if (!canChangeRoleOrActive) {
+                        Text(
+                            text = "CEO utama atau satu-satunya CEO terakhir tidak dapat diturunkan atau dinonaktifkan.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (cabangList.isNotEmpty() && editRole != UserRole.CEO) {
                         Text(
                             text = when (editRole) {
-                                UserRole.CEO -> "Akses: Semua Cabang"
                                 UserRole.OWNER -> "Cabang Ditugaskan (multi):"
                                 UserRole.STAF -> "Cabang Staf (satu):"
+                                UserRole.CEO -> ""
                             },
                             style = MaterialTheme.typography.labelMedium
                         )
-                        if (editRole != UserRole.CEO) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                cabangList.forEach { cabang ->
-                                    val cid = cabang.effectiveId
-                                    val isSelected = editCabangIds.contains(cid)
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = {
-                                            editCabangIds = if (editRole == UserRole.STAF) {
-                                                listOf(cid)
-                                            } else {
-                                                if (isSelected && editCabangIds.size > 1) editCabangIds - cid
-                                                else if (!isSelected) editCabangIds + cid
-                                                else editCabangIds
-                                            }
-                                        },
-                                        label = { Text(cabang.displayName) }
-                                    )
-                                }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            cabangList.forEach { cabang ->
+                                val cid = cabang.effectiveId
+                                val isSelected = editCabangIds.contains(cid)
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        editCabangIds = if (editRole == UserRole.STAF) {
+                                            listOf(cid)
+                                        } else {
+                                            if (isSelected && editCabangIds.size > 1) editCabangIds - cid
+                                            else if (!isSelected) editCabangIds + cid
+                                            else editCabangIds
+                                        }
+                                    },
+                                    label = { Text(cabang.displayName) }
+                                )
                             }
                         }
                     }
@@ -1291,24 +1436,39 @@ fun AccessManagerSheet(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("Akun Aktif")
-                        Switch(checked = editActive, onCheckedChange = { editActive = it })
+                        Switch(
+                            checked = editActive,
+                            enabled = canChangeRoleOrActive,
+                            onCheckedChange = { editActive = it }
+                        )
                     }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val assigned = if (editRole == UserRole.CEO) emptyList()
-                        else if (editRole == UserRole.STAF) listOf(editCabangIds.firstOrNull() ?: DEFAULT_CABANG_ID)
-                        else editCabangIds.ifEmpty { listOf(DEFAULT_CABANG_ID) }
-                        if (onSaveUserRoleWithBranches != null) {
-                            onSaveUserRoleWithBranches(target.email, editName, editRole, editActive, assigned)
-                        } else {
-                            onSaveUserRole(target.email, editName, editRole, editActive)
+                        when (val validName = AccountValidation.validateDisplayName(editName)) {
+                            is DisplayNameValidationResult.Invalid -> {
+                                editNameError = validName.message
+                                return@Button
+                            }
+                            is DisplayNameValidationResult.Valid -> {
+                                val assigned = when (editRole) {
+                                    UserRole.CEO -> emptyList()
+                                    UserRole.STAF -> listOf(editCabangIds.firstOrNull() ?: DEFAULT_CABANG_ID)
+                                    UserRole.OWNER -> editCabangIds.ifEmpty { listOf(DEFAULT_CABANG_ID) }
+                                }
+                                if (onSaveUserRoleWithBranches != null) {
+                                    onSaveUserRoleWithBranches(target.email, validName.cleaned, editRole, editActive, assigned)
+                                } else {
+                                    onSaveUserRole(target.email, validName.cleaned, editRole, editActive)
+                                }
+                                editingUser = null
+                            }
                         }
-                        editingUser = null
                     },
-                    enabled = !isSaving
+                    enabled = !isSaving,
+                    modifier = Modifier.testTag("edit_user_save_button")
                 ) { Text("Simpan") }
             },
             dismissButton = {
@@ -1322,7 +1482,9 @@ fun AccessManagerSheet(
             onDismissRequest = { deletingUser = null },
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Hapus Akses Akun?") },
-            text = { Text("Akun ${target.email} (${target.userRole.label}) tidak akan bisa login lagi.") },
+            text = {
+                Text("Akun ${target.effectiveDisplayName} (${target.email}) tidak akan bisa masuk lagi dan akan otomatis keluar jika sedang aktif.")
+            },
             confirmButton = {
                 Button(
                     onClick = {

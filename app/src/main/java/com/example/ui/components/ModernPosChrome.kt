@@ -158,12 +158,13 @@ fun ModernSectionHeroHeader(
 ) {
     val colors = rememberModernAccentColors(accent)
     val lowPower = LocalLowPowerMode.current
+    val compact = LocalCompactLandscape.current
     val onHeader = if (accent == ModernAccent.BRAND) MaterialTheme.colorScheme.onPrimary else PutihBersih
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(if (compact) 16.dp else 20.dp),
         color = colors.start,
-        shadowElevation = if (lowPower) 0.dp else 4.dp,
+        shadowElevation = if (lowPower) 0.dp else if (compact) 2.dp else 4.dp,
         border = BorderStroke(1.dp, onHeader.copy(alpha = 0.14f)),
         modifier = modifier.fillMaxWidth()
     ) {
@@ -171,25 +172,25 @@ fun ModernSectionHeroHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Brush.horizontalGradient(listOf(colors.start, colors.end)))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = if (compact) 12.dp else 14.dp, vertical = if (compact) 9.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(if (compact) 10.dp else 12.dp),
                     color = onHeader.copy(alpha = 0.18f),
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(if (compact) 32.dp else 40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
                             tint = onHeader,
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(if (compact) 18.dp else 21.dp)
                         )
                     }
                 }
@@ -197,7 +198,7 @@ fun ModernSectionHeroHeader(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 16.sp,
+                            fontSize = if (compact) 14.5.sp else 16.sp,
                             fontWeight = FontWeight.ExtraBold
                         ),
                         color = onHeader,
@@ -206,9 +207,9 @@ fun ModernSectionHeroHeader(
                     )
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.2.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = if (compact) 10.5.sp else 11.2.sp),
                         color = onHeader.copy(alpha = 0.88f),
-                        maxLines = 2,
+                        maxLines = if (compact) 1 else 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -220,12 +221,12 @@ fun ModernSectionHeroHeader(
                         Text(
                             text = badgeText,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
+                                fontSize = if (compact) 10.sp else 10.5.sp,
                                 fontWeight = FontWeight.Bold
                             ),
                             color = onHeader,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = if (compact) 8.dp else 9.dp, vertical = if (compact) 3.dp else 4.dp)
                         )
                     }
                 }

@@ -30,8 +30,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -109,6 +111,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.MenuCabangOverride
 import com.example.model.MenuItem
 import com.example.model.MenuOptionChoice
 import com.example.model.OrderItemLine
@@ -116,8 +119,11 @@ import com.example.model.OrderStatus
 import com.example.model.OrderType
 import com.example.model.SalesOrder
 import com.example.model.UserRole
+import com.example.ui.components.CollapsingHeaderLayout
 import com.example.ui.components.EditableQtyField
 import com.example.ui.components.KasirOrderPanel
+import com.example.ui.components.LocalCompactLandscape
+import com.example.ui.components.MenuQuickEditDialog
 import com.example.ui.components.NyanyakPalette
 import com.example.ui.components.QuickAddQuantityDialog
 import com.example.ui.components.WaveCardColors
@@ -169,10 +175,18 @@ fun KasirScreen(
     onOpenDrawer: (() -> Unit)? = null,
     topSellerMenuIds: Set<String> = emptySet(),
     soldQtyByMenuId: Map<String, Int> = emptyMap(),
+    menuCosts: Map<String, Long> = emptyMap(),
+    branchOverrideByMenuId: Map<String, MenuCabangOverride> = emptyMap(),
+    isAllCabangSelected: Boolean = false,
+    isMenuSaving: Boolean = false,
+    onQuickUpdateMenuDetailed: ((MenuItem, String, Long, Long?, Boolean, () -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
     val waveColors = rememberWaveCardColors(palette.isDark)
+    val isCompactLandscape = LocalCompactLandscape.current
+    val canQuickEditMenu = (userRole == UserRole.CEO || userRole == UserRole.OWNER) &&
+        onQuickUpdateMenuDetailed != null
     var searchQuery by remember { mutableStateOf("") }
     var debouncedSearchQuery by remember { mutableStateOf("") }
     androidx.compose.runtime.LaunchedEffect(searchQuery) {
@@ -189,7 +203,10 @@ fun KasirScreen(
     var sortByBestSeller by rememberSaveable { mutableStateOf(false) }
     var pickingVariantMenu by remember { mutableStateOf<MenuItem?>(null) }
     var quickAddQtyMenu by remember { mutableStateOf<MenuItem?>(null) }
+    var quickEditMenuTarget by remember { mutableStateOf<MenuItem?>(null) }
     var showBarcodeDialog by remember { mutableStateOf(false) }
+    val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    val menuListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
     val quickBestSellers = remember(menus, soldQtyByMenuId) {
         val ranked = menus
@@ -264,28 +281,26 @@ fun KasirScreen(
         val isWidePos = maxWidth >= 680.dp
         val totalScreenWidth = maxWidth
 
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Header gradasi penuh seperti Beranda + kolom pencarian menimpa tepi emas bawah
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(waveColors.screenBg)
-            ) {
+        CollapsingHeaderLayout(
+            modifier = Modifier.fillMaxSize(),
+            resetKey = isMakolQueueMode,
+            pinnedContent = {
+                // Baris atas tipis selalu menempel: tombol menu + logo + Kasir + aksi cepat
                 Box(
                     modifier = Modifier
-                        .matchParentSize()
-                        .padding(bottom = 26.dp)
-                        .background(headerGradient)
-                )
-
-                Column(
-                    modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (!isFullscreen) Modifier.statusBarsPadding() else Modifier)
-                        .padding(start = if (onOpenDrawer != null) 4.dp else 12.dp, end = 12.dp)
-                        .padding(top = 8.dp, bottom = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .background(headerGradient)
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (!isFullscreen) Modifier.statusBarsPadding() else Modifier)
+                            .padding(start = if (onOpenDrawer != null) 4.dp else 12.dp, end = 12.dp)
+                            .padding(
+                                top = if (isCompactLandscape) 2.dp else 6.dp,
+                                bottom = if (isCompactLandscape) 2.dp else 6.dp
+                            )
+                    ) {
                     // Baris atas: Logo Warung Nyanyak + judul Kasir + badge cabang (kiri), Pesanan + Kelola Menu + Layar Penuh (kanan)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -473,67 +488,238 @@ fun KasirScreen(
                         }
                     }
 
-                    // Kolom pencarian putih bersih menimpa tepi bawah gradasi emas
-                    if (!isMakolQueueMode) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = waveColors.cardBg,
-                            border = BorderStroke(1.dp, waveColors.border),
-                            shadowElevation = 2.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                placeholder = {
-                                    Text(
-                                        text = "Cari menu...",
-                                        color = waveColors.muted
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Outlined.Search,
-                                        contentDescription = null,
-                                        tint = waveColors.accentBrick
-                                    )
-                                },
-                                trailingIcon = {
-                                    IconButton(
-                                        onClick = { showBarcodeDialog = true },
-                                        modifier = Modifier.testTag("kasir_scan_barcode_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.QrCodeScanner,
-                                            contentDescription = "Scan barcode / cari kode SKU",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedBorderColor = Color.Transparent,
-                                    unfocusedBorderColor = Color.Transparent,
-                                    focusedTextColor = waveColors.ink,
-                                    unfocusedTextColor = waveColors.ink,
-                                    cursorColor = waveColors.accentBrick
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("kasir_search_input")
-                            )
-                        }
                     }
                 }
+            },
+            collapsibleContent = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(waveColors.screenBg),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 4.dp else 6.dp)
+                ) {
+                    // Kolom pencarian putih bersih menimpa tepi bawah gradasi emas
+                    if (!isMakolQueueMode) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(waveColors.screenBg)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .padding(bottom = 22.dp)
+                                    .background(headerGradient)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = waveColors.cardBg,
+                                border = BorderStroke(1.dp, waveColors.border),
+                                shadowElevation = 2.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = if (isCompactLandscape) 4.dp else 6.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = {
+                                        Text(
+                                            text = "Cari menu...",
+                                            color = waveColors.muted
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Outlined.Search,
+                                            contentDescription = null,
+                                            tint = waveColors.accentBrick
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        IconButton(
+                                            onClick = { showBarcodeDialog = true },
+                                            modifier = Modifier.testTag("kasir_scan_barcode_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.QrCodeScanner,
+                                                contentDescription = "Scan barcode / cari kode SKU",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent,
+                                        focusedBorderColor = Color.Transparent,
+                                        unfocusedBorderColor = Color.Transparent,
+                                        focusedTextColor = waveColors.ink,
+                                        unfocusedTextColor = waveColors.ink,
+                                        cursorColor = waveColors.accentBrick
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("kasir_search_input")
+                                )
+                            }
+                        }
+                    }
+
+                    // 1. Pill Jenis Pesanan
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OrderType.entries.forEach { type ->
+                            val selected = selectedOrderType == type
+                            Surface(
+                                onClick = { onSelectOrderType(type) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary else waveColors.cardBg,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else waveColors.border
+                                ),
+                                shadowElevation = if (selected) 1.dp else 0.dp,
+                                modifier = Modifier
+                                    .heightIn(min = 42.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("kasir_order_type_${type.name.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = orderTypeIcon(type),
+                                        contentDescription = null,
+                                        tint = if (selected) onHeaderFg else waveColors.muted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = type.label,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (selected) onHeaderFg else waveColors.ink,
+                                        maxLines = 1
+                                    )
+                                    if (type == OrderType.MAKOL && makolActiveQueueCount > 0) {
+                                        Surface(
+                                            color = if (selected) PutihBersih else NyanyakPalette.BellDotRed,
+                                            shape = CircleShape
+                                        ) {
+                                            Text(
+                                                text = makolActiveQueueCount.toString(),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontSize = 10.sp
+                                                ),
+                                                color = if (selected) NyanyakPalette.BrickRed else PutihBersih,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!isMakolQueueMode && quickBestSellers.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp)
+                                .testTag("kasir_quick_bestsellers_row"),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Cepat:",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = waveColors.muted,
+                                modifier = Modifier.padding(end = 2.dp)
+                            )
+                            quickBestSellers.forEach { menu ->
+                                Surface(
+                                    onClick = {
+                                        if (menu.parseVariantGroups().isNotEmpty()) {
+                                            pickingVariantMenu = menu
+                                        } else {
+                                            onAddToCart(menu, 1, 0L, "", "")
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("kasir_quick_chip_${menu.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (menu.bestSeller) Icons.Outlined.LocalFireDepartment else Icons.Outlined.Star,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = menu.name,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!isMakolQueueMode && editingDraftOrder != null) {
+                        Surface(
+                            color = palette.goldContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, palette.goldAccent),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Melanjutkan Draft ${editingDraftOrder.receiptNumber}",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = palette.gold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = onClearDraft) {
+                                    Text("Batalkan Draft")
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(if (isCompactLandscape) 2.dp else 4.dp))
+                }
             }
+        ) {
 
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                modifier = Modifier.fillMaxSize()
             ) {
                 // Panel Kiri (68% di tablet/laptop, penuh di HP)
                 Column(
@@ -542,157 +728,19 @@ fun KasirScreen(
                         .fillMaxHeight()
                         .background(waveColors.screenBg)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // 1. Pill Jenis Pesanan
-                        Row(
+                    if (!isMakolQueueMode) {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(
+                                    start = 10.dp,
+                                    end = 10.dp,
+                                    top = if (isCompactLandscape) 2.dp else 4.dp,
+                                    bottom = if (isCompactLandscape) 2.dp else 4.dp
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            OrderType.entries.forEach { type ->
-                                val selected = selectedOrderType == type
-                                Surface(
-                                    onClick = { onSelectOrderType(type) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (selected) MaterialTheme.colorScheme.primary else waveColors.cardBg,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (selected) MaterialTheme.colorScheme.primary else waveColors.border
-                                    ),
-                                    shadowElevation = if (selected) 1.dp else 0.dp,
-                                    modifier = Modifier
-                                        .heightIn(min = 42.dp)
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("kasir_order_type_${type.name.lowercase()}")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = orderTypeIcon(type),
-                                            contentDescription = null,
-                                            tint = if (selected) onHeaderFg else waveColors.muted,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = type.label,
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                            ),
-                                            color = if (selected) onHeaderFg else waveColors.ink,
-                                            maxLines = 1
-                                        )
-                                        if (type == OrderType.MAKOL && makolActiveQueueCount > 0) {
-                                            Surface(
-                                                color = if (selected) PutihBersih else NyanyakPalette.BellDotRed,
-                                                shape = CircleShape
-                                            ) {
-                                                Text(
-                                                    text = makolActiveQueueCount.toString(),
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        fontSize = 10.sp
-                                                    ),
-                                                    color = if (selected) NyanyakPalette.BrickRed else PutihBersih,
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (!isMakolQueueMode) {
-                            if (quickBestSellers.isNotEmpty()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState())
-                                        .testTag("kasir_quick_bestsellers_row"),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Cepat:",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = waveColors.muted,
-                                        modifier = Modifier.padding(end = 2.dp)
-                                    )
-                                    quickBestSellers.forEach { menu ->
-                                        Surface(
-                                            onClick = {
-                                                if (menu.parseVariantGroups().isNotEmpty()) {
-                                                    pickingVariantMenu = menu
-                                                } else {
-                                                    onAddToCart(menu, 1, 0L, "", "")
-                                                }
-                                            },
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("kasir_quick_chip_${menu.id}")
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (menu.bestSeller) Icons.Outlined.LocalFireDepartment else Icons.Outlined.Star,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                                Text(
-                                                    text = menu.name,
-                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        // 2. Banner Draft jika melanjutkan pesanan sementara
-                        if (editingDraftOrder != null) {
-                            Surface(
-                                color = palette.goldContainer,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, palette.goldAccent),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Melanjutkan Draft ${editingDraftOrder.receiptNumber}",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = palette.gold,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    TextButton(onClick = onClearDraft) {
-                                        Text("Batalkan Draft")
-                                    }
-                                }
-                            }
-                        }
-
-                        // 3. Baris Dropdown Kategori + Toggle Tampilan List / Grid
+                            // 3. Baris Dropdown Kategori + Toggle Tampilan List / Grid
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -853,7 +901,6 @@ fun KasirScreen(
                                 }
                             }
                         }
-                        }
                     }
 
                     if (isMakolQueueMode) {
@@ -887,8 +934,9 @@ fun KasirScreen(
                             else -> 2
                         }
                         LazyVerticalGrid(
+                            state = gridState,
                             columns = GridCells.Fixed(columnCount),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 96.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f).fillMaxWidth()
@@ -916,9 +964,12 @@ fun KasirScreen(
                                         qtyInCart = qtyByMenuId[menu.id] ?: 0,
                                         isTopSeller = menu.id in topSellerMenuIds,
                                         waveColors = waveColors,
+                                        allowLongPressWhenOutOfStock = canQuickEditMenu,
                                         onTap = { onMenuTap(menu) },
                                         onLongPress = {
-                                            if (!menu.isOutOfStock) {
+                                            if (canQuickEditMenu) {
+                                                quickEditMenuTarget = menu
+                                            } else if (!menu.isOutOfStock) {
                                                 if (menu.parseVariantGroups().isNotEmpty()) {
                                                     pickingVariantMenu = menu
                                                 } else {
@@ -934,7 +985,8 @@ fun KasirScreen(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            state = menuListState,
+                            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 96.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         ) {
@@ -958,9 +1010,12 @@ fun KasirScreen(
                                         qtyInCart = qtyByMenuId[menu.id] ?: 0,
                                         isTopSeller = menu.id in topSellerMenuIds,
                                         waveColors = waveColors,
+                                        allowLongPressWhenOutOfStock = canQuickEditMenu,
                                         onTap = { onMenuTap(menu) },
                                         onLongPress = {
-                                            if (!menu.isOutOfStock) {
+                                            if (canQuickEditMenu) {
+                                                quickEditMenuTarget = menu
+                                            } else if (!menu.isOutOfStock) {
                                                 if (menu.parseVariantGroups().isNotEmpty()) {
                                                     pickingVariantMenu = menu
                                                 } else {
@@ -1059,6 +1114,7 @@ fun KasirScreen(
             }
         }
     }
+    }
 
     pickingVariantMenu?.let { menu ->
         MenuVariantPickerDialog(
@@ -1094,6 +1150,31 @@ fun KasirScreen(
                 showBarcodeDialog = false
             },
             onDismiss = { showBarcodeDialog = false }
+        )
+    }
+
+    val editingTarget = quickEditMenuTarget
+    if (canQuickEditMenu && editingTarget != null && onQuickUpdateMenuDetailed != null) {
+        val hasBranchPriceOv = !isAllCabangSelected && (branchOverrideByMenuId[editingTarget.id]?.sellPriceOverride ?: 0L) > 0L
+        MenuQuickEditDialog(
+            menu = editingTarget,
+            initialCostPrice = menuCosts[editingTarget.id] ?: 0L,
+            allMenus = menus,
+            isSaving = isMenuSaving,
+            branchLabel = branchName,
+            hasBranchPriceOverride = hasBranchPriceOv,
+            canSelectBranchScope = !isAllCabangSelected && branchName.isNotBlank(),
+            onDismiss = { quickEditMenuTarget = null },
+            onSave = { newName, newSellPrice ->
+                onQuickUpdateMenuDetailed(editingTarget, newName, newSellPrice, menuCosts[editingTarget.id], false) {
+                    quickEditMenuTarget = null
+                }
+            },
+            onSaveDetailed = { newName, newSellPrice, newCostPrice, applyToBranchOnly ->
+                onQuickUpdateMenuDetailed(editingTarget, newName, newSellPrice, newCostPrice, applyToBranchOnly) {
+                    quickEditMenuTarget = null
+                }
+            }
         )
     }
 }
@@ -1279,6 +1360,7 @@ private fun KasirGridMenuCard(
     qtyInCart: Int,
     isTopSeller: Boolean = false,
     waveColors: WaveCardColors,
+    allowLongPressWhenOutOfStock: Boolean = false,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
     onAddClick: () -> Unit,
@@ -1318,8 +1400,8 @@ private fun KasirGridMenuCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .combinedClickable(
-                enabled = !menu.isOutOfStock,
-                onClick = onTap,
+                enabled = !menu.isOutOfStock || allowLongPressWhenOutOfStock,
+                onClick = { if (!menu.isOutOfStock) onTap() },
                 onLongClick = onLongPress
             )
             .testTag("kasir_menu_tile_${menu.id}")
@@ -1557,6 +1639,7 @@ private fun KasirListMenuRow(
     qtyInCart: Int,
     isTopSeller: Boolean = false,
     waveColors: WaveCardColors,
+    allowLongPressWhenOutOfStock: Boolean = false,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
     onAddClick: () -> Unit,
@@ -1592,8 +1675,8 @@ private fun KasirListMenuRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .combinedClickable(
-                enabled = !menu.isOutOfStock,
-                onClick = onTap,
+                enabled = !menu.isOutOfStock || allowLongPressWhenOutOfStock,
+                onClick = { if (!menu.isOutOfStock) onTap() },
                 onLongClick = onLongPress
             )
             .testTag("kasir_menu_tile_${menu.id}")

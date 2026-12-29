@@ -1912,4 +1912,121 @@ test("antrian_makol allows CEO/Owner/Staf today queue operations, enforces Makol
   await assertSucceeds(ceo.collection("antrian_makol").doc("makol_1").delete());
 });
 
+test("Kelola Akun: lowercase email IDs, first sign-in Google displayName auto-fill, locked fields, and root CEO protection", async () => {
+  await seedUsers();
+  const past = new Date(Date.now() - 5000);
+  const ceo = ceoDb();
+  const owner = ownerDb();
+  const newStaffEmail = "kasir.baru@gmail.com";
+  const newStaffUid = "new_staff_uid_99";
 
+  // Mixed-case document ID must be rejected
+  await assertFails(
+    ceo.collection("users").doc("Kasir.Baru@Gmail.com").set({
+      email: "Kasir.Baru@Gmail.com",
+      role: "STAF",
+      displayName: "",
+      active: true,
+      cabangIds: ["cabang_1"],
+      addedByEmail: CEO_EMAIL,
+      hasSignedIn: false,
+      lastLoginAtMillis: 0,
+      linkedUid: "",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // CEO creates staff with ONLY email (blank displayName, STAF default)
+  await assertSucceeds(
+    ceo.collection("users").doc(newStaffEmail).set({
+      email: newStaffEmail,
+      role: "STAF",
+      displayName: "",
+      active: true,
+      cabangIds: ["cabang_1"],
+      addedByEmail: CEO_EMAIL,
+      hasSignedIn: false,
+      lastLoginAtMillis: 0,
+      linkedUid: "",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Owner cannot delete or edit staff
+  await assertFails(owner.collection("users").doc(newStaffEmail).update({ displayName: "Hack", updatedAt: past }));
+  await assertFails(owner.collection("users").doc(newStaffEmail).delete());
+
+  // Root CEO cannot be deleted or demoted or deactivated even by CEO
+  await assertFails(ceo.collection("users").doc(CEO_EMAIL).delete());
+  await assertFails(ceo.collection("users").doc(CEO_EMAIL).update({ role: "OWNER", updatedAt: past }));
+  await assertFails(ceo.collection("users").doc(CEO_EMAIL).update({ active: false, updatedAt: past }));
+
+  // New staff signs in for the first time and auto-fills blank displayName from Google profile
+  const newStaff = testEnv.authenticatedContext(newStaffUid, {
+    email: newStaffEmail,
+    email_verified: true,
+  }).firestore();
+  await assertSucceeds(
+    newStaff.collection("users").doc(newStaffEmail).update({
+      displayName: "Budi Google",
+      hasSignedIn: true,
+      lastLoginAtMillis: Date.now(),
+      linkedUid: newStaffUid,
+      updatedAt: past,
+    })
+  );
+
+  // After displayName is set, staff CANNOT overwrite their own displayName or escalate role/active/cabang
+  await assertFails(
+    newStaff.collection("users").doc(newStaffEmail).update({
+      displayName: "Nama Palsu",
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    newStaff.collection("users").doc(newStaffEmail).update({
+      role: "CEO",
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    newStaff.collection("users").doc(newStaffEmail).update({
+      cabangIds: ["cabang_1", "cabang_2"],
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    newStaff.collection("users").doc(newStaffEmail).update({
+      linkedUid: "other_uid_spoof",
+      updatedAt: past,
+    })
+  );
+
+  // CEO CAN edit displayName to a new value (<= 40 chars)
+  await assertSucceeds(
+    ceo.collection("users").doc(newStaffEmail).update({
+      displayName: "Budi Kasir Utama",
+      updatedAt: past,
+    })
+  );
+
+  // Deactivated user CANNOT self-update
+  await assertSucceeds(
+    ceo.collection("users").doc(newStaffEmail).update({
+      active: false,
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    newStaff.collection("users").doc(newStaffEmail).update({
+      hasSignedIn: true,
+      lastLoginAtMillis: Date.now(),
+      updatedAt: past,
+    })
+  );
+
+  // CEO CAN delete non-root staff
+  await assertSucceeds(ceo.collection("users").doc(newStaffEmail).delete());
+});

@@ -17,10 +17,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -76,6 +80,7 @@ import com.example.model.OpenBillPlanner
 import com.example.model.OrderItemLine
 import com.example.model.PaymentMethod
 import com.example.model.UserRole
+import com.example.ui.components.LocalCompactLandscape
 import com.example.ui.components.ModernAccent
 import com.example.ui.components.ModernEmptyCard
 import com.example.ui.components.ModernGradientButton
@@ -94,17 +99,33 @@ fun DapurSection(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
+    val compact = LocalCompactLandscape.current
+    val listState = rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
+        androidx.compose.foundation.lazy.LazyListState()
+    }
     var selectedFilter by remember { mutableStateOf<KitchenStatus?>(null) }
     val filtered = remember(tickets, selectedFilter) {
         if (selectedFilter == null) tickets else tickets.filter { it.statusEnum == selectedFilter }
     }
     val now = remember(tickets) { System.currentTimeMillis() }
+    val baruCount = remember(tickets) { tickets.count { it.statusEnum == KitchenStatus.BARU } }
+    val dimasakCount = remember(tickets) { tickets.count { it.statusEnum == KitchenStatus.DIMASAK } }
+    val siapCount = remember(tickets) { tickets.count { it.statusEnum == KitchenStatus.SIAP } }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        val baruCount = remember(tickets) { tickets.count { it.statusEnum == KitchenStatus.BARU } }
-        val dimasakCount = remember(tickets) { tickets.count { it.statusEnum == KitchenStatus.DIMASAK } }
-        val siapCount = remember(tickets) { tickets.count { it.statusEnum == KitchenStatus.SIAP } }
-        Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("dapur_ticket_list"),
+        contentPadding = PaddingValues(
+            start = if (compact) 12.dp else 16.dp,
+            end = if (compact) 12.dp else 16.dp,
+            top = if (compact) 8.dp else 12.dp,
+            bottom = 96.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
+    ) {
+        item(key = "dapur_hero_header") {
             ModernSectionHeroHeader(
                 title = "Antrian Dapur",
                 subtitle = "Pantau pesanan masuk, dimasak & siap diantar",
@@ -122,37 +143,33 @@ fun DapurSection(
                 }
             }
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = selectedFilter == null,
-                onClick = { selectedFilter = null },
-                label = { Text("Semua (${tickets.size})") },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("dapur_filter_all")
-            )
-            KitchenStatus.entries.forEach { st ->
-                val count = tickets.count { it.statusEnum == st }
+        item(key = "dapur_filters") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FilterChip(
-                    selected = selectedFilter == st,
-                    onClick = { selectedFilter = st },
-                    label = { Text("${st.label} ($count)") },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("dapur_filter_${st.value.lowercase()}")
+                    selected = selectedFilter == null,
+                    onClick = { selectedFilter = null },
+                    label = { Text("Semua (${tickets.size})") },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("dapur_filter_all")
                 )
+                KitchenStatus.entries.forEach { st ->
+                    val count = tickets.count { it.statusEnum == st }
+                    FilterChip(
+                        selected = selectedFilter == st,
+                        onClick = { selectedFilter = st },
+                        label = { Text("${st.label} ($count)") },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("dapur_filter_${st.value.lowercase()}")
+                    )
+                }
             }
         }
 
         if (filtered.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.Top
-            ) {
+            item(key = "dapur_empty") {
                 ModernEmptyCard(
                     icon = Icons.Outlined.Restaurant,
                     title = "Belum ada tiket dapur aktif.",
@@ -161,12 +178,7 @@ fun DapurSection(
                 )
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(filtered, key = { it.id }) { ticket ->
+            items(filtered, key = { it.id }) { ticket ->
                     val waitMin = ticket.waitingMinutes(now)
                     val isCritical = ticket.isWaitingCritical(now)
                     val isWarning = ticket.isWaitingWarning(now)
@@ -310,7 +322,6 @@ fun DapurSection(
                                     }
                                 }
                             }
-                        }
                     }
                 }
             }
@@ -345,50 +356,60 @@ fun MejaBillSection(
     var showPayDialogFor by remember { mutableStateOf<OpenBill?>(null) }
 
     val billsById = remember(openBills) { openBills.associateBy { it.id } }
+    val compact = LocalCompactLandscape.current
+    val gridState = rememberSaveable(saver = androidx.compose.foundation.lazy.grid.LazyGridState.Saver) {
+        androidx.compose.foundation.lazy.grid.LazyGridState()
+    }
+    val occupiedCount = tables.count { it.isOccupied }
+    val emptyCount = (tables.size - occupiedCount).coerceAtLeast(0)
 
-    Column(modifier = modifier.fillMaxSize()) {
-        val occupiedCount = tables.count { it.isOccupied }
-        val emptyCount = (tables.size - occupiedCount).coerceAtLeast(0)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ModernSectionHeroHeader(
-                title = "Meja & Bill Terbuka",
-                subtitle = "${tables.size} meja • $occupiedCount terisi • tersinkron ke semua HP",
-                icon = Icons.Outlined.TableRestaurant,
-                accent = ModernAccent.AMBER,
-                badgeText = "${tables.size} Meja"
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ModernMiniStatTile("Kosong", "$emptyCount meja", Icons.Outlined.TableRestaurant, ModernAccent.EMERALD, modifier = Modifier.weight(1f))
-                    ModernMiniStatTile("Terisi", "$occupiedCount meja", Icons.Outlined.Payments, ModernAccent.TERRACOTTA, modifier = Modifier.weight(1f))
-                }
-            }
-            if (userRole.canManageCategoriesAndPlatforms) {
-                ModernGradientButton(
-                    label = "Tambah Meja",
-                    icon = Icons.Outlined.Add,
+    LazyVerticalGrid(
+        state = gridState,
+        columns = GridCells.Adaptive(minSize = 152.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("meja_grid_list"),
+        contentPadding = PaddingValues(
+            start = if (compact) 12.dp else 16.dp,
+            end = if (compact) 12.dp else 16.dp,
+            top = if (compact) 8.dp else 12.dp,
+            bottom = 96.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
+    ) {
+        item(key = "meja_hero_header", span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)) {
+                ModernSectionHeroHeader(
+                    title = "Meja & Bill Terbuka",
+                    subtitle = "${tables.size} meja • $occupiedCount terisi • tersinkron ke semua HP",
+                    icon = Icons.Outlined.TableRestaurant,
                     accent = ModernAccent.AMBER,
-                    testTag = "meja_add_button",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { showAddTableDialog = true }
-                )
+                    badgeText = "${tables.size} Meja"
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ModernMiniStatTile("Kosong", "$emptyCount meja", Icons.Outlined.TableRestaurant, ModernAccent.EMERALD, modifier = Modifier.weight(1f))
+                        ModernMiniStatTile("Terisi", "$occupiedCount meja", Icons.Outlined.Payments, ModernAccent.TERRACOTTA, modifier = Modifier.weight(1f))
+                    }
+                }
+                if (userRole.canManageCategoriesAndPlatforms) {
+                    ModernGradientButton(
+                        label = "Tambah Meja",
+                        icon = Icons.Outlined.Add,
+                        accent = ModernAccent.AMBER,
+                        testTag = "meja_add_button",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { showAddTableDialog = true }
+                    )
+                }
             }
         }
 
         if (tables.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.Top
-            ) {
+            item(key = "meja_empty", span = { GridItemSpan(maxLineSpan) }) {
                 ModernEmptyCard(
                     icon = Icons.Outlined.TableRestaurant,
                     title = "Belum ada daftar meja.",
@@ -397,14 +418,7 @@ fun MejaBillSection(
                 )
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 152.dp),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(tables, key = { it.id }) { table ->
+            items(tables, key = { it.id }) { table ->
                     val bill = billsById[table.activeBillId]
                     val occupied = table.isOccupied && bill != null
                     val accent = if (occupied) MaterialTheme.colorScheme.primary else palette.income
@@ -474,7 +488,6 @@ fun MejaBillSection(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                        }
                     }
                 }
             }

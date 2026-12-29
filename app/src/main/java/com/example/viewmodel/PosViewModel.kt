@@ -441,7 +441,11 @@ class PosViewModel(
         menu: MenuItem,
         newName: String,
         newSellPrice: Long,
+        newCostPrice: Long? = null,
+        applyToBranchOnly: Boolean = false,
         cabangId: String = selectedCabangIdFlow.value,
+        branchLabel: String = selectedCabangNameFlow.value,
+        oldCostPrice: Long = effectiveMenuCostsState.value[menu.id] ?: 0L,
         branchOverride: MenuCabangOverride? = menuCabangOverridesState.value[menu.id],
         onSuccess: () -> Unit = {}
     ) {
@@ -455,46 +459,97 @@ class PosViewModel(
             _actionMessage.value = "Nama menu tidak boleh kosong."
             return
         }
+        val isDup = menusState.value.any {
+            it.id != menu.id &&
+                it.category.trim().equals(menu.category.trim(), ignoreCase = true) &&
+                it.name.trim().equals(cleanedName, ignoreCase = true)
+        }
+        if (isDup) {
+            _actionMessage.value = "Nama menu \"$cleanedName\" sudah ada di kategori ${menu.category}."
+            return
+        }
         if (newSellPrice <= 0L) {
             _actionMessage.value = "Harga jual harus lebih dari Rp 0."
             return
         }
+        if (newCostPrice != null && newCostPrice <= 0L) {
+            _actionMessage.value = "Harga modal harus lebih dari Rp 0."
+            return
+        }
+        val validBranch = cabangId.isNotBlank() && cabangId != ALL_CABANG_ID
+        val effectiveBranchLabel = branchLabel.ifBlank { cabangId }.ifBlank { "Cabang" }
+
         viewModelScope.launch {
             _isSaving.value = true
-            val res = posRepository.updateMenuNameAndPrice(
-                menuId = menu.id,
-                name = cleanedName,
-                sellPrice = newSellPrice,
-                actorRole = role
-            )
+            val res: Result<Unit>
             var branchSyncError: String? = null
-            if (res.isSuccess &&
-                cabangId.isNotBlank() &&
-                cabangId != ALL_CABANG_ID &&
-                branchOverride != null &&
-                branchOverride.sellPriceOverride > 0L &&
-                newSellPrice != menu.sellPrice
-            ) {
-                val ovRes = posRepository.saveMenuCabangOverride(
+            if (applyToBranchOnly && validBranch) {
+                // Jika nama berubah, perbarui nama secara global tanpa menimpa harga jual/modal global
+                val rawGlobal = menusState.value.firstOrNull { it.id == menu.id } ?: menu
+                if (cleanedName != rawGlobal.name) {
+                    posRepository.updateMenuNameAndPrice(
+                        menuId = menu.id,
+                        name = cleanedName,
+                        sellPrice = rawGlobal.sellPrice.coerceAtLeast(1L),
+                        actorRole = role,
+                        costPrice = null,
+                        oldName = rawGlobal.name,
+                        oldSellPrice = rawGlobal.sellPrice,
+                        oldCostPrice = oldCostPrice,
+                        scopeLabel = "Semua Cabang (nama)"
+                    )
+                }
+                res = posRepository.saveMenuCabangOverride(
                     menuId = menu.id,
                     cabangId = cabangId,
-                    enabled = branchOverride.enabled,
+                    enabled = branchOverride?.enabled ?: true,
                     sellPriceOverride = newSellPrice,
-                    costPriceOverride = null,
-                    available = branchOverride.available,
-                    trackStock = branchOverride.trackStock,
-                    stockQty = branchOverride.stockQty,
-                    lowStockThreshold = branchOverride.lowStockThreshold,
+                    costPriceOverride = newCostPrice,
+                    available = branchOverride?.available ?: menu.available,
+                    trackStock = branchOverride?.trackStock ?: menu.trackStock,
+                    stockQty = branchOverride?.stockQty ?: menu.stockQty,
+                    lowStockThreshold = branchOverride?.lowStockThreshold ?: menu.lowStockThreshold,
                     actorRole = role
                 )
-                ovRes.onFailure { branchSyncError = it.message }
+            } else {
+                res = posRepository.updateMenuNameAndPrice(
+                    menuId = menu.id,
+                    name = cleanedName,
+                    sellPrice = newSellPrice,
+                    actorRole = role,
+                    costPrice = newCostPrice,
+                    oldName = menu.name,
+                    oldSellPrice = menu.sellPrice,
+                    oldCostPrice = oldCostPrice,
+                    scopeLabel = "Semua Cabang"
+                )
+                if (res.isSuccess &&
+                    validBranch &&
+                    branchOverride != null &&
+                    branchOverride.sellPriceOverride > 0L &&
+                    newSellPrice != menu.sellPrice
+                ) {
+                    val ovRes = posRepository.saveMenuCabangOverride(
+                        menuId = menu.id,
+                        cabangId = cabangId,
+                        enabled = branchOverride.enabled,
+                        sellPriceOverride = newSellPrice,
+                        costPriceOverride = newCostPrice,
+                        available = branchOverride.available,
+                        trackStock = branchOverride.trackStock,
+                        stockQty = branchOverride.stockQty,
+                        lowStockThreshold = branchOverride.lowStockThreshold,
+                        actorRole = role
+                    )
+                    ovRes.onFailure { branchSyncError = it.message }
+                }
             }
             _isSaving.value = false
             res.onSuccess {
-                _actionMessage.value = if (branchSyncError != null) {
-                    "Nama/harga utama disimpan, harga cabang gagal disinkronkan: $branchSyncError"
-                } else {
-                    "Menu diperbarui: $cleanedName (${Formatters.formatRupiah(newSellPrice)})"
+                _actionMessage.value = when {
+                    branchSyncError != null -> "Nama/harga utama disimpan, harga cabang gagal disinkronkan: $branchSyncError"
+                    applyToBranchOnly && validBranch -> "Harga khusus $effectiveBranchLabel diperbarui: $cleanedName (${Formatters.formatRupiah(newSellPrice)})"
+                    else -> "Menu diperbarui: $cleanedName (${Formatters.formatRupiah(newSellPrice)})"
                 }
                 onSuccess()
             }.onFailure { err ->

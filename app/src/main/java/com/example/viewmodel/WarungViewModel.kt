@@ -8,6 +8,8 @@ import com.example.data.WarungRepository
 import com.example.messaging.NotificationHelper
 import com.example.model.ALL_CABANG_ID
 import com.example.model.AccessStatus
+import com.example.model.AccountValidation
+import com.example.model.ActiveUserDisplayName
 import com.example.model.ActivityLogEntry
 import com.example.model.Cabang
 import com.example.model.CashClosingRecord
@@ -205,6 +207,7 @@ class WarungViewModel(
     val notificationBranchFilter: StateFlow<String> = _notificationBranchFilter.asStateFlow()
 
     private var cabangSeedStarted = false
+    private var signInProfileSyncAttempted = false
 
     // Tanggal "Hari Ini" aktif (WIB / Asia/Jakarta) — otomatis berganti tepat jam 00:00
     private val _todayDateKey = MutableStateFlow(Formatters.todayDateKey())
@@ -251,24 +254,30 @@ class WarungViewModel(
                     when {
                         userDoc == null && isFirstCeo -> {
                             repository.ensureFirstCeoUserIfNeeded()
+                            val bootstrapName = AccountValidation.sanitizeGoogleDisplayName(currentUserName)
+                                .ifBlank { FIRST_CEO_EMAIL.substringBefore("@") }
+                            ActiveUserDisplayName.update(FIRST_CEO_EMAIL, bootstrapName)
                             val bootstrapUser = WarungUser(
                                 id = FIRST_CEO_EMAIL,
                                 email = FIRST_CEO_EMAIL,
                                 role = UserRole.CEO.value,
-                                displayName = currentUserName.ifBlank { "CEO Utama" },
+                                displayName = bootstrapName,
                                 active = true,
-                                addedByEmail = FIRST_CEO_EMAIL
+                                addedByEmail = FIRST_CEO_EMAIL,
+                                hasSignedIn = true
                             )
                             onAuthorizedBootstrap(UserRole.CEO)
                             AccessStatus.Authorized(currentUser = bootstrapUser, role = UserRole.CEO)
                         }
                         userDoc == null -> {
+                            ActiveUserDisplayName.clear()
                             AccessStatus.Denied(
                                 email = normalizedEmail,
-                                message = "Email $normalizedEmail belum didaftarkan oleh CEO ($FIRST_CEO_EMAIL)."
+                                message = "Email $normalizedEmail belum didaftarkan atau telah dihapus oleh CEO ($FIRST_CEO_EMAIL)."
                             )
                         }
                         !userDoc.active && !isFirstCeo -> {
+                            ActiveUserDisplayName.clear()
                             AccessStatus.Denied(
                                 email = normalizedEmail,
                                 message = "Akun $normalizedEmail sedang dinonaktifkan oleh CEO."
@@ -276,6 +285,19 @@ class WarungViewModel(
                         }
                         else -> {
                             val resolvedRole = userDoc.userRole
+                            val resolvedName = userDoc.displayName.trim()
+                                .ifBlank { AccountValidation.sanitizeGoogleDisplayName(currentUserName) }
+                                .ifBlank { normalizedEmail.substringBefore("@") }
+                            ActiveUserDisplayName.update(normalizedEmail, resolvedName)
+                            val needsSync = !userDoc.hasSignedIn ||
+                                userDoc.linkedUid != currentUserId ||
+                                (userDoc.displayName.isBlank() && currentUserName.isNotBlank())
+                            if (needsSync && !signInProfileSyncAttempted) {
+                                signInProfileSyncAttempted = true
+                                viewModelScope.launch {
+                                    repository.syncSignInProfileIfNeeded(userDoc, currentUserName)
+                                }
+                            }
                             onAuthorizedBootstrap(resolvedRole)
                             AccessStatus.Authorized(currentUser = userDoc, role = resolvedRole)
                         }
@@ -287,10 +309,11 @@ class WarungViewModel(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     if (firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        ActiveUserDisplayName.clear()
                         emit(
                             AccessStatus.Denied(
                                 email = normalizedEmail,
-                                message = "Email $normalizedEmail belum terdaftar. Hubungi CEO ($FIRST_CEO_EMAIL) untuk didaftarkan sebagai CEO, Owner, atau Staf."
+                                message = "Email $normalizedEmail belum terdaftar atau tidak lagi memiliki akses. Hubungi CEO ($FIRST_CEO_EMAIL)."
                             )
                         )
                     } else {
@@ -2160,6 +2183,36 @@ class WarungViewModel(
         }
     }
 
+    fun addUsersBatch(
+        rawEmails: String,
+        optionalDisplayName: String,
+        role: UserRole,
+        cabangIds: List<String> = listOf(DEFAULT_CABANG_ID),
+        onResult: (Result<List<String>>) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.addUsersBatch(
+                rawEmails = rawEmails,
+                optionalDisplayName = optionalDisplayName,
+                role = role,
+                actorRole = currentRole(),
+                cabangIds = cabangIds
+            )
+            _isSaving.value = false
+            result.onSuccess { added ->
+                _actionMessage.value = if (added.size == 1) {
+                    "Akun ${added.first()} ditambahkan sebagai ${role.label}"
+                } else {
+                    "${added.size} akun berhasil ditambahkan sebagai ${role.label}"
+                }
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Gagal menambahkan akun"
+            }
+            onResult(result)
+        }
+    }
+
     fun saveUserRole(
         email: String,
         displayName: String,
@@ -2179,7 +2232,10 @@ class WarungViewModel(
             )
             _isSaving.value = false
             result.onSuccess {
-                _actionMessage.value = "Akun $email disimpan sebagai ${role.label}"
+                if (AccountValidation.normalizeEmail(email) == normalizedEmail && displayName.trim().isNotBlank()) {
+                    ActiveUserDisplayName.update(normalizedEmail, displayName.trim())
+                }
+                _actionMessage.value = "Akun $email berhasil diperbarui"
             }.onFailure { err ->
                 _actionMessage.value = err.message ?: "Gagal menyimpan akun & peran"
             }

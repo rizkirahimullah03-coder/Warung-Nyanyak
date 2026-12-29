@@ -103,6 +103,8 @@ import com.example.model.TransactionType
 import com.example.model.UserRole
 import com.example.model.WarungCategory
 import com.example.model.WarungTransaction
+import com.example.ui.components.CollapsingHeaderLayout
+import com.example.ui.components.LocalCompactLandscape
 import com.example.ui.components.ModernAccent
 import com.example.ui.components.ModernBadgePill
 import com.example.ui.components.ModernEmptyCard
@@ -399,39 +401,40 @@ fun KelolaScreen(
     }
 
     val lowPower = LocalLowPowerMode.current
-    Column(modifier = modifier.fillMaxSize()) {
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = if (lowPower) 0.dp else 2.5.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(top = 10.dp, bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+    val compact = LocalCompactLandscape.current
+    CollapsingHeaderLayout(
+        modifier = modifier.fillMaxSize(),
+        resetKey = activeTab,
+        pinnedContent = {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = if (lowPower) 0.dp else 2.dp,
+                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 12.dp, vertical = if (compact) 4.dp else 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     allowedTabs.forEach { tab ->
                         val (tabIcon, tabAccent) = kelolaTabVisual(tab)
                         val colors = rememberModernAccentColors(tabAccent)
                         val isSelected = activeTab == tab
                         Surface(
-                            shape = RoundedCornerShape(13.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = if (isSelected) colors.start else colors.tintBg,
                             border = BorderStroke(
                                 width = 1.dp,
                                 color = if (isSelected) PutihBersih.copy(alpha = 0.22f) else colors.tintContent.copy(alpha = 0.20f)
                             ),
-                            shadowElevation = if (isSelected && !lowPower) 2.5.dp else 0.dp,
+                            shadowElevation = if (isSelected && !lowPower) 2.dp else 0.dp,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(13.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable { onSelectTab(tab) }
                                 .testTag("kelola_tab_${tab.name.lowercase()}")
                         ) {
@@ -441,20 +444,20 @@ fun KelolaScreen(
                                         if (isSelected) Modifier.background(Brush.horizontalGradient(listOf(colors.start, colors.end)))
                                         else Modifier
                                     )
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 8.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
                                     imageVector = tabIcon,
                                     contentDescription = null,
                                     tint = if (isSelected) PutihBersih else colors.tintContent,
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = tab.label,
                                     style = MaterialTheme.typography.labelLarge.copy(
-                                        fontSize = 12.5.sp,
+                                        fontSize = if (compact) 12.sp else 12.5.sp,
                                         fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
                                     ),
                                     color = if (isSelected) PutihBersih else colors.tintContent,
@@ -465,16 +468,26 @@ fun KelolaScreen(
                         }
                     }
                 }
-
-                // Akses cepat Akun & Peran + Mode Gelap di menu Lainnya
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            }
+        },
+        collapsibleContent = {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (isStaffModeActive && onExitStaffMode != null) {
+                    // Akses cepat Akun & Peran + Mode Gelap di menu Lainnya (ikut mengempis saat digulir)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isStaffModeActive && onExitStaffMode != null) {
                         ModernGradientButton(
                             label = "Kembali ke Mode ${realRoleLabel.ifBlank { "CEO/Owner" }}",
                             icon = Icons.Outlined.LockOpen,
@@ -554,8 +567,9 @@ fun KelolaScreen(
                     )
                 }
             }
-        }
-
+            }
+        },
+        content = {
         when (activeTab) {
             KelolaSubTab.TUTUP_KAS -> TutupKasSection(
                 canViewFullHistory = userRole.canViewReportsAndHistory,
@@ -759,7 +773,7 @@ fun KelolaScreen(
                 extraContent = pengaturanExtraContent
             )
         }
-    }
+    })
 }
 
 private fun kelolaTabVisual(tab: KelolaSubTab): Pair<ImageVector, ModernAccent> = when (tab) {
@@ -812,7 +826,7 @@ private fun InlineKategoriDanPlatformSection(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -1072,7 +1086,7 @@ private fun InlineKategoriDanPlatformSection(
 private fun ActivityLogsSection(logs: List<ActivityLogEntry>) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {

@@ -143,6 +143,9 @@ data class WarungUser(
     val active: Boolean = true,
     val cabangIds: List<String> = listOf(DEFAULT_CABANG_ID),
     val addedByEmail: String = "",
+    val hasSignedIn: Boolean = false,
+    val lastLoginAtMillis: Long = 0L,
+    val linkedUid: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -151,6 +154,22 @@ data class WarungUser(
             UserRole.CEO
         } else {
             UserRole.fromRaw(role)
+        }
+
+    val effectiveDisplayName: String
+        get() = displayName.trim().ifBlank {
+            email.trim().substringBefore("@").ifBlank { "Pengguna" }
+        }
+
+    val hasEverSignedIn: Boolean
+        get() = hasSignedIn || lastLoginAtMillis > 0L || linkedUid.isNotBlank() ||
+            email.equals(FIRST_CEO_EMAIL, ignoreCase = true)
+
+    val accountStatus: AccountStatus
+        get() = when {
+            !active && !email.equals(FIRST_CEO_EMAIL, ignoreCase = true) -> AccountStatus.NONAKTIF
+            hasEverSignedIn -> AccountStatus.AKTIF
+            else -> AccountStatus.BELUM_PERNAH_MASUK
         }
 
     fun assignedCabangIds(): List<String> {

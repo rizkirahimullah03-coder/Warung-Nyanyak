@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -63,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +86,7 @@ import com.example.model.UserRole
 import com.example.model.WarungCategories
 import com.example.model.WarungCategory
 import com.example.model.WarungTransaction
+import com.example.ui.components.LocalCompactLandscape
 import com.example.ui.components.TransactionRowCard
 import com.example.ui.components.rememberWalletBadgeStyle
 import com.example.ui.theme.InterFamily
@@ -167,93 +170,52 @@ fun RiwayatScreen(
             stafPaymentFilter = null
         }
 
+        val stafListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+        val isCompactLandscape = LocalCompactLandscape.current
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
             val isWide = maxWidth >= 760.dp
 
-            if (isWide) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(0.44f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        TransaksiStafHeroCard(
-                            todayKey = todayKey,
-                            todayCount = todayBaseItems.size,
-                            onAddPemasukan = onAddPemasukan,
-                            onAddPengeluaran = onAddPengeluaran
-                        )
-                        TransaksiStafFilterPanelCard(
-                            searchQuery = stafQuery,
-                            typeFilter = stafTypeFilter,
-                            paymentFilter = stafPaymentFilter,
-                            hasActiveFilters = hasStafFilters,
-                            onSearchQueryChange = { stafQuery = it },
-                            onTypeFilterChange = { stafTypeFilter = it },
-                            onPaymentFilterChange = { stafPaymentFilter = it },
-                            onResetAllFilters = resetStafFilters
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .weight(0.56f)
-                            .fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        TransaksiStafListHeaderStrip(
-                            shownCount = todayItems.size,
-                            isFiltered = hasStafFilters
-                        )
-                        if (todayItems.isEmpty()) {
-                            TransaksiEmptyStateCard(
-                                icon = if (hasStafFilters) Icons.Outlined.SearchOff else Icons.AutoMirrored.Outlined.ReceiptLong,
-                                title = if (hasStafFilters) "Tidak ada transaksi cocok" else "Belum ada transaksi hari ini",
-                                subtitle = if (hasStafFilters) {
-                                    "Coba ubah kata kunci pencarian atau filter di samping."
-                                } else {
-                                    "Tekan + Pemasukan atau - Pengeluaran untuk mencatat. Struk hari ini bisa dicetak langsung dari daftar."
-                                },
-                                showResetButton = hasStafFilters,
-                                onResetFilters = resetStafFilters
-                            )
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(bottom = 24.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(
-                                    items = todayItems,
-                                    key = { it.id },
-                                    contentType = { "transaction_row" }
-                                ) { tx ->
-                                    TransactionRowCard(
-                                        transaction = tx,
-                                        canEditOrDelete = false,
-                                        canDeletePermanently = false,
-                                        showPrintAction = true,
-                                        onPrint = { onPrintTransaction(tx) },
-                                        onViewPhoto = null
-                                    )
-                                }
+            LazyColumn(
+                state = stafListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = if (isWide) 16.dp else 14.dp,
+                    end = if (isWide) 16.dp else 14.dp,
+                    top = if (isCompactLandscape) 8.dp else 12.dp,
+                    bottom = 96.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 11.dp)
+            ) {
+                if (isWide) {
+                    item(key = "staf_tx_hero_and_filter_wide") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(modifier = Modifier.weight(0.46f)) {
+                                TransaksiStafHeroCard(
+                                    todayKey = todayKey,
+                                    todayCount = todayBaseItems.size,
+                                    onAddPemasukan = onAddPemasukan,
+                                    onAddPengeluaran = onAddPengeluaran
+                                )
+                            }
+                            Box(modifier = Modifier.weight(0.54f)) {
+                                TransaksiStafFilterPanelCard(
+                                    searchQuery = stafQuery,
+                                    typeFilter = stafTypeFilter,
+                                    paymentFilter = stafPaymentFilter,
+                                    hasActiveFilters = hasStafFilters,
+                                    onSearchQueryChange = { stafQuery = it },
+                                    onTypeFilterChange = { stafTypeFilter = it },
+                                    onPaymentFilterChange = { stafPaymentFilter = it },
+                                    onResetAllFilters = resetStafFilters
+                                )
                             }
                         }
                     }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(11.dp)
-                ) {
+                } else {
                     item(key = "staf_tx_hero") {
                         TransaksiStafHeroCard(
                             todayKey = todayKey,
@@ -274,41 +236,41 @@ fun RiwayatScreen(
                             onResetAllFilters = resetStafFilters
                         )
                     }
-                    item(key = "staf_tx_section_header") {
-                        TransaksiStafListHeaderStrip(
-                            shownCount = todayItems.size,
-                            isFiltered = hasStafFilters
+                }
+                item(key = "staf_tx_section_header") {
+                    TransaksiStafListHeaderStrip(
+                        shownCount = todayItems.size,
+                        isFiltered = hasStafFilters
+                    )
+                }
+                if (todayItems.isEmpty()) {
+                    item(key = "staf_tx_empty") {
+                        TransaksiEmptyStateCard(
+                            icon = if (hasStafFilters) Icons.Outlined.SearchOff else Icons.AutoMirrored.Outlined.ReceiptLong,
+                            title = if (hasStafFilters) "Tidak ada transaksi cocok" else "Belum ada transaksi hari ini",
+                            subtitle = if (hasStafFilters) {
+                                "Coba ubah kata kunci pencarian atau filter di atas."
+                            } else {
+                                "Tekan + Pemasukan atau - Pengeluaran di atas. Anda bisa mencetak struk transaksi hari ini langsung dari daftar."
+                            },
+                            showResetButton = hasStafFilters,
+                            onResetFilters = resetStafFilters
                         )
                     }
-                    if (todayItems.isEmpty()) {
-                        item(key = "staf_tx_empty") {
-                            TransaksiEmptyStateCard(
-                                icon = if (hasStafFilters) Icons.Outlined.SearchOff else Icons.AutoMirrored.Outlined.ReceiptLong,
-                                title = if (hasStafFilters) "Tidak ada transaksi cocok" else "Belum ada transaksi hari ini",
-                                subtitle = if (hasStafFilters) {
-                                    "Coba ubah kata kunci pencarian atau filter di atas."
-                                } else {
-                                    "Tekan + Pemasukan atau - Pengeluaran di atas. Anda bisa mencetak struk transaksi hari ini langsung dari daftar."
-                                },
-                                showResetButton = hasStafFilters,
-                                onResetFilters = resetStafFilters
-                            )
-                        }
-                    } else {
-                        items(
-                            items = todayItems,
-                            key = { it.id },
-                            contentType = { "transaction_row" }
-                        ) { tx ->
-                            TransactionRowCard(
-                                transaction = tx,
-                                canEditOrDelete = false,
-                                canDeletePermanently = false,
-                                showPrintAction = true,
-                                onPrint = { onPrintTransaction(tx) },
-                                onViewPhoto = null
-                            )
-                        }
+                } else {
+                    items(
+                        items = todayItems,
+                        key = { it.id },
+                        contentType = { "transaction_row" }
+                    ) { tx ->
+                        TransactionRowCard(
+                            transaction = tx,
+                            canEditOrDelete = false,
+                            canDeletePermanently = false,
+                            showPrintAction = true,
+                            onPrint = { onPrintTransaction(tx) },
+                            onViewPhoto = null
+                        )
                     }
                 }
             }
@@ -362,119 +324,60 @@ fun RiwayatScreen(
     }
     val remainingCount = (transactions.size - pageItems.size).coerceAtLeast(0)
 
+    val riwayatListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val isCompactLandscape = LocalCompactLandscape.current
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWide = maxWidth >= 760.dp
 
-        if (isWide) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Kolom kiri tablet: Ringkasan warna + Tombol aksi + Pencarian & Filter
-                Column(
-                    modifier = Modifier
-                        .weight(0.44f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TransaksiHeroSummaryCard(
-                        transactionCount = transactions.size,
-                        totalMasuk = totalMasuk,
-                        totalKeluar = totalKeluar,
-                        selisih = selisih,
-                        onAddPemasukan = onAddPemasukan,
-                        onAddPengeluaran = onAddPengeluaran
-                    )
-                    TransaksiFilterPanelCard(
-                        searchQuery = searchQuery,
-                        typeFilter = typeFilter,
-                        paymentFilter = paymentFilter,
-                        categoryFilter = categoryFilter,
-                        availableCategories = availableCategories,
-                        deletedCount = deletedCount,
-                        dateFilter = dateFilter,
-                        hasActiveFilters = hasActiveFilters,
-                        onSearchQueryChange = onSearchQueryChange,
-                        onTypeFilterChange = onTypeFilterChange,
-                        onPaymentFilterChange = onPaymentFilterChange,
-                        onCategoryFilterChange = onCategoryFilterChange,
-                        onClearDateFilter = onClearDateFilter,
-                        onResetAllFilters = onResetAllFilters
-                    )
-                }
-
-                // Kolom kanan tablet: Daftar transaksi modern
-                Column(
-                    modifier = Modifier
-                        .weight(0.56f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TransaksiListHeaderStrip(
-                        count = transactions.size,
-                        typeFilter = typeFilter,
-                        canDeletePermanently = userRole.canDeletePermanently
-                    )
-                    if (transactions.isEmpty()) {
-                        TransaksiEmptyStateCard(
-                            icon = if (typeFilter == HistoryTypeFilter.SAMPAH) Icons.Outlined.DeleteSweep else Icons.Outlined.SearchOff,
-                            title = if (typeFilter == HistoryTypeFilter.SAMPAH) "Sampah kosong" else "Tidak ada transaksi ditemukan",
-                            subtitle = if (typeFilter == HistoryTypeFilter.SAMPAH) {
-                                "Tidak ada transaksi terhapus saat ini."
-                            } else {
-                                "Coba ubah kata kunci pencarian atau filter di samping."
-                            },
-                            showResetButton = hasActiveFilters,
-                            onResetFilters = onResetAllFilters
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(
-                                items = pageItems,
-                                key = { it.id },
-                                contentType = { "transaction_row" }
-                            ) { tx ->
-                                TransactionRowCard(
-                                    transaction = tx,
-                                    canEditOrDelete = userRole.canEditOrSoftDelete,
-                                    canDeletePermanently = userRole.canDeletePermanently,
-                                    showPrintAction = true,
-                                    onEdit = { onEditTransaction(tx) },
-                                    onDelete = { pendingSoftDelete = tx },
-                                    onPrint = { onPrintTransaction(tx) },
-                                    onViewPhoto = if (tx.hasAttachments) {
-                                        { onViewPhoto(tx) }
-                                    } else null,
-                                    onRestore = { onRestoreTransaction(tx) },
-                                    onDeletePermanent = { pendingPermanentDelete = tx }
-                                )
-                            }
-                            if (remainingCount > 0) {
-                                item(key = "load_more_transactions") {
-                                    LoadMoreTransactionsButton(
-                                        remainingCount = remainingCount,
-                                        onClick = { visibleCount += 30 }
-                                    )
-                                }
-                            }
+        LazyColumn(
+            state = riwayatListState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = if (isWide) 16.dp else 14.dp,
+                end = if (isWide) 16.dp else 14.dp,
+                top = if (isCompactLandscape) 8.dp else 12.dp,
+                bottom = 96.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 11.dp)
+        ) {
+            if (isWide) {
+                item(key = "tx_hero_and_filter_wide") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Box(modifier = Modifier.weight(0.46f)) {
+                            TransaksiHeroSummaryCard(
+                                transactionCount = transactions.size,
+                                totalMasuk = totalMasuk,
+                                totalKeluar = totalKeluar,
+                                selisih = selisih,
+                                onAddPemasukan = onAddPemasukan,
+                                onAddPengeluaran = onAddPengeluaran
+                            )
+                        }
+                        Box(modifier = Modifier.weight(0.54f)) {
+                            TransaksiFilterPanelCard(
+                                searchQuery = searchQuery,
+                                typeFilter = typeFilter,
+                                paymentFilter = paymentFilter,
+                                categoryFilter = categoryFilter,
+                                availableCategories = availableCategories,
+                                deletedCount = deletedCount,
+                                dateFilter = dateFilter,
+                                hasActiveFilters = hasActiveFilters,
+                                onSearchQueryChange = onSearchQueryChange,
+                                onTypeFilterChange = onTypeFilterChange,
+                                onPaymentFilterChange = onPaymentFilterChange,
+                                onCategoryFilterChange = onCategoryFilterChange,
+                                onClearDateFilter = onClearDateFilter,
+                                onResetAllFilters = onResetAllFilters
+                            )
                         }
                     }
                 }
-            }
-        } else {
-            // Ponsel: satu kolom gulir mulus agar ruang daftar transaksi lega
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(11.dp)
-            ) {
+            } else {
                 item(key = "tx_hero_summary") {
                     TransaksiHeroSummaryCard(
                         transactionCount = transactions.size,
@@ -504,62 +407,58 @@ fun RiwayatScreen(
                         onResetAllFilters = onResetAllFilters
                     )
                 }
+            }
 
-                item(key = "tx_list_header") {
-                    TransaksiListHeaderStrip(
-                        count = transactions.size,
-                        typeFilter = typeFilter,
-                        canDeletePermanently = userRole.canDeletePermanently
+            item(key = "tx_list_header") {
+                TransaksiListHeaderStrip(
+                    count = transactions.size,
+                    typeFilter = typeFilter,
+                    canDeletePermanently = userRole.canDeletePermanently
+                )
+            }
+
+            if (transactions.isEmpty()) {
+                item(key = "tx_empty_state") {
+                    TransaksiEmptyStateCard(
+                        icon = if (typeFilter == HistoryTypeFilter.SAMPAH) Icons.Outlined.DeleteSweep else Icons.Outlined.SearchOff,
+                        title = if (typeFilter == HistoryTypeFilter.SAMPAH) "Sampah kosong" else "Tidak ada transaksi ditemukan",
+                        subtitle = if (typeFilter == HistoryTypeFilter.SAMPAH) {
+                            "Tidak ada transaksi terhapus saat ini."
+                        } else {
+                            "Coba ubah kata kunci pencarian atau filter di atas."
+                        },
+                        showResetButton = hasActiveFilters,
+                        onResetFilters = onResetAllFilters
                     )
                 }
-
-                if (transactions.isEmpty()) {
-                    item(key = "tx_empty_state") {
-                        TransaksiEmptyStateCard(
-                            icon = if (typeFilter == HistoryTypeFilter.SAMPAH) Icons.Outlined.DeleteSweep else Icons.Outlined.SearchOff,
-                            title = if (typeFilter == HistoryTypeFilter.SAMPAH) "Sampah kosong" else "Tidak ada transaksi ditemukan",
-                            subtitle = if (typeFilter == HistoryTypeFilter.SAMPAH) {
-                                "Tidak ada transaksi terhapus saat ini."
-                            } else {
-                                "Coba ubah kata kunci pencarian atau filter di atas."
-                            },
-                            showResetButton = hasActiveFilters,
-                            onResetFilters = onResetAllFilters
-                        )
-                    }
-                } else {
-                    items(
-                        items = pageItems,
-                        key = { it.id },
-                        contentType = { "transaction_row" }
-                    ) { tx ->
-                        TransactionRowCard(
-                            transaction = tx,
-                            canEditOrDelete = userRole.canEditOrSoftDelete,
-                            canDeletePermanently = userRole.canDeletePermanently,
-                            showPrintAction = true,
-                            onEdit = { onEditTransaction(tx) },
-                            onDelete = { pendingSoftDelete = tx },
-                            onPrint = { onPrintTransaction(tx) },
-                            onViewPhoto = if (tx.hasAttachments) {
-                                { onViewPhoto(tx) }
-                            } else null,
-                            onRestore = { onRestoreTransaction(tx) },
-                            onDeletePermanent = { pendingPermanentDelete = tx }
-                        )
-                    }
-                    if (remainingCount > 0) {
-                        item(key = "load_more_transactions") {
-                            LoadMoreTransactionsButton(
-                                remainingCount = remainingCount,
-                                onClick = { visibleCount += 30 }
-                            )
-                        }
-                    }
+            } else {
+                items(
+                    items = pageItems,
+                    key = { it.id },
+                    contentType = { "transaction_row" }
+                ) { tx ->
+                    TransactionRowCard(
+                        transaction = tx,
+                        canEditOrDelete = userRole.canEditOrSoftDelete,
+                        canDeletePermanently = userRole.canDeletePermanently,
+                        showPrintAction = true,
+                        onEdit = { onEditTransaction(tx) },
+                        onDelete = { pendingSoftDelete = tx },
+                        onPrint = { onPrintTransaction(tx) },
+                        onViewPhoto = if (tx.hasAttachments) {
+                            { onViewPhoto(tx) }
+                        } else null,
+                        onRestore = { onRestoreTransaction(tx) },
+                        onDeletePermanent = { pendingPermanentDelete = tx }
+                    )
                 }
-
-                item(key = "tx_bottom_spacer") {
-                    Spacer(modifier = Modifier.height(8.dp))
+                if (remainingCount > 0) {
+                    item(key = "load_more_transactions") {
+                        LoadMoreTransactionsButton(
+                            remainingCount = remainingCount,
+                            onClick = { visibleCount += 30 }
+                        )
+                    }
                 }
             }
         }

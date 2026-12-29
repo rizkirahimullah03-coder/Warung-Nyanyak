@@ -145,7 +145,12 @@ interface PosGateway {
         menuId: String,
         name: String,
         sellPrice: Long,
-        actorRole: UserRole
+        actorRole: UserRole,
+        costPrice: Long? = null,
+        oldName: String = "",
+        oldSellPrice: Long = 0L,
+        oldCostPrice: Long = 0L,
+        scopeLabel: String = "Semua Cabang"
     ): Result<Unit> = Result.failure(UnsupportedOperationException("updateMenuNameAndPrice belum diimplementasikan."))
 
     suspend fun toggleMenuFlags(
@@ -248,9 +253,7 @@ class PosRepository(
 
     private fun currentDisplayName(): String {
         val user = auth.currentUser
-        return user?.displayName?.trim()?.take(80)?.ifBlank {
-            user.email?.substringBefore("@") ?: "Pengguna"
-        } ?: "Pengguna"
+        return com.example.model.ActiveUserDisplayName.resolve(user?.email, user?.displayName)
     }
 
     override suspend fun ensureDefaultMenuCategoriesIfNeeded() {
@@ -850,7 +853,12 @@ class PosRepository(
         menuId: String,
         name: String,
         sellPrice: Long,
-        actorRole: UserRole
+        actorRole: UserRole,
+        costPrice: Long?,
+        oldName: String,
+        oldSellPrice: Long,
+        oldCostPrice: Long,
+        scopeLabel: String
     ): Result<Unit> {
         return try {
             requireUserId()
@@ -861,6 +869,9 @@ class PosRepository(
             val cleanedName = name.trim().take(60)
             require(cleanedName.isNotBlank()) { "Nama menu tidak boleh kosong." }
             require(sellPrice in 1L..100_000_000L) { "Harga jual harus lebih dari Rp 0." }
+            if (costPrice != null) {
+                require(costPrice in 1L..100_000_000L) { "Harga modal harus lebih dari Rp 0." }
+            }
             val now = System.currentTimeMillis()
             awaitCommitOrOfflineQueued(
                 db.collection("menu").document(menuId).update(
@@ -872,9 +883,37 @@ class PosRepository(
                     )
                 )
             )
+            if (costPrice != null) {
+                awaitCommitOrOfflineQueued(
+                    db.collection("menu_costs").document(menuId).set(
+                        mapOf(
+                            "warungId" to WARUNG_ID,
+                            "menuId" to menuId,
+                            "costPrice" to costPrice,
+                            "updatedAtMillis" to now,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                )
+            }
+            val detailParts = buildList {
+                if (oldName.isNotBlank() && oldName != cleanedName) {
+                    add("Nama: \"$oldName\" -> \"$cleanedName\"")
+                } else {
+                    add("Menu: $cleanedName")
+                }
+                if (oldSellPrice > 0L && oldSellPrice != sellPrice) {
+                    add("Jual: ${Formatters.formatRupiah(oldSellPrice)} -> ${Formatters.formatRupiah(sellPrice)}")
+                } else {
+                    add("Jual: ${Formatters.formatRupiah(sellPrice)}")
+                }
+                if (costPrice != null && oldCostPrice != costPrice) {
+                    add("Modal: ${Formatters.formatRupiah(oldCostPrice)} -> ${Formatters.formatRupiah(costPrice)}")
+                }
+            }
             repository.logActivity(
                 action = "KELOLA_MENU",
-                detail = "Ubah nama/harga menu: $cleanedName (${Formatters.formatRupiah(sellPrice)})",
+                detail = "Ubah menu ($scopeLabel) | ${detailParts.joinToString(" | ")}",
                 actorRole = actorRole
             )
             Result.success(Unit)

@@ -69,6 +69,8 @@ import com.example.ui.theme.secondaryOutlinedColors
 
 @Composable
 fun AuthScreen(
+    initialErrorMessage: String? = null,
+    onConsumeInitialError: () -> Unit = {},
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -77,22 +79,28 @@ fun AuthScreen(
     val palette = LocalWarungColors.current
 
     var isLoading by remember { mutableStateOf(false) }
-    var isCheckingAutoSignIn by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isCheckingAutoSignIn by remember { mutableStateOf(initialErrorMessage.isNullOrBlank()) }
+    var errorMessage by remember(initialErrorMessage) { mutableStateOf(initialErrorMessage) }
 
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {
-                isCheckingAutoSignIn = false
-                onAuthSuccess()
-            },
-            onUnauthenticated = {
-                isCheckingAutoSignIn = false
-            },
-            scope = scope
-        )
+    LaunchedEffect(initialErrorMessage) {
+        if (!initialErrorMessage.isNullOrBlank()) {
+            isCheckingAutoSignIn = false
+            errorMessage = initialErrorMessage
+            onConsumeInitialError()
+        } else {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {
+                    isCheckingAutoSignIn = false
+                    onAuthSuccess()
+                },
+                onUnauthenticated = {
+                    isCheckingAutoSignIn = false
+                },
+                scope = scope
+            )
+        }
     }
 
     Box(

@@ -4,7 +4,11 @@ import android.content.Context
 import android.util.Log
 import com.example.R
 import com.example.model.ALL_CABANG_ID
+import com.example.model.AccountValidation
+import com.example.model.ActiveUserDisplayName
 import com.example.model.ActivityLogEntry
+import com.example.model.DisplayNameValidationResult
+import com.example.model.MAX_USER_DISPLAY_NAME_LENGTH
 import com.example.model.Cabang
 import com.example.model.CashClosingRecord
 import com.example.model.DEFAULT_CABANG_ID
@@ -112,9 +116,7 @@ class WarungRepository(
 
     private fun currentDisplayName(): String {
         val user = auth.currentUser
-        return user?.displayName?.trim()?.take(80)?.ifBlank {
-            user.email?.substringBefore("@") ?: "Pengguna"
-        } ?: "Pengguna"
+        return ActiveUserDisplayName.resolve(user?.email, user?.displayName)
     }
 
     suspend fun ensureFirstCeoUserIfNeeded(): Result<Unit> {
@@ -127,14 +129,19 @@ class WarungRepository(
             val docRef = db.collection("users").document(FIRST_CEO_EMAIL)
             val snapshot = docRef.get().await()
             if (!snapshot.exists()) {
+                val now = System.currentTimeMillis()
                 docRef.set(
                     mapOf(
                         "email" to FIRST_CEO_EMAIL,
                         "role" to UserRole.CEO.value,
-                        "displayName" to currentDisplayName(),
+                        "displayName" to AccountValidation.sanitizeGoogleDisplayName(auth.currentUser?.displayName)
+                            .ifBlank { FIRST_CEO_EMAIL.substringBefore("@") },
                         "active" to true,
                         "cabangIds" to emptyList<String>(),
                         "addedByEmail" to FIRST_CEO_EMAIL,
+                        "hasSignedIn" to true,
+                        "lastLoginAtMillis" to now,
+                        "linkedUid" to requireUserId(),
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -145,6 +152,39 @@ class WarungRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncSignInProfileIfNeeded(userDoc: WarungUser, googleDisplayName: String): Result<Unit> {
+        val normalized = AccountValidation.normalizeEmail(userDoc.email)
+        val path = "users/$normalized"
+        return try {
+            val uid = requireUserId()
+            val callerEmail = requireVerifiedEmail()
+            if (normalized.isBlank() || normalized != callerEmail || !userDoc.active) {
+                return Result.success(Unit)
+            }
+            val needsSignInMark = !userDoc.hasSignedIn || userDoc.linkedUid != uid || userDoc.lastLoginAtMillis <= 0L
+            val sanitizedGoogleName = AccountValidation.sanitizeGoogleDisplayName(googleDisplayName)
+            val needsNameAutoFill = userDoc.displayName.isBlank() && sanitizedGoogleName.isNotBlank()
+            if (!needsSignInMark && !needsNameAutoFill) return Result.success(Unit)
+
+            val updates = mutableMapOf<String, Any>(
+                "hasSignedIn" to true,
+                "lastLoginAtMillis" to System.currentTimeMillis(),
+                "linkedUid" to uid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (needsNameAutoFill) {
+                updates["displayName"] = sanitizedGoogleName
+            }
+            db.collection("users").document(normalized).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -1533,6 +1573,79 @@ class WarungRepository(
         }
     }
 
+    suspend fun addUsersBatch(
+        rawEmails: String,
+        optionalDisplayName: String,
+        role: UserRole,
+        actorRole: UserRole,
+        cabangIds: List<String> = listOf(DEFAULT_CABANG_ID)
+    ): Result<List<String>> {
+        val path = "users"
+        return try {
+            requireUserId()
+            val callerEmail = requireVerifiedEmail()
+            require(actorRole == UserRole.CEO) { "Hanya CEO yang dapat menambahkan akun." }
+
+            val existingSnap = db.collection("users").get().await()
+            val existingEmails = existingSnap.documents.map { it.id }
+            val validation = AccountValidation.parseAndValidateEmails(rawEmails, existingEmails)
+            val err = validation.firstErrorMessage()
+            if (err != null) {
+                throw IllegalArgumentException(err)
+            }
+
+            val cleanCabangIds = when (role) {
+                UserRole.CEO -> emptyList()
+                UserRole.STAF -> listOf(cabangIds.firstOrNull { it.isNotBlank() } ?: DEFAULT_CABANG_ID)
+                UserRole.OWNER -> cabangIds.filter { it.isNotBlank() }.distinct().ifEmpty { listOf(DEFAULT_CABANG_ID) }
+            }
+            val cleanedName = if (validation.validEmails.size == 1) {
+                optionalDisplayName.trim().take(MAX_USER_DISPLAY_NAME_LENGTH)
+            } else {
+                ""
+            }
+            if (cleanedName.length > MAX_USER_DISPLAY_NAME_LENGTH) {
+                throw IllegalArgumentException("Nama tampilan maksimal $MAX_USER_DISPLAY_NAME_LENGTH karakter.")
+            }
+
+            val batch = db.batch()
+            for (email in validation.validEmails) {
+                val docRef = db.collection("users").document(email)
+                batch.set(
+                    docRef,
+                    mapOf(
+                        "email" to email,
+                        "role" to role.value,
+                        "displayName" to cleanedName,
+                        "active" to true,
+                        "cabangIds" to cleanCabangIds,
+                        "addedByEmail" to callerEmail,
+                        "hasSignedIn" to false,
+                        "lastLoginAtMillis" to 0L,
+                        "linkedUid" to "",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+
+            val branchLabel = if (cleanCabangIds.isEmpty()) "Semua Cabang" else cleanCabangIds.joinToString()
+            val emailSummary = validation.validEmails.joinToString(", ")
+            logActivity(
+                "KELOLA_AKUN",
+                "Tambah ${validation.validEmails.size} akun ($emailSummary) sebagai ${role.label} • Cabang: $branchLabel",
+                actorRole
+            )
+            Result.success(validation.validEmails)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun saveUserRole(
         targetEmail: String,
         displayName: String,
@@ -1541,12 +1654,13 @@ class WarungRepository(
         actorRole: UserRole,
         cabangIds: List<String> = listOf(DEFAULT_CABANG_ID)
     ): Result<Unit> {
-        val cleanedEmail = targetEmail.trim().lowercase()
+        val cleanedEmail = AccountValidation.normalizeEmail(targetEmail)
         val path = "users/$cleanedEmail"
         return try {
             requireUserId()
             val callerEmail = requireVerifiedEmail()
-            require(cleanedEmail.contains("@") && cleanedEmail.contains(".") && cleanedEmail.length in 5..120) {
+            require(actorRole == UserRole.CEO) { "Hanya CEO yang dapat mengelola akun." }
+            require(AccountValidation.isValidEmailFormat(cleanedEmail)) {
                 "Format email Google tidak valid."
             }
             if (cleanedEmail == FIRST_CEO_EMAIL && (role != UserRole.CEO || !active)) {
@@ -1560,9 +1674,25 @@ class WarungRepository(
 
             val docRef = db.collection("users").document(cleanedEmail)
             val snap = docRef.get().await()
-            val cleanName = displayName.trim().take(80).ifBlank { cleanedEmail.substringBefore("@") }
 
             if (snap.exists()) {
+                val nameValidation = AccountValidation.validateDisplayName(displayName)
+                val cleanName = when (nameValidation) {
+                    is DisplayNameValidationResult.Valid -> nameValidation.cleaned
+                    is DisplayNameValidationResult.Invalid -> throw IllegalArgumentException(nameValidation.message)
+                }
+                val existingUser = snap.toObject(WarungUser::class.java)
+                val oldRole = existingUser?.userRole ?: UserRole.STAF
+                val oldActive = existingUser?.active ?: true
+                val oldName = existingUser?.effectiveDisplayName ?: cleanedEmail.substringBefore("@")
+
+                if (oldRole == UserRole.CEO && oldActive && (role != UserRole.CEO || !active)) {
+                    val allUsers = db.collection("users").get().await().toObjects(WarungUser::class.java)
+                    if (AccountValidation.countActiveCeos(allUsers) <= 1) {
+                        throw IllegalArgumentException("CEO terakhir tidak dapat diturunkan atau dinonaktifkan.")
+                    }
+                }
+
                 docRef.update(
                     mapOf(
                         "role" to role.value,
@@ -1572,12 +1702,30 @@ class WarungRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
-                logActivity(
-                    "KELOLA_AKUN",
-                    "Ubah peran $cleanedEmail menjadi ${role.label} (${if (active) "Aktif" else "Nonaktif"}) • Cabang: ${if (cleanCabangIds.isEmpty()) "Semua" else cleanCabangIds.joinToString()}",
-                    actorRole
-                )
+
+                val rawOldName = existingUser?.displayName?.trim().orEmpty()
+                if (rawOldName != cleanName) {
+                    logActivity(
+                        "EDIT_NAMA_AKUN",
+                        "Ubah nama $cleanedEmail: \"${oldName}\" -> \"$cleanName\"",
+                        actorRole
+                    )
+                }
+                if (oldRole != role || oldActive != active) {
+                    logActivity(
+                        "KELOLA_AKUN",
+                        "Ubah akun $cleanedEmail ($cleanName): ${role.label} (${if (active) "Aktif" else "Nonaktif"}) • Cabang: ${if (cleanCabangIds.isEmpty()) "Semua" else cleanCabangIds.joinToString()}",
+                        actorRole
+                    )
+                } else if (rawOldName == cleanName) {
+                    logActivity(
+                        "KELOLA_AKUN",
+                        "Perbarui cabang $cleanedEmail ($cleanName): ${if (cleanCabangIds.isEmpty()) "Semua" else cleanCabangIds.joinToString()}",
+                        actorRole
+                    )
+                }
             } else {
+                val cleanName = displayName.trim().take(MAX_USER_DISPLAY_NAME_LENGTH)
                 docRef.set(
                     mapOf(
                         "email" to cleanedEmail,
@@ -1586,6 +1734,9 @@ class WarungRepository(
                         "active" to active,
                         "cabangIds" to cleanCabangIds,
                         "addedByEmail" to callerEmail,
+                        "hasSignedIn" to false,
+                        "lastLoginAtMillis" to 0L,
+                        "linkedUid" to "",
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -1606,13 +1757,21 @@ class WarungRepository(
     }
 
     suspend fun removeUser(targetEmail: String, actorRole: UserRole): Result<Unit> {
-        val cleaned = targetEmail.trim().lowercase()
+        val cleaned = AccountValidation.normalizeEmail(targetEmail)
         val path = "users/$cleaned"
         return try {
             requireUserId()
+            require(actorRole == UserRole.CEO) { "Hanya CEO yang dapat menghapus akun." }
             require(cleaned != FIRST_CEO_EMAIL) { "Akun CEO utama tidak bisa dihapus." }
+
+            val allUsers = db.collection("users").get().await().toObjects(WarungUser::class.java)
+            val target = allUsers.firstOrNull { AccountValidation.normalizeEmail(it.email) == cleaned }
+            if (target != null && !AccountValidation.canDeleteUser(target, allUsers)) {
+                throw IllegalArgumentException("Satu-satunya CEO terakhir tidak dapat dihapus.")
+            }
+
             db.collection("users").document(cleaned).delete().await()
-            logActivity("KELOLA_AKUN", "Hapus akses akun $cleaned", actorRole)
+            logActivity("KELOLA_AKUN", "Hapus akses akun $cleaned (${target?.effectiveDisplayName ?: cleaned})", actorRole)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

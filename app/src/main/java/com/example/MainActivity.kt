@@ -419,10 +419,15 @@ fun AppNavigation(
 ) {
     val auth = Firebase.auth
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    var authDeniedMessage by remember { mutableStateOf<String?>(null) }
     val user = currentUser
 
     if (user == null) {
-        AuthScreen(onAuthSuccess = {})
+        AuthScreen(
+            initialErrorMessage = authDeniedMessage,
+            onConsumeInitialError = { authDeniedMessage = null },
+            onAuthSuccess = { authDeniedMessage = null }
+        )
     } else {
         val uid = user.uid
         val email = user.email ?: ""
@@ -443,7 +448,10 @@ fun AppNavigation(
                 onConsumeSharedMakolUris = onConsumeSharedMakolUris,
                 onThemeSettingsChanged = onThemeSettingsChanged,
                 onSyncDarkMode = onDarkModeChanged,
-                onLowPowerModeChanged = onLowPowerModeChanged
+                onLowPowerModeChanged = onLowPowerModeChanged,
+                onAccessRevoked = { message ->
+                    authDeniedMessage = message
+                }
             )
         }
     }
@@ -465,7 +473,8 @@ private fun WarungAuthenticatedShell(
     onConsumeSharedMakolUris: () -> Unit = {},
     onThemeSettingsChanged: (AppThemeSettings) -> Unit = {},
     onSyncDarkMode: (Boolean) -> Unit,
-    onLowPowerModeChanged: (Boolean) -> Unit = {}
+    onLowPowerModeChanged: (Boolean) -> Unit = {},
+    onAccessRevoked: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -731,12 +740,19 @@ private fun WarungAuthenticatedShell(
         }
 
         is AccessStatus.Denied -> {
-            AccessDeniedScreen(
-                email = status.email,
-                message = status.message,
-                onRetry = { viewModel.retryAccessCheck() },
-                onSignedOut = {}
-            )
+            LaunchedEffect(status.email, status.message) {
+                com.example.model.ActiveUserDisplayName.clear()
+                NotificationHelper.clearSessionRole(context)
+                onAccessRevoked(status.message)
+                signOut(credentialManager, scope)
+            }
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text("Keluar dari akun...", style = MaterialTheme.typography.titleMedium)
+                }
+            }
         }
 
         is AccessStatus.Error -> {
@@ -1067,6 +1083,7 @@ private fun WarungAuthenticatedShell(
 
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWideScreen = maxWidth >= 600.dp
+                val isCompactLandscape = maxWidth >= 760.dp && maxHeight < 680.dp
                 val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
                 val openDrawerAction: () -> Unit = { scope.launch { drawerState.open() } }
 
@@ -1239,6 +1256,125 @@ private fun WarungAuthenticatedShell(
                     )
                 }
 
+                val collapsibleBranchHeaderRow: @Composable () -> Unit = {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.primary)
+                                .padding(
+                                    horizontal = 16.dp,
+                                    vertical = if (isCompactLandscape) 0.dp else 2.dp
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Box {
+                                Surface(
+                                    onClick = { if (canSwitchBranch) showBranchMenu = true },
+                                    enabled = canSwitchBranch,
+                                    color = PutihBersih.copy(alpha = 0.16f),
+                                    contentColor = PutihBersih,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("header_branch_switcher")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Storefront,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = selectedCabangLabel,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (canSwitchBranch) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.KeyboardArrowDown,
+                                                contentDescription = "Pilih cabang",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = showBranchMenu && canSwitchBranch,
+                                    onDismissRequest = { showBranchMenu = false }
+                                ) {
+                                    if (realRole == UserRole.CEO) {
+                                        DropdownMenuItem(
+                                            text = { Text("Semua Cabang") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Storefront,
+                                                    contentDescription = null
+                                                )
+                                            },
+                                            trailingIcon = if (selectedCabangId == ALL_CABANG_ID) {
+                                                { Icon(Icons.Outlined.Check, contentDescription = null) }
+                                            } else null,
+                                            onClick = {
+                                                viewModel.selectCabang(ALL_CABANG_ID)
+                                                showBranchMenu = false
+                                            },
+                                            modifier = Modifier.testTag("branch_option_all")
+                                        )
+                                        HorizontalDivider()
+                                    }
+                                    switchableBranches.forEach { cabang ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(
+                                                        text = cabang.displayName,
+                                                        fontWeight = if (cabang.effectiveId == selectedCabangId) FontWeight.Bold else FontWeight.Normal
+                                                    )
+                                                    if (!cabang.aktif) {
+                                                        Text(
+                                                            text = "Nonaktif",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.error
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            trailingIcon = if (cabang.effectiveId == selectedCabangId) {
+                                                { Icon(Icons.Outlined.Check, contentDescription = null) }
+                                            } else null,
+                                            onClick = {
+                                                viewModel.selectCabang(cabang.effectiveId)
+                                                showBranchMenu = false
+                                            },
+                                            modifier = Modifier.testTag("branch_option_${cabang.effectiveId}")
+                                        )
+                                    }
+                                }
+                            }
+                            if (realRole == UserRole.CEO && !isStaffModeActive && cabangList.size >= 2) {
+                                TextButton(
+                                    onClick = { showCabangManagerDialog = true },
+                                    modifier = Modifier.testTag("header_manage_branches_button")
+                                ) {
+                                    Text(
+                                        text = "Kelola",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = PutihBersih.copy(alpha = 0.92f)
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(thickness = 2.dp, color = palette.goldAccent)
+                    }
+                }
+
                 val mainScaffoldContent: @Composable () -> Unit = {
                 Scaffold(
                     containerColor = if (isBerandaRoute || isKasirRoute) berandaWaveColors.screenBg else MaterialTheme.colorScheme.background,
@@ -1387,117 +1523,6 @@ private fun WarungAuthenticatedShell(
                                     }
                                 }
                             )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.primary)
-                                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Box {
-                                    Surface(
-                                        onClick = { if (canSwitchBranch) showBranchMenu = true },
-                                        enabled = canSwitchBranch,
-                                        color = PutihBersih.copy(alpha = 0.16f),
-                                        contentColor = PutihBersih,
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("header_branch_switcher")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Storefront,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Text(
-                                                text = selectedCabangLabel,
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            if (canSwitchBranch) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                                                    contentDescription = "Pilih cabang",
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = showBranchMenu && canSwitchBranch,
-                                        onDismissRequest = { showBranchMenu = false }
-                                    ) {
-                                        if (realRole == UserRole.CEO) {
-                                            DropdownMenuItem(
-                                                text = { Text("Semua Cabang") },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.Storefront,
-                                                        contentDescription = null
-                                                    )
-                                                },
-                                                trailingIcon = if (selectedCabangId == ALL_CABANG_ID) {
-                                                    { Icon(Icons.Outlined.Check, contentDescription = null) }
-                                                } else null,
-                                                onClick = {
-                                                    viewModel.selectCabang(ALL_CABANG_ID)
-                                                    showBranchMenu = false
-                                                },
-                                                modifier = Modifier.testTag("branch_option_all")
-                                            )
-                                            HorizontalDivider()
-                                        }
-                                        switchableBranches.forEach { cabang ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Column {
-                                                        Text(
-                                                            text = cabang.displayName,
-                                                            fontWeight = if (cabang.effectiveId == selectedCabangId) FontWeight.Bold else FontWeight.Normal
-                                                        )
-                                                        if (!cabang.aktif) {
-                                                            Text(
-                                                                text = "Nonaktif",
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.error
-                                                            )
-                                                        }
-                                                    }
-                                                },
-                                                trailingIcon = if (cabang.effectiveId == selectedCabangId) {
-                                                    { Icon(Icons.Outlined.Check, contentDescription = null) }
-                                                } else null,
-                                                onClick = {
-                                                    viewModel.selectCabang(cabang.effectiveId)
-                                                    showBranchMenu = false
-                                                },
-                                                modifier = Modifier.testTag("branch_option_${cabang.effectiveId}")
-                                            )
-                                        }
-                                    }
-                                }
-                                if (realRole == UserRole.CEO && !isStaffModeActive && cabangList.size >= 2) {
-                                    TextButton(
-                                        onClick = { showCabangManagerDialog = true },
-                                        modifier = Modifier.testTag("header_manage_branches_button")
-                                    ) {
-                                        Text(
-                                            text = "Kelola",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = PutihBersih.copy(alpha = 0.92f)
-                                        )
-                                    }
-                                }
-                            }
-                            HorizontalDivider(thickness = 2.dp, color = palette.goldAccent)
                         }
                         }
                     },
@@ -1631,6 +1656,7 @@ private fun WarungAuthenticatedShell(
                             }
                         }
 
+                        val shellMainContentBox: @Composable () -> Unit = {
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.TopCenter
@@ -1903,6 +1929,7 @@ private fun WarungAuthenticatedShell(
                                                 selectedCabangId = selectedCabangId,
                                                 selectedBranchLabel = selectedCabangLabel,
                                                 menuCabangOverrides = menuCabangOverrides,
+                                                menuCosts = if (!isStaffModeActive && (realRole == UserRole.CEO || realRole == UserRole.OWNER)) menuCosts else emptyMap(),
                                                 isMenuSaving = isPosSaving,
                                                 onQuickUpdateMenu = if (!isStaffModeActive && (realRole == UserRole.CEO || realRole == UserRole.OWNER)) {
                                                     { targetMenu, newName, newSellPrice, onDone ->
@@ -1911,6 +1938,24 @@ private fun WarungAuthenticatedShell(
                                                             newName = newName,
                                                             newSellPrice = newSellPrice,
                                                             cabangId = selectedCabangId,
+                                                            branchLabel = selectedCabangLabel,
+                                                            oldCostPrice = menuCosts[targetMenu.id] ?: 0L,
+                                                            branchOverride = menuCabangOverrides[targetMenu.id],
+                                                            onSuccess = onDone
+                                                        )
+                                                    }
+                                                } else null,
+                                                onQuickUpdateMenuDetailed = if (!isStaffModeActive && (realRole == UserRole.CEO || realRole == UserRole.OWNER)) {
+                                                    { targetMenu, newName, newSellPrice, newCostPrice, applyToBranchOnly, onDone ->
+                                                        posViewModel.quickUpdateMenuNameAndPrice(
+                                                            menu = targetMenu,
+                                                            newName = newName,
+                                                            newSellPrice = newSellPrice,
+                                                            newCostPrice = newCostPrice,
+                                                            applyToBranchOnly = applyToBranchOnly,
+                                                            cabangId = selectedCabangId,
+                                                            branchLabel = selectedCabangLabel,
+                                                            oldCostPrice = menuCosts[targetMenu.id] ?: 0L,
                                                             branchOverride = menuCabangOverrides[targetMenu.id],
                                                             onSuccess = onDone
                                                         )
@@ -2100,6 +2145,26 @@ private fun WarungAuthenticatedShell(
                                                     onOpenDrawer = if (isWideScreen && !hideShellBars) null else openDrawerAction,
                                                     topSellerMenuIds = kasirTopThreeIds,
                                                     soldQtyByMenuId = kasirSoldQtyMap,
+                                                    menuCosts = if (!isStaffModeActive && (realRole == UserRole.CEO || realRole == UserRole.OWNER)) menuCosts else emptyMap(),
+                                                    branchOverrideByMenuId = menuCabangOverrides,
+                                                    isAllCabangSelected = isAllCabangSelected,
+                                                    isMenuSaving = isPosSaving,
+                                                    onQuickUpdateMenuDetailed = if (!isStaffModeActive && (realRole == UserRole.CEO || realRole == UserRole.OWNER)) {
+                                                        { targetMenu, newName, newSellPrice, newCostPrice, applyToBranchOnly, onDone ->
+                                                            posViewModel.quickUpdateMenuNameAndPrice(
+                                                                menu = targetMenu,
+                                                                newName = newName,
+                                                                newSellPrice = newSellPrice,
+                                                                newCostPrice = newCostPrice,
+                                                                applyToBranchOnly = applyToBranchOnly,
+                                                                cabangId = selectedCabangId,
+                                                                branchLabel = selectedCabangLabel,
+                                                                oldCostPrice = menuCosts[targetMenu.id] ?: 0L,
+                                                                branchOverride = menuCabangOverrides[targetMenu.id],
+                                                                onSuccess = onDone
+                                                            )
+                                                        }
+                                                    } else null,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }
@@ -2882,6 +2947,19 @@ private fun WarungAuthenticatedShell(
                                 }
                             }
                         }
+                        }
+                        if (!hideShellBars && !isBerandaRoute && !isKasirRoute) {
+                            com.example.ui.components.CollapsingHeaderLayout(
+                                modifier = Modifier.fillMaxSize(),
+                                pinnedContent = {},
+                                collapsibleContent = collapsibleBranchHeaderRow,
+                                resetKey = currentRoute
+                            ) {
+                                shellMainContentBox()
+                            }
+                        } else {
+                            shellMainContentBox()
+                        }
                     }
                 }
                 }
@@ -2891,7 +2969,11 @@ private fun WarungAuthenticatedShell(
                     gesturesEnabled = !hideShellBars,
                     drawerContent = drawerContentBlock
                 ) {
-                    mainScaffoldContent()
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.example.ui.components.LocalCompactLandscape provides isCompactLandscape
+                    ) {
+                        mainScaffoldContent()
+                    }
                 }
             }
 
@@ -2961,7 +3043,9 @@ private fun WarungAuthenticatedShell(
 
             if (showAccessSheet && !isStaffModeActive) {
                 AccessManagerSheet(
-                    currentUserName = currentUserName,
+                    currentUserName = status.currentUser.displayName.ifBlank {
+                        currentUserName.ifBlank { currentUserEmail.substringBefore("@") }
+                    },
                     currentUserEmail = currentUserEmail,
                     currentRole = realRole,
                     users = users,
@@ -2975,6 +3059,7 @@ private fun WarungAuthenticatedShell(
                     onRemoveUser = viewModel::removeUser,
                     onSignOut = {
                         showAccessSheet = false
+                        com.example.model.ActiveUserDisplayName.clear()
                         NotificationHelper.clearSessionRole(context)
                         signOut(credentialManager, scope)
                     },
@@ -3034,6 +3119,7 @@ private fun WarungAuthenticatedShell(
                     } else null,
                     bonBankSummary = "${bonBankSettings.bankName} • ${bonBankSettings.accountNumber} • a/n ${bonBankSettings.accountOwner} • ${if (bonBankSettings.hasOwnerSignature) "TTD siap" else "Belum ada TTD"}",
                     cabangList = cabangList,
+                    defaultCabangId = selectedCabangId,
                     onOpenCabangManager = if (realRole == UserRole.CEO) {
                         {
                             showAccessSheet = false
@@ -3047,6 +3133,15 @@ private fun WarungAuthenticatedShell(
                             role = targetRole,
                             active = active,
                             cabangIds = cIds
+                        )
+                    },
+                    onAddUsersBatch = { rawEmails, optionalName, targetRole, cIds, onResult ->
+                        viewModel.addUsersBatch(
+                            rawEmails = rawEmails,
+                            optionalDisplayName = optionalName,
+                            role = targetRole,
+                            cabangIds = cIds,
+                            onResult = onResult
                         )
                     },
                     onDismiss = { showAccessSheet = false }

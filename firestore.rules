@@ -133,6 +133,7 @@ service cloud.firestore {
 
     function isValidUserDoc(data, emailId) {
       return emailId is string &&
+             emailId == emailId.lower() &&
              emailId.size() >= 5 &&
              emailId.size() <= 120 &&
              emailId.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
@@ -142,6 +143,9 @@ service cloud.firestore {
              data.displayName.size() <= 80 &&
              data.active is bool &&
              (!('cabangIds' in data) || (data.cabangIds is list && data.cabangIds.size() <= 20)) &&
+             (!('hasSignedIn' in data) || data.hasSignedIn is bool) &&
+             (!('lastLoginAtMillis' in data) || data.lastLoginAtMillis is int) &&
+             (!('linkedUid' in data) || (data.linkedUid is string && data.linkedUid.size() <= 128)) &&
              data.addedByEmail is string;
     }
 
@@ -606,12 +610,32 @@ service cloud.firestore {
                        isValidUserDoc(incoming(), userEmailId) &&
                        incoming().createdAt is timestamp &&
                        incoming().updatedAt is timestamp;
-      allow update: if activeRole() == 'CEO' &&
-                       isValidUserDoc(incoming(), userEmailId) &&
-                       incoming().email == existing().email &&
-                       incoming().createdAt == existing().createdAt &&
-                       (userEmailId != 'rizkirahimullah03@gmail.com' || (incoming().role == 'CEO' && incoming().active == true)) &&
-                       incoming().updatedAt is timestamp;
+      allow update: if (
+        activeRole() == 'CEO' &&
+        isValidUserDoc(incoming(), userEmailId) &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        (userEmailId != 'rizkirahimullah03@gmail.com' || (incoming().role == 'CEO' && incoming().active == true)) &&
+        incoming().updatedAt is timestamp
+      ) || (
+        isVerifiedUser() &&
+        userEmail() == userEmailId &&
+        existing().active == true &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'hasSignedIn', 'lastLoginAtMillis', 'linkedUid', 'updatedAt']) &&
+        incoming().email == existing().email &&
+        incoming().role == existing().role &&
+        incoming().active == existing().active &&
+        incoming().addedByEmail == existing().addedByEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt is timestamp &&
+        (!('hasSignedIn' in incoming()) || incoming().hasSignedIn == true) &&
+        (!('lastLoginAtMillis' in incoming()) || incoming().lastLoginAtMillis is int) &&
+        (!('linkedUid' in incoming()) || incoming().linkedUid == request.auth.uid) &&
+        (
+          incoming().displayName == existing().displayName ||
+          (existing().displayName == '' && incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 40)
+        )
+      );
       allow delete: if activeRole() == 'CEO' && userEmailId != 'rizkirahimullah03@gmail.com';
     }
 

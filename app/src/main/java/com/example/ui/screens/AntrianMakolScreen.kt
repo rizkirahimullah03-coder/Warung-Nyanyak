@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -81,6 +83,8 @@ import com.example.model.MakolPlatformBalanceRow
 import com.example.model.MakolPlatformKey
 import com.example.model.MakolQueueOrder
 import com.example.model.UserRole
+import com.example.ui.components.CollapsingHeaderLayout
+import com.example.ui.components.LocalCompactLandscape
 import com.example.ui.components.ModernAccent
 import com.example.ui.components.ModernEmptyCard
 import com.example.ui.components.ModernIconBadge
@@ -154,123 +158,11 @@ fun AntrianMakolContent(
         )
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(waveColors.screenBg)
-    ) {
+    val compact = LocalCompactLandscape.current
+    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+
+    val listBody: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxSize()) {
-            if (!embeddedInKasir) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(headerGradient)
-                        .statusBarsPadding()
-                        .padding(start = if (onOpenDrawer != null) 4.dp else 14.dp, end = 14.dp, top = 8.dp, bottom = 10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (onOpenDrawer != null) {
-                                androidx.compose.material3.IconButton(
-                                    onClick = onOpenDrawer,
-                                    modifier = Modifier.testTag("makol_open_drawer_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Menu,
-                                        contentDescription = "Buka menu samping",
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = PutihBersih,
-                                border = BorderStroke(1.dp, NyanyakPalette.SoftGold.copy(alpha = 0.7f)),
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_warung_logo_nyanyak),
-                                    contentDescription = "Logo Warung Nyanyak",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(3.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Antrian Makol",
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    ),
-                                    color = PutihBersih,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (branchName.isNotBlank()) {
-                                    Text(
-                                        text = branchName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = PutihBersih.copy(alpha = 0.88f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = onToggleSound,
-                                modifier = Modifier.testTag("makol_toggle_sound_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (soundEnabled) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
-                                    contentDescription = if (soundEnabled) "Matikan bunyi pesanan baru" else "Aktifkan bunyi pesanan baru",
-                                    tint = PutihBersih,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = onPickScreenshots,
-                                modifier = Modifier.testTag("makol_header_screenshot_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.PhotoLibrary,
-                                    contentDescription = "Tambah dari Screenshot",
-                                    tint = PutihBersih,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            if (canManageFees) {
-                                IconButton(
-                                    onClick = onOpenFeeSettings,
-                                    modifier = Modifier.testTag("makol_fee_settings_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Tune,
-                                        contentDescription = "Atur Potongan Platform",
-                                        tint = PutihBersih,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
             if (isScanningScreenshot) {
                 Surface(
                     color = palette.goldContainer,
@@ -292,12 +184,18 @@ fun AntrianMakolContent(
             }
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .testTag("makol_queue_list"),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(
+                    start = if (compact) 10.dp else 12.dp,
+                    end = if (compact) 10.dp else 12.dp,
+                    top = if (compact) 8.dp else 10.dp,
+                    bottom = 96.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)
             ) {
                 // Tombol cepat screenshot + pengaturan saat tertanam di tab Kasir
                 if (embeddedInKasir) {
@@ -399,6 +297,156 @@ fun AntrianMakolContent(
                     }
                 }
             }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(waveColors.screenBg)
+    ) {
+        if (embeddedInKasir) {
+            listBody()
+        } else {
+            CollapsingHeaderLayout(
+                pinnedContent = {
+                    // Baris tipis tetap menempel: menu samping + judul Antrian Makol + aksi utama
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(waveColors.headerTop)
+                            .statusBarsPadding()
+                            .padding(
+                                start = if (onOpenDrawer != null) 4.dp else 14.dp,
+                                end = 8.dp,
+                                top = if (compact) 2.dp else 4.dp,
+                                bottom = if (compact) 2.dp else 4.dp
+                            )
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (onOpenDrawer != null) {
+                                    IconButton(
+                                        onClick = onOpenDrawer,
+                                        modifier = Modifier.testTag("makol_open_drawer_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Menu,
+                                            contentDescription = "Buka menu samping",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Antrian Makol",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = if (compact) 16.sp else 17.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = PutihBersih,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = onToggleSound,
+                                    modifier = Modifier.testTag("makol_toggle_sound_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (soundEnabled) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
+                                        contentDescription = if (soundEnabled) "Matikan bunyi pesanan baru" else "Aktifkan bunyi pesanan baru",
+                                        tint = PutihBersih,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onPickScreenshots,
+                                    modifier = Modifier.testTag("makol_header_screenshot_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PhotoLibrary,
+                                        contentDescription = "Tambah dari Screenshot",
+                                        tint = PutihBersih,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                                if (canManageFees) {
+                                    IconButton(
+                                        onClick = onOpenFeeSettings,
+                                        modifier = Modifier.testTag("makol_fee_settings_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Tune,
+                                            contentDescription = "Atur Potongan Platform",
+                                            tint = PutihBersih,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                collapsibleContent = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(headerGradient)
+                            .padding(
+                                horizontal = 14.dp,
+                                vertical = if (compact) 6.dp else 10.dp
+                            )
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = PutihBersih,
+                                border = BorderStroke(1.dp, NyanyakPalette.SoftGold.copy(alpha = 0.7f)),
+                                modifier = Modifier.size(if (compact) 32.dp else 38.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_warung_logo_nyanyak),
+                                    contentDescription = "Logo Warung Nyanyak",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(3.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = if (branchName.isNotBlank()) branchName else "Antrian Pesanan Online",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = PutihBersih,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${orders.size} pesanan hari ini • ${userRole.label}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PutihBersih.copy(alpha = 0.88f),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                },
+                content = listBody
+            )
         }
 
         ExtendedFloatingActionButton(

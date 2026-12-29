@@ -211,11 +211,21 @@ fun MenuProdukScreen(
     }
     val remainingMenus = (filteredMenus.size - pageMenus.size).coerceAtLeast(0)
 
+    val menuListState = androidx.compose.runtime.saveable.rememberSaveable(
+        saver = androidx.compose.foundation.lazy.LazyListState.Saver
+    ) { androidx.compose.foundation.lazy.LazyListState() }
+    val isCompactLandscape = com.example.ui.components.LocalCompactLandscape.current
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
+            state = menuListState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = if (isCompactLandscape) 8.dp else 12.dp,
+                end = 16.dp,
+                bottom = 96.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 12.dp)
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

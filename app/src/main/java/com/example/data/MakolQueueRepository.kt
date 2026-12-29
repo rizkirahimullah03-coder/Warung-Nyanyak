@@ -58,10 +58,8 @@ class MakolQueueRepository(
     }
 
     private fun currentDisplayName(): String {
-        val user = auth.currentUser ?: return "Pengguna"
-        return user.displayName?.trim()?.takeIf { it.isNotBlank() }
-            ?: user.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
-            ?: "Pengguna"
+        val user = auth.currentUser
+        return com.example.model.ActiveUserDisplayName.resolve(user?.email, user?.displayName)
     }
 
     private fun unwrapAndThrowFirestore(

@@ -28,8 +28,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -108,7 +108,9 @@ import com.example.ui.components.BerandaGradientHeaderContent
 import com.example.ui.components.BerandaHeaderState
 import com.example.ui.components.BerandaMenuGridCard
 import com.example.ui.components.BukaKasirBannerCard
+import com.example.ui.components.CollapsingHeaderLayout
 import com.example.ui.components.HiddenBalanceText
+import com.example.ui.components.LocalCompactLandscape
 import com.example.ui.components.MASKED_RUPIAH
 import com.example.ui.components.MenuQuickEditDialog
 import com.example.ui.components.MenuTerlarisEmptyCard
@@ -181,15 +183,30 @@ fun BerandaScreen(
     selectedCabangId: String = ALL_CABANG_ID,
     selectedBranchLabel: String = "",
     menuCabangOverrides: Map<String, MenuCabangOverride> = emptyMap(),
+    menuCosts: Map<String, Long> = emptyMap(),
     isMenuSaving: Boolean = false,
     onQuickUpdateMenu: ((menu: MenuItem, newName: String, newSellPrice: Long, onDone: () -> Unit) -> Unit)? = null,
+    onQuickUpdateMenuDetailed: ((menu: MenuItem, newName: String, newSellPrice: Long, newCostPrice: Long?, applyToBranchOnly: Boolean, onDone: () -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uiPrefs = remember(context) {
+        context.getSharedPreferences("warung_ui_prefs", android.content.Context.MODE_PRIVATE)
+    }
     var labaBreakdownExpanded by remember { mutableStateOf(false) }
     var bestSellerPeriod by remember { mutableStateOf(BestSellerPeriod.HARI_INI) }
-    var menuTerlarisExpanded by rememberSaveable { mutableStateOf(true) }
+    var menuTerlarisExpanded by remember {
+        mutableStateOf(uiPrefs.getBoolean("menu_terlaris_expanded", true))
+    }
+    val setMenuTerlarisExpanded: (Boolean) -> Unit = { expanded ->
+        menuTerlarisExpanded = expanded
+        uiPrefs.edit().putBoolean("menu_terlaris_expanded", expanded).apply()
+    }
     var quickEditMenuTarget by remember { mutableStateOf<MenuItem?>(null) }
+    val canQuickEditMenu = userRole != UserRole.STAF &&
+        (onQuickUpdateMenuDetailed != null || onQuickUpdateMenu != null)
+    val isCompactLandscape = LocalCompactLandscape.current
     val waveColors = rememberWaveCardColors(palette.isDark)
     val isStaf = userRole == UserRole.STAF
     val effectiveBestSellerPeriod = if (isStaf) BestSellerPeriod.HARI_INI else bestSellerPeriod
@@ -216,7 +233,15 @@ fun BerandaScreen(
             isAllCabangSelected = isAllCabangSelected
         )
     }
-    val listState = rememberLazyListState()
+    val collapsedMenuSummary = remember(menuRankingRows) {
+        val top = menuRankingRows.firstOrNull()
+        if (top != null && top.qtySold > 0) {
+            "#1 ${top.menu.name} • ${top.qtySold} terjual"
+        } else {
+            "Belum ada penjualan"
+        }
+    }
+    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val headerScrollOffsetPx by remember {
         derivedStateOf {
             if (listState.firstVisibleItemIndex == 0) {
@@ -242,31 +267,9 @@ fun BerandaScreen(
     ) {
         val isWideTabletLayout = maxWidth >= 760.dp
 
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Pada layar lebar (tablet), tampilkan header penuh di atas seperti referensi 2-kolom
-            if (isWideTabletLayout && headerState != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    waveColors.headerTop,
-                                    waveColors.headerMid,
-                                    waveColors.headerBottom
-                                )
-                            )
-                        )
-                        .padding(horizontal = 20.dp, vertical = 6.dp)
-                ) {
-                    BerandaGradientHeaderContent(state = headerState)
-                }
-            }
-
+        val renderBodyRow: @Composable (Modifier) -> Unit = { rowModifier ->
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                modifier = rowModifier.fillMaxWidth()
             ) {
                 Box(
                     modifier = Modifier
@@ -309,10 +312,10 @@ fun BerandaScreen(
                         contentPadding = PaddingValues(
                             start = if (isWideTabletLayout) 20.dp else 16.dp,
                             end = if (isWideTabletLayout) 12.dp else 16.dp,
-                            top = if (!isWideTabletLayout && headerState != null) 0.dp else 12.dp,
-                            bottom = 16.dp
+                            top = if (!isWideTabletLayout && headerState != null) 0.dp else if (isCompactLandscape) 8.dp else 12.dp,
+                            bottom = if (isWideTabletLayout) 24.dp else 96.dp
                         ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 10.dp else 12.dp)
                     ) {
                         if (!isWideTabletLayout && headerState != null) {
                             item(key = "beranda_gradient_header") {
@@ -814,7 +817,8 @@ fun BerandaScreen(
                 branchLabel = selectedBranchLabel,
                 totalMenuCount = menus.size,
                 isExpanded = menuTerlarisExpanded,
-                onToggleExpanded = { menuTerlarisExpanded = !menuTerlarisExpanded },
+                collapsedSummary = collapsedMenuSummary,
+                onToggleExpanded = { setMenuTerlarisExpanded(!menuTerlarisExpanded) },
                 onSelectPeriod = { if (!isStaf) bestSellerPeriod = it }
             )
         }
@@ -842,7 +846,7 @@ fun BerandaScreen(
                             androidx.compose.runtime.key(row.menu.id) {
                                 MenuTerlarisRowCard(
                                     row = row,
-                                    onEditMenu = if (!isStaf && onQuickUpdateMenu != null) {
+                                    onEditMenu = if (canQuickEditMenu) {
                                         { quickEditMenuTarget = row.menu }
                                     } else {
                                         null
@@ -852,7 +856,7 @@ fun BerandaScreen(
                         }
                     }
                     MenuTerlarisPullUpHandle(
-                        onCollapse = { menuTerlarisExpanded = false }
+                        onCollapse = { setMenuTerlarisExpanded(false) }
                     )
                 }
             }
@@ -1044,21 +1048,72 @@ fun BerandaScreen(
         }
         }
         }
+        if (isWideTabletLayout && headerState != null) {
+            CollapsingHeaderLayout(
+                modifier = Modifier.fillMaxSize(),
+                pinnedContent = {},
+                collapsibleContent = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        waveColors.headerTop,
+                                        waveColors.headerMid,
+                                        waveColors.headerBottom
+                                    )
+                                )
+                            )
+                            .padding(
+                                horizontal = 20.dp,
+                                vertical = if (isCompactLandscape) 2.dp else 6.dp
+                            )
+                    ) {
+                        BerandaGradientHeaderContent(state = headerState)
+                    }
+                },
+                resetKey = "beranda_tablet"
+            ) {
+                renderBodyRow(Modifier.fillMaxSize())
+            }
+        } else {
+            renderBodyRow(Modifier.fillMaxSize())
+        }
     }
 
     val editingTarget = quickEditMenuTarget
-    if (!isStaf && onQuickUpdateMenu != null && editingTarget != null) {
+    if (canQuickEditMenu && editingTarget != null) {
         val hasBranchPriceOv = !isAllCabangSelected && (menuCabangOverrides[editingTarget.id]?.sellPriceOverride ?: 0L) > 0L
+        val canScopeBranch = !isAllCabangSelected && selectedBranchLabel.isNotBlank() && onQuickUpdateMenuDetailed != null
         MenuQuickEditDialog(
             menu = editingTarget,
+            initialCostPrice = menuCosts[editingTarget.id] ?: 0L,
+            allMenus = menus,
             isSaving = isMenuSaving,
             branchLabel = selectedBranchLabel,
             hasBranchPriceOverride = hasBranchPriceOv,
+            canSelectBranchScope = canScopeBranch,
             onDismiss = { quickEditMenuTarget = null },
             onSave = { newName, newSellPrice ->
-                onQuickUpdateMenu(editingTarget, newName, newSellPrice) {
-                    quickEditMenuTarget = null
+                if (onQuickUpdateMenuDetailed != null) {
+                    onQuickUpdateMenuDetailed(editingTarget, newName, newSellPrice, menuCosts[editingTarget.id], false) {
+                        quickEditMenuTarget = null
+                    }
+                } else {
+                    onQuickUpdateMenu?.invoke(editingTarget, newName, newSellPrice) {
+                        quickEditMenuTarget = null
+                    }
                 }
+            },
+            onSaveDetailed = if (onQuickUpdateMenuDetailed != null) {
+                { newName, newSellPrice, newCostPrice, applyToBranchOnly ->
+                    onQuickUpdateMenuDetailed(editingTarget, newName, newSellPrice, newCostPrice, applyToBranchOnly) {
+                        quickEditMenuTarget = null
+                    }
+                }
+            } else {
+                null
             }
         )
     }

@@ -40,8 +40,10 @@ class OperationsRepository(
 ) {
     private fun uid(): String = auth.currentUser?.uid ?: throw IllegalStateException("Silakan login terlebih dahulu.")
     private fun email(): String = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
-    private fun displayName(): String =
-        auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: email().substringBefore("@")
+    private fun displayName(): String {
+        val user = auth.currentUser
+        return com.example.model.ActiveUserDisplayName.resolve(user?.email, user?.displayName)
+    }
 
     private fun cleanCabang(cabangId: String): String =
         if (cabangId == ALL_CABANG_ID || cabangId.isBlank()) DEFAULT_CABANG_ID else cabangId.trim()

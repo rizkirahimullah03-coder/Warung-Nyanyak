@@ -12,11 +12,17 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import com.example.model.KitchenTicket
+import com.example.ui.screens.DapurSection
 import com.example.model.ALL_CABANG_ID
 import com.example.model.MakolOrderItemLine
 import com.example.model.MakolOrderStatus
@@ -348,12 +354,14 @@ class MenuRankingAnalyticsTest {
             }
         }
 
-        composeRule.onNodeWithText("Harga khusus cabang Cabang Barat akan ikut diperbarui.").assertIsDisplayed()
+        composeRule.onNodeWithText("Harga khusus disimpan untuk Cabang Barat. Perubahan nama berlaku untuk semua cabang.")
+            .performScrollTo()
+            .assertIsDisplayed()
 
         // Blank name rejected
         composeRule.onNodeWithTag("quick_edit_menu_name_input").performTextClearance()
         composeRule.onNodeWithTag("quick_edit_menu_save_button").performClick()
-        composeRule.onNodeWithTag("quick_edit_menu_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_edit_menu_error").performScrollTo().assertIsDisplayed()
         assertEquals(null, savedName)
 
         // Valid edit saved
@@ -364,6 +372,179 @@ class MenuRankingAnalyticsTest {
 
         assertEquals("Ayam Geprek Keju", savedName)
         assertEquals(22_000L, savedPrice)
+    }
+
+    @Test
+    fun menuQuickEditDialog_rejectsDuplicateNameInSameCategoryAndInvalidPrices_andSupportsBranchScope() {
+        var savedName: String? = null
+        var savedSell: Long? = null
+        var savedCost: Long? = null
+        var savedBranchOnly: Boolean? = null
+
+        val target = MenuItem(id = "m1", name = "Ayam Geprek", category = "Makanan", sellPrice = 18_000L)
+        val sameCatDuplicate = MenuItem(id = "m2", name = "Ayam Bakar", category = "Makanan", sellPrice = 20_000L)
+        val otherCatSameName = MenuItem(id = "m3", name = "Es Teh", category = "Minuman", sellPrice = 5_000L)
+
+        composeRule.setContent {
+            KasWarungTheme {
+                MenuQuickEditDialog(
+                    menu = target,
+                    initialCostPrice = 10_000L,
+                    allMenus = listOf(target, sameCatDuplicate, otherCatSameName),
+                    branchLabel = "Cabang Timur",
+                    canSelectBranchScope = true,
+                    onDismiss = {},
+                    onSave = { _, _ -> },
+                    onSaveDetailed = { n, s, c, branchOnly ->
+                        savedName = n
+                        savedSell = s
+                        savedCost = c
+                        savedBranchOnly = branchOnly
+                    }
+                )
+            }
+        }
+
+        // Duplicate name in same category rejected (case-insensitive)
+        composeRule.onNodeWithTag("quick_edit_menu_name_input").performTextClearance()
+        composeRule.onNodeWithTag("quick_edit_menu_name_input").performTextInput("ayam bakar")
+        composeRule.onNodeWithTag("quick_edit_menu_save_button").performClick()
+        composeRule.onNodeWithTag("quick_edit_menu_error").performScrollTo().assertIsDisplayed()
+        assertEquals(null, savedName)
+
+        // Same name in different category allowed, check sell price == 0 rejected
+        composeRule.onNodeWithTag("quick_edit_menu_name_input").performTextClearance()
+        composeRule.onNodeWithTag("quick_edit_menu_name_input").performTextInput("Es Teh")
+        composeRule.onNodeWithTag("quick_edit_menu_price_input").performTextClearance()
+        composeRule.onNodeWithTag("quick_edit_menu_price_input").performTextInput("0")
+        composeRule.onNodeWithTag("quick_edit_menu_save_button").performClick()
+        composeRule.onNodeWithTag("quick_edit_menu_error").performScrollTo().assertIsDisplayed()
+        assertEquals(null, savedName)
+
+        // Cost price == 0 rejected
+        composeRule.onNodeWithTag("quick_edit_menu_price_input").performTextClearance()
+        composeRule.onNodeWithTag("quick_edit_menu_price_input").performTextInput("25000")
+        composeRule.onNodeWithTag("quick_edit_menu_cost_input").performTextClearance()
+        composeRule.onNodeWithTag("quick_edit_menu_cost_input").performTextInput("0")
+        composeRule.onNodeWithTag("quick_edit_menu_save_button").performClick()
+        composeRule.onNodeWithTag("quick_edit_menu_error").performScrollTo().assertIsDisplayed()
+        assertEquals(null, savedName)
+
+        // Choose branch-only scope and save valid sell + cost price
+        composeRule.onNodeWithTag("quick_edit_scope_branch").performClick()
+        composeRule.onNodeWithTag("quick_edit_menu_cost_input").performTextClearance()
+        composeRule.onNodeWithTag("quick_edit_menu_cost_input").performTextInput("12000")
+        composeRule.onNodeWithTag("quick_edit_menu_save_button").performClick()
+
+        assertEquals("Es Teh", savedName)
+        assertEquals(25_000L, savedSell)
+        assertEquals(12_000L, savedCost)
+        assertEquals(true, savedBranchOnly)
+    }
+
+    @Test
+    fun menuTerlarisHeader_collapsedSummaryDisplaysTopMenuAndZeroFallback() {
+        composeRule.setContent {
+            KasWarungTheme {
+                Column {
+                    MenuTerlarisHeader(
+                        selectedPeriod = BestSellerPeriod.HARI_INI,
+                        isStaf = false,
+                        branchLabel = "Cabang Pusat",
+                        totalMenuCount = menus.size,
+                        isExpanded = false,
+                        collapsedSummary = "#1 Ayam Geprek • 5 terjual",
+                        onToggleExpanded = {},
+                        onSelectPeriod = {}
+                    )
+                    MenuTerlarisHeader(
+                        selectedPeriod = BestSellerPeriod.HARI_INI,
+                        isStaf = false,
+                        branchLabel = "Cabang Pusat",
+                        totalMenuCount = 0,
+                        isExpanded = false,
+                        collapsedSummary = "Belum ada penjualan",
+                        onToggleExpanded = {},
+                        onSelectPeriod = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("#1 Ayam Geprek • 5 terjual").assertIsDisplayed()
+        composeRule.onNodeWithText("Belum ada penjualan").assertIsDisplayed()
+    }
+
+    @Test
+    fun menuTerlarisRow_longPressTriggersEditCallback() {
+        var edited = false
+        val sampleRow = MenuRankingAnalytics.computeRanking(
+            menus = menus,
+            salesOrders = emptyList(),
+            makolOrders = emptyList(),
+            period = BestSellerPeriod.HARI_INI,
+            todayDateKey = "2026-12-27",
+            selectedCabangId = "c1",
+            isAllCabangSelected = false
+        ).first()
+
+        composeRule.setContent {
+            KasWarungTheme {
+                MenuTerlarisRowCard(
+                    row = sampleRow,
+                    onEditMenu = { edited = true }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("menu_terlaris_row_${sampleRow.menu.id}")
+            .performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        assertTrue(edited)
+    }
+
+    @Test
+    fun dapurSection_usesSingleLazyColumnContainingFiltersAndTickets() {
+        val tickets = listOf(
+            KitchenTicket(id = "t1", queueNumber = "A01", status = "MENUNGGU", orderType = "MAKAN_DI_TEMPAT"),
+            KitchenTicket(id = "t2", queueNumber = "A02", status = "DIMASAK", orderType = "BUNGKUS")
+        )
+        composeRule.setContent {
+            KasWarungTheme {
+                DapurSection(
+                    tickets = tickets,
+                    onAdvanceStatus = { _, _ -> },
+                    onPrintTicket = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("dapur_ticket_list").assertIsDisplayed()
+        composeRule.onNodeWithText("Antrian Dapur").assertIsDisplayed()
+        composeRule.onNodeWithTag("dapur_ticket_list").performScrollToNode(hasTestTag("dapur_ticket_A01"))
+        composeRule.onNodeWithText("A01").assertIsDisplayed()
+    }
+
+    @Test
+    fun historicalSalesOrderSnapshot_isImmutableWhenMenuNameOrPriceChanges() {
+        val originalMenu = MenuItem(id = "m1", name = "Ayam Geprek", sellPrice = 18_000L)
+        val recordedOrder = salesOrder(
+            id = "s_hist",
+            cabangId = "c1",
+            dateKey = "2026-12-27",
+            status = OrderStatus.PAID,
+            items = listOf(OrderItemLine(menuId = originalMenu.id, menuName = originalMenu.name, qty = 2, unitSellPrice = originalMenu.sellPrice))
+        )
+
+        // Simulate menu catalog update
+        val updatedCatalogMenu = originalMenu.copy(name = "Ayam Geprek Spesial", sellPrice = 25_000L)
+        val storedLine = recordedOrder.parseItems().single()
+
+        assertEquals("Ayam Geprek Spesial", updatedCatalogMenu.name)
+        assertEquals(25_000L, updatedCatalogMenu.sellPrice)
+        assertEquals("Ayam Geprek", storedLine.menuName)
+        assertEquals(18_000L, storedLine.unitSellPrice)
+        assertEquals(36_000L, storedLine.lineTotal)
     }
 }
 

@@ -8,9 +8,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +87,7 @@ fun MenuTerlarisHeader(
     onSelectPeriod: (BestSellerPeriod) -> Unit,
     isExpanded: Boolean = true,
     onToggleExpanded: (() -> Unit)? = null,
+    collapsedSummary: String = "",
     modifier: Modifier = Modifier
 ) {
     val lowPower = LocalLowPowerMode.current
@@ -218,17 +221,28 @@ fun MenuTerlarisHeader(
                                 }
                             }
                         }
-                        val subtitleText = buildString {
-                            if (isStaf) append("Peringkat hari ini") else append("Kasir & Makol")
-                            if (branchLabel.isNotBlank()) append(" • $branchLabel")
-                            if (totalMenuCount > 0) append(" • $totalMenuCount menu")
+                        val subtitleText = if (!isExpanded && collapsedSummary.isNotBlank()) {
+                            collapsedSummary
+                        } else {
+                            buildString {
+                                if (isStaf) append("Peringkat hari ini") else append("Kasir & Makol")
+                                if (branchLabel.isNotBlank()) append(" • $branchLabel")
+                                if (totalMenuCount > 0) append(" • $totalMenuCount menu")
+                            }
                         }
                         Text(
                             text = subtitleText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (!isExpanded && collapsedSummary.isNotBlank()) FontWeight.Bold else FontWeight.Normal
+                            ),
+                            color = if (!isExpanded && collapsedSummary.isNotBlank()) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("menu_terlaris_header_subtitle")
                         )
                     }
                 }
@@ -396,10 +410,12 @@ fun MenuTerlarisPullUpHandle(
  * Tidak pernah menampilkan harga atau nominal uang di baris ini.
  * Tombol ubah hanya diberikan untuk CEO & Owner (null untuk Staf).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MenuTerlarisRowCard(
     row: MenuRankingRow,
     onEditMenu: (() -> Unit)? = null,
+    onLongPressMenu: (() -> Unit)? = onEditMenu,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -468,6 +484,18 @@ fun MenuTerlarisRowCard(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 66.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .then(
+                if (onLongPressMenu != null) {
+                    Modifier.combinedClickable(
+                        onClick = {},
+                        onLongClick = onLongPressMenu,
+                        onLongClickLabel = "Ubah nama dan harga ${row.menu.name}"
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .testTag("menu_terlaris_row_${row.menu.id}")
     ) {
         Row(
