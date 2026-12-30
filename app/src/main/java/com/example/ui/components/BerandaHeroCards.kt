@@ -28,14 +28,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,7 +69,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.CardAppearanceSetting
 import com.example.model.DeltaPercentHelper
-import com.example.model.PeakDaySummary
 import com.example.model.PercentDelta
 import com.example.ui.theme.InterFamily
 import com.example.ui.theme.LocalLowPowerMode
@@ -453,6 +459,8 @@ fun FinancialSummaryHeroCard(
     onToggleBalances: () -> Unit,
     onClickTheme: () -> Unit,
     onClickSeeDetails: () -> Unit,
+    onClickLabaDetail: () -> Unit = onToggleBalances,
+    labaHasError: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val lowPower = LocalLowPowerMode.current
@@ -669,7 +677,8 @@ fun FinancialSummaryHeroCard(
                         title = "Laba Hari Ini",
                         subtitle = "masuk - keluar",
                         amount = labaToday,
-                        delta = labaDelta,
+                        delta = if (labaHasError) null else labaDelta,
+                        hintText = if (labaHasError) "Ketuk muat ulang" else "Lihat rincian ›",
                         balancesVisible = balancesVisible,
                         fillColor = subFill,
                         borderColor = subBorder,
@@ -678,9 +687,15 @@ fun FinancialSummaryHeroCard(
                         positiveColor = posColor,
                         negativeColor = negColor,
                         lowPower = lowPower,
+                        cardTestTag = "hero_laba_hari_ini_card",
                         valueTestTag = "hero_laba_hari_ini_value",
                         deltaTestTag = "hero_laba_hari_ini_delta",
-                        onClick = onToggleBalances,
+                        clickContentDescription = if (labaHasError) {
+                            "Ketuk untuk memuat ulang laba hari ini"
+                        } else {
+                            "Ketuk untuk melihat rincian laba hari ini"
+                        },
+                        onClick = onClickLabaDetail,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -802,7 +817,10 @@ private fun HeroSubMetricCard(
     valueTestTag: String,
     deltaTestTag: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hintText: String? = null,
+    cardTestTag: String? = null,
+    clickContentDescription: String = "Ketuk untuk menampilkan atau menyembunyikan $title"
 ) {
     Surface(
         shape = SubCardShape,
@@ -812,7 +830,8 @@ private fun HeroSubMetricCard(
             .minimumInteractiveComponentSize()
             .clip(SubCardShape)
             .clickable(onClick = onClick)
-            .semantics { contentDescription = "Ketuk untuk menampilkan atau menyembunyikan $title" }
+            .semantics { contentDescription = clickContentDescription }
+            .then(if (cardTestTag != null) Modifier.testTag(cardTestTag) else Modifier)
     ) {
         Column(
             modifier = Modifier
@@ -860,8 +879,9 @@ private fun HeroSubMetricCard(
                     modifier = Modifier.testTag(valueTestTag)
                 )
             }
-            val badgeText = delta?.label ?: "-"
+            val badgeText = delta?.label ?: hintText ?: "-"
             val badgeColor = when {
+                delta == null && hintText != null -> textColor.copy(alpha = 0.88f)
                 delta == null -> subTextColor
                 delta.isNegative -> negativeColor
                 else -> positiveColor
@@ -877,6 +897,18 @@ private fun HeroSubMetricCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag(deltaTestTag)
             )
+            if (delta != null && hintText != null) {
+                Text(
+                    text = hintText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = subTextColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -926,202 +958,214 @@ private fun WalletDotChip(
 }
 
 /**
- * 3. KARTU "HARI PALING RAMAI" — menggunakan tema yang sama dengan kartu Ringkasan Keuangan.
+ * Lembar bawah rincian Laba Hari Ini (Pemasukan, Pengeluaran, dan Laba).
+ * Tanpa ikon mata dan tanpa ikon salin; ketuk angka untuk tampil/sembunyi.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PeakDayHeroCard(
-    summary: PeakDaySummary,
-    setting: CardAppearanceSetting,
+fun LabaHariIniDetailSheet(
+    dateLabel: String,
+    pemasukanHariIni: Long,
+    pengeluaranHariIni: Long,
+    labaHariIni: Long,
+    transaksiHariIniCount: Int?,
     balancesVisible: Boolean,
+    errorMessage: String?,
     onToggleBalances: () -> Unit,
-    modifier: Modifier = Modifier
+    onRetry: (() -> Unit)?,
+    onDismiss: () -> Unit
 ) {
-    val lowPower = LocalLowPowerMode.current
-    val photoBitmap = rememberDecodedCardPhoto(setting.photoBase64)
-    val onCard = if (photoBitmap != null) Color.White else setting.primaryTextColor
-    val onCardLabel = if (photoBitmap != null) Color.White.copy(alpha = 0.65f) else setting.secondaryTextColor
-    val onCardSub = if (photoBitmap != null) Color.White.copy(alpha = 0.80f) else setting.subtleTextColor
-    val subFill = if (photoBitmap != null) {
-        if (lowPower) Color.Black.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.14f)
-    } else {
-        setting.subCardFillColor(lowPower)
-    }
-    val subBorder = if (photoBitmap != null) Color.White.copy(alpha = 0.22f) else setting.subCardBorderColor(lowPower)
-    val maxRevenue = remember(summary) {
-        summary.buckets.maxOfOrNull { it.revenue }?.coerceAtLeast(1L) ?: 1L
-    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val palette = com.example.ui.theme.LocalWarungColors.current
+    val isPositive = labaHariIni >= 0L
 
-    Surface(
-        shape = HeroCardShape,
-        color = setting.resolvedStartColor,
-        shadowElevation = if (lowPower) 0.dp else 3.dp,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(HeroCardShape)
-            .testTag("peak_day_hero_card")
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            CardBackgroundLayer(
-                setting = setting,
-                photoBitmap = photoBitmap,
-                lowPower = lowPower,
-                showDecorativeArcs = true,
-                bottomHeavyScrim = false,
-                modifier = Modifier.matchParentSize()
-            )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+                .testTag("laba_detail_sheet"),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Rincian Laba Hari Ini",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = buildString {
+                        append(dateLabel)
+                        if (transaksiHariIniCount != null) {
+                            append(" • ")
+                            append(transaksiHariIniCount)
+                            append(" transaksi operasional")
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
+            if (!errorMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.expenseContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("laba_hari_ini_error")
                 ) {
                     Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "HARI PALING RAMAI • 30 HARI TERAKHIR",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.1.sp
-                            ),
-                            color = onCardLabel,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = summary.peakBucket?.fullLabel ?: "Belum ada data",
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = (-0.4).sp
-                            ),
-                            color = onCard,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("peak_day_name")
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ErrorOutline,
+                                contentDescription = null,
+                                tint = palette.expenseText,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = palette.expenseText
+                            )
+                        }
+                        if (onRetry != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onRetry()
+                                    onDismiss()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Muat ulang")
+                            }
+                        }
                     }
-                    if (summary.hasData) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = subFill,
-                            border = BorderStroke(1.dp, subBorder)
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(onClick = onToggleBalances)
+                        .semantics { contentDescription = "Ketuk untuk menampilkan atau menyembunyikan rincian laba" }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${summary.peakSharePercent}% porsi",
-                                style = MaterialTheme.typography.labelSmall.copy(
+                                text = "Pemasukan",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = if (balancesVisible) Formatters.formatRupiah(pemasukanHariIni) else MASKED_RUPIAH,
+                                style = rupiahTextStyle(
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp
+                                    textAlign = TextAlign.End
+                                ).copy(
+                                    fontFamily = InterFamily,
+                                    fontFeatureSettings = "tnum"
                                 ),
-                                color = onCard,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                color = palette.incomeText,
+                                modifier = Modifier.testTag("laba_breakdown_pemasukan")
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Pengeluaran",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = if (balancesVisible) Formatters.formatRupiah(pengeluaranHariIni) else MASKED_RUPIAH,
+                                style = rupiahTextStyle(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.End
+                                ).copy(
+                                    fontFamily = InterFamily,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = palette.expenseText,
+                                modifier = Modifier.testTag("laba_breakdown_pengeluaran")
+                            )
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Laba Hari Ini",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (balancesVisible) Formatters.formatRupiah(labaHariIni) else MASKED_RUPIAH,
+                                style = rupiahTextStyle(
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    textAlign = TextAlign.End
+                                ).copy(
+                                    fontFamily = InterFamily,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (balancesVisible && !isPositive) palette.expenseText else palette.incomeText,
+                                modifier = Modifier.testTag("laba_breakdown_laba")
+                            )
+                        }
+                        if (!balancesVisible) {
+                            Text(
+                                text = "Ketuk angka untuk melihat rincian",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
+            }
 
-                if (summary.hasData && summary.peakBucket != null) {
-                    val peak = summary.peakBucket
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onToggleBalances)
-                            .semantics { contentDescription = "Ketuk untuk menampilkan atau menyembunyikan omzet hari paling ramai" },
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${peak.txCount} transaksi",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = onCardSub
-                        )
-                        Text(text = "•", color = onCardLabel)
-                        Text(
-                            text = if (balancesVisible) Formatters.formatRupiah(peak.revenue) else MASKED_RUPIAH,
-                            style = rupiahTextStyle(
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                textAlign = TextAlign.Start
-                            ).copy(
-                                fontFamily = InterFamily,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = onCard,
-                            modifier = Modifier.testTag("peak_day_revenue")
-                        )
-                    }
-
-                    // Grafik batang mini 7 hari (Sen–Min)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        summary.buckets.forEach { bucket ->
-                            val isPeak = bucket.calendarDayOfWeek == peak.calendarDayOfWeek
-                            val ratio = if (bucket.revenue > 0L) {
-                                (bucket.revenue.toFloat() / maxRevenue.toFloat()).coerceIn(0.14f, 1f)
-                            } else {
-                                0.08f
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.72f)
-                                        .height(36.dp),
-                                    contentAlignment = Alignment.BottomCenter
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .fillMaxHeight(ratio)
-                                            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
-                                            .background(
-                                                if (isPeak) {
-                                                    if (setting.isLightSolidBackground) Color(0xFF1F1A17) else Color.White
-                                                } else {
-                                                    if (setting.isLightSolidBackground) Color(0xFF1F1A17).copy(alpha = 0.22f)
-                                                    else Color.White.copy(alpha = 0.28f)
-                                                }
-                                            )
-                                    )
-                                }
-                                Text(
-                                    text = bucket.shortLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = if (isPeak) FontWeight.ExtraBold else FontWeight.Medium
-                                    ),
-                                    color = if (isPeak) onCard else onCardLabel,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Catat beberapa transaksi pemasukan untuk melihat hari tersibuk warung.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = onCardSub
-                    )
-                }
+            Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("laba_detail_close_button")
+            ) {
+                Text("Tutup")
             }
         }
     }
 }
+

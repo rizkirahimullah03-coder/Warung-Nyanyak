@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CreditScore
@@ -135,6 +136,7 @@ enum class KelolaSubTab(val label: String) {
     RETUR("Retur"),
     DISKON("Diskon"),
     LABA_RUGI("Laba Rugi"),
+    HARI_PALING_RAMAI("Hari Paling Ramai"),
     PEMBATALAN_DISKON("Batal & Diskon"),
     KASBON("Kasbon & Utang"),
     PINDAH_PRIBADI("Pindah & Cairkan"),
@@ -361,6 +363,7 @@ fun KelolaScreen(
     resepContent: (@Composable () -> Unit)? = null,
     pembelianContent: (@Composable () -> Unit)? = null,
     labaRugiContent: (@Composable () -> Unit)? = null,
+    hariPalingRamaiContent: (@Composable () -> Unit)? = null,
     pembatalanDiskonContent: (@Composable () -> Unit)? = null,
     pengaturanExtraContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -384,6 +387,7 @@ fun KelolaScreen(
                 KelolaSubTab.RETUR,
                 KelolaSubTab.DISKON,
                 KelolaSubTab.LABA_RUGI,
+                KelolaSubTab.HARI_PALING_RAMAI,
                 KelolaSubTab.PEMBATALAN_DISKON,
                 KelolaSubTab.KATEGORI,
                 KelolaSubTab.PENGATURAN -> userRole.canManageCategoriesAndPlatforms
@@ -751,6 +755,8 @@ fun KelolaScreen(
 
             KelolaSubTab.LABA_RUGI -> labaRugiContent?.invoke()
 
+            KelolaSubTab.HARI_PALING_RAMAI -> hariPalingRamaiContent?.invoke()
+
             KelolaSubTab.PEMBATALAN_DISKON -> pembatalanDiskonContent?.invoke()
 
             KelolaSubTab.LOG_AKTIVITAS -> ActivityLogsSection(logs = activityLogs)
@@ -792,6 +798,7 @@ private fun kelolaTabVisual(tab: KelolaSubTab): Pair<ImageVector, ModernAccent> 
     KelolaSubTab.RETUR -> Icons.AutoMirrored.Outlined.AssignmentReturn to ModernAccent.ROSE
     KelolaSubTab.DISKON -> Icons.Outlined.Percent to ModernAccent.EMERALD
     KelolaSubTab.LABA_RUGI -> Icons.Outlined.Assessment to ModernAccent.PURPLE
+    KelolaSubTab.HARI_PALING_RAMAI -> Icons.Outlined.CalendarMonth to ModernAccent.AMBER
     KelolaSubTab.PEMBATALAN_DISKON -> Icons.Outlined.ReportProblem to ModernAccent.TERRACOTTA
     KelolaSubTab.KASBON -> Icons.Outlined.CreditScore to ModernAccent.AMBER
     KelolaSubTab.PINDAH_PRIBADI -> Icons.Outlined.SwapHoriz to ModernAccent.BLUE

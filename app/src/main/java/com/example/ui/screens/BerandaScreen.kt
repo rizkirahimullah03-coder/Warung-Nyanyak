@@ -105,7 +105,6 @@ import com.example.model.MakolQueueOrder
 import com.example.model.MenuCabangOverride
 import com.example.model.MenuItem
 import com.example.model.PaymentMethod
-import com.example.model.PeakDayAnalytics
 import com.example.model.SalesOrder
 import com.example.model.UserRole
 import com.example.model.WarungTransaction
@@ -117,6 +116,7 @@ import com.example.ui.components.CardThemeAndPhotoSheet
 import com.example.ui.components.CollapsingHeaderLayout
 import com.example.ui.components.FinancialSummaryHeroCard
 import com.example.ui.components.HiddenBalanceText
+import com.example.ui.components.LabaHariIniDetailSheet
 import com.example.ui.components.LocalCompactLandscape
 import com.example.ui.components.MASKED_RUPIAH
 import com.example.ui.components.MenuQuickEditDialog
@@ -124,7 +124,6 @@ import com.example.ui.components.MenuTerlarisEmptyCard
 import com.example.ui.components.MenuTerlarisHeader
 import com.example.ui.components.MenuTerlarisPullUpHandle
 import com.example.ui.components.MenuTerlarisRowCard
-import com.example.ui.components.PeakDayHeroCard
 import com.example.ui.components.RingkasanHariIniGrid
 import com.example.ui.components.WarungPhotoBannerCard
 import com.example.ui.components.rememberBerandaMenuTiles
@@ -209,7 +208,7 @@ fun BerandaScreen(
     val uiPrefs = remember(context) {
         context.getSharedPreferences("warung_ui_prefs", android.content.Context.MODE_PRIVATE)
     }
-    var labaBreakdownExpanded by remember { mutableStateOf(false) }
+    var showLabaDetailSheet by remember { mutableStateOf(false) }
     var bestSellerPeriod by remember { mutableStateOf(BestSellerPeriod.HARI_INI) }
     var menuTerlarisExpanded by remember {
         mutableStateOf(uiPrefs.getBoolean("menu_terlaris_expanded", true))
@@ -241,13 +240,6 @@ fun BerandaScreen(
     }
     val yesterdayLaba = remember(yesterdayKey, effectiveTransactions) {
         com.example.viewmodel.WarungViewModel.calculateDashboardSummary(effectiveTransactions, yesterdayKey).labaHariIni
-    }
-    val peakDaySummary = remember(effectiveTransactions, salesOrders, todayKey) {
-        PeakDayAnalytics.compute(
-            transactions = effectiveTransactions,
-            salesOrders = salesOrders,
-            todayDateKey = todayKey
-        )
     }
     val menuRankingRows = remember(
         menus,
@@ -398,6 +390,14 @@ fun BerandaScreen(
                                 setting = summaryCardThemeSetting,
                                 canCustomizeTheme = canCustomizeHeroCards,
                                 onToggleBalances = onToggleBalances,
+                                labaHasError = !labaErrorMessage.isNullOrBlank(),
+                                onClickLabaDetail = {
+                                    if (!labaErrorMessage.isNullOrBlank()) {
+                                        onRetryLaba?.invoke()
+                                    } else {
+                                        showLabaDetailSheet = true
+                                    }
+                                },
                                 onClickTheme = {
                                     activeCardEditorTarget = CardAppearanceTarget.SUMMARY_CARD
                                 },
@@ -411,16 +411,6 @@ fun BerandaScreen(
                                         listState.animateScrollToItem(targetIndex)
                                     }
                                 }
-                            )
-                        }
-
-                        // 3. Kartu "Hari Paling Ramai" (mengikuti tema yang sama dengan kartu Ringkasan)
-                        item(key = "peak_day_hero") {
-                            PeakDayHeroCard(
-                                summary = peakDaySummary,
-                                setting = summaryCardThemeSetting,
-                                balancesVisible = balancesVisible,
-                                onToggleBalances = onToggleBalances
                             )
                         }
 
@@ -443,7 +433,7 @@ fun BerandaScreen(
                                 balanceCountdownSeconds = balanceCountdownSeconds,
                                 isStaf = isStaf,
                                 showUangLaciCard = !(userRole == UserRole.CEO && isAllCabangSelected && cabangList.size > 1),
-                                showIncomeTile = !canSwipeHistory,
+                                showIncomeTile = false,
                                 onToggleBalances = onToggleBalances,
                                 onOpenUangLaci = { onOpenKelolaTab(KelolaSubTab.UANG_LACI) },
                                 onOpenPenjualan = onAddPemasukan,
@@ -471,256 +461,8 @@ fun BerandaScreen(
                 }
 
         val showAllBranchesWallet = userRole == UserRole.CEO && isAllCabangSelected && cabangList.isNotEmpty()
-        val renderLabaHariIniCard: @Composable () -> Unit = {
-            val hasLabaError = !labaErrorMessage.isNullOrBlank()
-            val isPositive = !hasLabaError && summary.labaHariIni >= 0L
-            val lowPower = com.example.ui.theme.LocalLowPowerMode.current
-            val gradStart = when {
-                isPositive && palette.isDark -> Color(0xFF0C6B58)
-                isPositive -> Color(0xFF0E826B)
-                palette.isDark -> Color(0xFFA62C2C)
-                else -> Color(0xFFC83737)
-            }
-            val gradEnd = when {
-                isPositive && palette.isDark -> Color(0xFF08473A)
-                isPositive -> Color(0xFF0A5C4C)
-                palette.isDark -> Color(0xFF7A1B1B)
-                else -> Color(0xFF962222)
-            }
 
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = gradStart,
-                shadowElevation = if (lowPower) 0.dp else 3.dp,
-                border = BorderStroke(1.dp, PutihBersih.copy(alpha = 0.14f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable {
-                        if (hasLabaError) {
-                            onRetryLaba?.invoke()
-                        } else {
-                            labaBreakdownExpanded = !labaBreakdownExpanded
-                        }
-                    }
-                    .testTag("laba_hari_ini_card")
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Brush.horizontalGradient(listOf(gradStart, gradEnd)))
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = PutihBersih.copy(alpha = 0.22f),
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = when {
-                                        hasLabaError -> Icons.Outlined.ErrorOutline
-                                        isPositive -> Icons.AutoMirrored.Outlined.TrendingUp
-                                        else -> Icons.AutoMirrored.Outlined.TrendingDown
-                                    },
-                                    contentDescription = null,
-                                    tint = PutihBersih,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.dp)
-                        ) {
-                            Text(
-                                text = "Laba Hari Ini",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = PutihBersih,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = when {
-                                    hasLabaError -> "Ketuk untuk memuat ulang"
-                                    userRole == UserRole.STAF -> "$todayCardDate • Ketuk untuk rincian"
-                                    else -> "$todayCardDate • ${summary.transaksiHariIniCount} transaksi operasional"
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                color = PutihBersih.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        if (!hasLabaError) {
-                            Surface(
-                                shape = CircleShape,
-                                color = PutihBersih.copy(alpha = 0.16f),
-                                modifier = Modifier.size(30.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (labaBreakdownExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                                        contentDescription = if (labaBreakdownExpanded) "Tutup rincian laba" else "Lihat rincian laba",
-                                        tint = PutihBersih,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (hasLabaError) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.testTag("laba_hari_ini_error")
-                        ) {
-                            Text(
-                                text = labaErrorMessage.orEmpty(),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = PutihBersih,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .padding(start = 46.dp)
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onToggleBalances)
-                                .semantics { contentDescription = "Tampilkan atau sembunyikan saldo" }
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            AnimatedContent(
-                                targetState = balancesVisible,
-                                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
-                                label = "laba_hari_ini_anim"
-                            ) { revealed ->
-                                Text(
-                                    text = if (revealed) Formatters.formatRupiah(summary.labaHariIni) else MASKED_RUPIAH,
-                                    style = rupiahTextStyle(
-                                        fontSize = 22.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        textAlign = TextAlign.Start
-                                    ).copy(
-                                        fontFamily = InterFamily,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = PutihBersih,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("laba_hari_ini_value")
-                                )
-                            }
-                        }
-
-                        AnimatedVisibility(
-                            visible = labaBreakdownExpanded,
-                            enter = expandVertically(tween(180)) + fadeIn(tween(180)),
-                            exit = shrinkVertically(tween(160)) + fadeOut(tween(150))
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = PutihBersih.copy(alpha = 0.14f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 2.dp)
-                                    .testTag("laba_hari_ini_breakdown")
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Pemasukan",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                            color = PutihBersih.copy(alpha = 0.88f)
-                                        )
-                                        Text(
-                                            text = if (balancesVisible) Formatters.formatRupiah(summary.pemasukanHariIni) else MASKED_RUPIAH,
-                                            style = rupiahTextStyle(
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                textAlign = TextAlign.End
-                                            ),
-                                            color = PutihBersih,
-                                            modifier = Modifier.testTag("laba_breakdown_pemasukan")
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Pengeluaran",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                            color = PutihBersih.copy(alpha = 0.88f)
-                                        )
-                                        Text(
-                                            text = if (balancesVisible) Formatters.formatRupiah(summary.pengeluaranHariIni) else MASKED_RUPIAH,
-                                            style = rupiahTextStyle(
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                textAlign = TextAlign.End
-                                            ),
-                                            color = Color(0xFFFFE0DA),
-                                            modifier = Modifier.testTag("laba_breakdown_pengeluaran")
-                                        )
-                                    }
-                                    HorizontalDivider(color = PutihBersih.copy(alpha = 0.24f))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Laba",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = PutihBersih
-                                        )
-                                        Text(
-                                            text = if (balancesVisible) Formatters.formatRupiah(summary.labaHariIni) else MASKED_RUPIAH,
-                                            style = rupiahTextStyle(
-                                                fontSize = 13.5.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                textAlign = TextAlign.End
-                                            ),
-                                            color = PutihBersih,
-                                            modifier = Modifier.testTag("laba_breakdown_laba")
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Kartu Saldo Dompet Bergaya Perbankan (Masuk/Keluar hari itu per metode bayar, tanpa total gabungan)
+        // Kartu Saldo Dompet Bergaya Perbankan (rincian per metode bayar; Total Uang, Uang Masuk & Laba hanya di kartu Ringkasan Keuangan)
         if (showAllBranchesWallet) {
             val txByCabang = effectiveTransactions.groupBy { it.effectiveCabangId }
             val drawerByCabang = drawerMovements.groupBy {
@@ -740,8 +482,8 @@ fun BerandaScreen(
                     balancesVisible = balancesVisible,
                     balanceCountdownSeconds = balanceCountdownSeconds,
                     canSwipeHistory = true,
-                    showTotalUangCard = true,
-                    showUangMasukCard = true,
+                    showTotalUangCard = false,
+                    showUangMasukCard = false,
                     onToggleBalances = onToggleBalances,
                     onHideBalances = onHideBalances,
                     onOpenWalletDayTransactions = effectiveOpenWalletDay,
@@ -750,87 +492,7 @@ fun BerandaScreen(
                     todayKeyOverride = todayKey
                 )
             }
-            item(key = "wallet_all_branches_combined_row") {
-                val combinedAllBranches = cabangList.sumOf { cabang ->
-                    val branchId = cabang.effectiveId
-                    val branchTx = effectiveTransactions.filter { it.effectiveCabangId == branchId }
-                    DailyWalletAnalytics.calculateSnapshotForDate(todayKey, branchTx).totalUang
-                }
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = palette.goldContainer.copy(alpha = if (palette.isDark) 0.28f else 0.48f),
-                    border = BorderStroke(1.dp, palette.goldAccent),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onToggleBalances)
-                        .testTag("gabungan_semua_cabang_row")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Gabungan semua cabang",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${cabangList.size} cabang • Tanpa Uang Laci",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onToggleBalances)
-                                .semantics { contentDescription = "Tampilkan atau sembunyikan saldo" }
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                            contentAlignment = Alignment.CenterEnd
-                        ) {
-                            AnimatedContent(
-                                targetState = balancesVisible,
-                                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
-                                label = "gabungan_semua_cabang_anim"
-                            ) { revealed ->
-                                Text(
-                                    text = if (revealed) Formatters.formatRupiah(combinedAllBranches) else MASKED_RUPIAH,
-                                    style = rupiahTextStyle(
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        textAlign = TextAlign.End
-                                    ),
-                                    color = if (revealed && combinedAllBranches < 0L) palette.expenseText else palette.gold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.End,
-                                    modifier = Modifier.testTag("gabungan_semua_cabang_value")
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            item(key = "laba_hari_ini_all_branches") {
-                renderLabaHariIniCard()
-            }
         } else {
-            if (!canSwipeHistory) {
-                item(key = "laba_hari_ini_staf") {
-                    renderLabaHariIniCard()
-                }
-            }
             item(key = "wallet_card_section") {
                 SwipeableWalletCard(
                     allTransactions = effectiveTransactions,
@@ -838,15 +500,8 @@ fun BerandaScreen(
                     balancesVisible = balancesVisible,
                     balanceCountdownSeconds = balanceCountdownSeconds,
                     canSwipeHistory = canSwipeHistory,
-                    showTotalUangCard = canSwipeHistory,
-                    showUangMasukCard = canSwipeHistory,
-                    afterUangMasukContent = if (canSwipeHistory) {
-                        { cardDateKey ->
-                            if (cardDateKey == todayKey) {
-                                renderLabaHariIniCard()
-                            }
-                        }
-                    } else null,
+                    showTotalUangCard = false,
+                    showUangMasukCard = false,
                     onToggleBalances = onToggleBalances,
                     onHideBalances = onHideBalances,
                     onOpenWalletDayTransactions = effectiveOpenWalletDay,
@@ -1232,6 +887,21 @@ fun BerandaScreen(
                     if (ok) activeCardEditorTarget = null
                 }
             }
+        )
+    }
+
+    if (showLabaDetailSheet) {
+        LabaHariIniDetailSheet(
+            dateLabel = todayCardDate,
+            pemasukanHariIni = summary.pemasukanHariIni,
+            pengeluaranHariIni = summary.pengeluaranHariIni,
+            labaHariIni = summary.labaHariIni,
+            transaksiHariIniCount = if (isStaf) null else summary.transaksiHariIniCount,
+            balancesVisible = balancesVisible,
+            errorMessage = labaErrorMessage,
+            onToggleBalances = onToggleBalances,
+            onRetry = onRetryLaba,
+            onDismiss = { showLabaDetailSheet = false }
         )
     }
 }

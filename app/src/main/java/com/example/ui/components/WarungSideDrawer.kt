@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.outlined.AssignmentReturn
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Description
@@ -67,7 +68,8 @@ data class DrawerMenuItemSpec(
     val id: String,
     val label: String,
     val icon: ImageVector,
-    val badgeCount: Int = 0
+    val badgeCount: Int = 0,
+    val sectionHeader: String? = null
 )
 
 object WarungDrawerMenu {
@@ -91,7 +93,8 @@ object WarungDrawerMenu {
             DrawerMenuItemSpec("retur", "Retur", Icons.AutoMirrored.Outlined.AssignmentReturn),
             DrawerMenuItemSpec("diskon", "Diskon", Icons.Outlined.Percent),
             DrawerMenuItemSpec("bon", "Bon / Faktur", Icons.Outlined.Description),
-            DrawerMenuItemSpec("laporan", "Laporan", Icons.Outlined.Assessment),
+            DrawerMenuItemSpec("laporan", "Laporan", Icons.Outlined.Assessment, sectionHeader = "LAPORAN"),
+            DrawerMenuItemSpec("hari_paling_ramai", "Hari Paling Ramai", Icons.Outlined.CalendarMonth),
             DrawerMenuItemSpec("pengguna", "Pengguna", Icons.Outlined.Group),
             DrawerMenuItemSpec("pengaturan", "Pengaturan", Icons.Outlined.Settings)
         )
@@ -198,6 +201,24 @@ fun WarungSideDrawerContent(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             items.forEach { item ->
+                if (item.sectionHeader != null) {
+                    HorizontalDivider(
+                        color = onPrimary.copy(alpha = 0.16f),
+                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 8.dp)
+                    )
+                    Text(
+                        text = item.sectionHeader,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp
+                        ),
+                        color = onPrimary.copy(alpha = 0.65f),
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp, vertical = 2.dp)
+                            .testTag("drawer_section_${item.sectionHeader.lowercase()}")
+                    )
+                }
                 val isActive = item.id == activeMenuId
                 val pillBg = if (isActive) onPrimary.copy(alpha = 0.24f) else androidx.compose.ui.graphics.Color.Transparent
                 Row(

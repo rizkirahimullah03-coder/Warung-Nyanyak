@@ -13,17 +13,25 @@ import com.example.model.CardAppearanceTarget
 import com.example.model.CardThemePreset
 import com.example.model.DeltaPercentHelper
 import com.example.model.EntryKind
-import com.example.model.PaymentMethod
-import com.example.model.PeakDayAnalytics
+import com.example.model.FullPeakDayAnalytics
+import com.example.model.OrderItemLine
+import com.example.model.OrderStatus
+import com.example.model.PeakDayMetric
+import com.example.model.PeakDayPeriod
+import com.example.model.SalesOrder
 import com.example.model.TransactionType
 import com.example.model.UserRole
 import com.example.model.WarungTransaction
 import com.example.ui.components.CardThemeAndPhotoSheet
 import com.example.ui.components.FinancialSummaryHeroCard
-import com.example.ui.components.PeakDayHeroCard
+import com.example.ui.components.LabaHariIniDetailSheet
+import com.example.ui.components.WarungDrawerMenu
 import com.example.ui.components.WarungPhotoBannerCard
+import com.example.ui.screens.HariPalingRamaiScreen
 import com.example.ui.theme.KasWarungTheme
 import com.example.viewmodel.WalletBalances
+import java.util.Calendar
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -71,44 +79,87 @@ class BerandaHeroCardsTest {
     }
 
     @Test
-    fun peakDayAnalytics_picksHighestRevenueDay() {
+    fun fullPeakDayAnalytics_excludesInvalidOrdersAndFindsPeakHourInJakarta() {
+        val jakartaTz = TimeZone.getTimeZone("Asia/Jakarta")
+        fun millisAt(year: Int, month: Int, day: Int, hour: Int): Long =
+            Calendar.getInstance(jakartaTz).apply {
+                set(year, month, day, hour, 15, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+
         // 2026-12-26 = Saturday, 2026-12-25 = Friday, 2026-12-24 = Thursday
-        val txs = listOf(
-            WarungTransaction(
-                id = "1",
+        val orders = listOf(
+            SalesOrder(
+                id = "o1",
+                dateKey = "2026-12-26",
+                status = OrderStatus.PAID.value,
+                itemsJson = SalesOrder.encodeOrderItems(listOf(OrderItemLine(menuName = "Mie", qty = 3, unitSellPrice = 20_000L))),
+                finalTotal = 60_000L,
+                orderAtMillis = millisAt(2026, Calendar.DECEMBER, 26, 19)
+            ),
+            SalesOrder(
+                id = "o2",
+                dateKey = "2026-12-26",
+                status = OrderStatus.PAID.value,
+                itemsJson = SalesOrder.encodeOrderItems(listOf(OrderItemLine(menuName = "Es Teh", qty = 2, unitSellPrice = 5_000L))),
+                finalTotal = 10_000L,
+                orderAtMillis = millisAt(2026, Calendar.DECEMBER, 26, 19)
+            ),
+            SalesOrder(
+                id = "o_cancel",
                 dateKey = "2026-12-24",
-                entryKind = EntryKind.OPERASIONAL.value,
-                type = TransactionType.PEMASUKAN.value,
-                amount = 100_000L
+                status = OrderStatus.CANCELLED.value,
+                itemsJson = SalesOrder.encodeOrderItems(listOf(OrderItemLine(menuName = "Batal", qty = 10, unitSellPrice = 50_000L))),
+                finalTotal = 500_000L,
+                orderAtMillis = millisAt(2026, Calendar.DECEMBER, 24, 12)
             ),
-            WarungTransaction(
-                id = "2",
-                dateKey = "2026-12-26",
-                entryKind = EntryKind.OPERASIONAL.value,
-                type = TransactionType.PEMASUKAN.value,
-                amount = 400_000L
-            ),
-            WarungTransaction(
-                id = "3",
-                dateKey = "2026-12-26",
-                entryKind = EntryKind.OPERASIONAL.value,
-                type = TransactionType.PEMASUKAN.value,
-                amount = 200_000L
-            ),
-            WarungTransaction(
-                id = "4",
+            SalesOrder(
+                id = "o_return",
                 dateKey = "2026-12-25",
-                entryKind = EntryKind.OPERASIONAL.value,
-                type = TransactionType.PEMASUKAN.value,
-                amount = 300_000L
+                status = OrderStatus.RETURNED.value,
+                itemsJson = SalesOrder.encodeOrderItems(listOf(OrderItemLine(menuName = "Retur", qty = 5, unitSellPrice = 30_000L))),
+                finalTotal = 150_000L,
+                orderAtMillis = millisAt(2026, Calendar.DECEMBER, 25, 13)
+            ),
+            SalesOrder(
+                id = "o_draft",
+                dateKey = "2026-12-25",
+                status = OrderStatus.DRAFT.value,
+                itemsJson = SalesOrder.encodeOrderItems(listOf(OrderItemLine(menuName = "Draft", qty = 4, unitSellPrice = 10_000L))),
+                finalTotal = 40_000L,
+                orderAtMillis = millisAt(2026, Calendar.DECEMBER, 25, 14)
             )
         )
-        val summary = PeakDayAnalytics.compute(transactions = txs, todayDateKey = "2026-12-26")
-        assertTrue(summary.hasData)
-        assertEquals("Sabtu", summary.peakBucket?.fullLabel)
-        assertEquals(600_000L, summary.peakBucket?.revenue)
-        assertEquals(2, summary.peakBucket?.txCount)
-        assertEquals(60, summary.peakSharePercent)
+
+        val report = FullPeakDayAnalytics.compute(
+            salesOrders = orders,
+            transactions = emptyList(),
+            metric = PeakDayMetric.JUMLAH_PESANAN,
+            period = PeakDayPeriod.EMPAT_MINGGU,
+            todayDateKey = "2026-12-26"
+        )
+        assertTrue(report.hasData)
+        assertTrue(report.usesSalesOrders)
+        assertEquals("Sabtu", report.busiestDay?.fullLabel)
+        assertEquals(2, report.busiestDay?.totalOrders)
+        assertEquals(5, report.busiestDay?.totalItems)
+        assertEquals(70_000L, report.busiestDay?.totalRevenue)
+        assertEquals(4, report.busiestDay?.dayOccurrences)
+        assertEquals(0.5, report.busiestDay?.avgOrders ?: 0.0, 0.001)
+        assertEquals("19:00 – 20:00 WIB", report.peakHourOverall?.label)
+    }
+
+    @Test
+    fun drawerMenu_showsHariPalingRamaiUnderLaporanOnlyForCeoAndOwner() {
+        val ceoItems = WarungDrawerMenu.itemsForRole(UserRole.CEO)
+        val ownerItems = WarungDrawerMenu.itemsForRole(UserRole.OWNER)
+        val stafItems = WarungDrawerMenu.itemsForRole(UserRole.STAF)
+
+        assertTrue(ceoItems.any { it.id == "hari_paling_ramai" })
+        assertTrue(ownerItems.any { it.id == "hari_paling_ramai" })
+        assertFalse(stafItems.any { it.id == "hari_paling_ramai" })
+        assertEquals("LAPORAN", ceoItems.first { it.id == "laporan" }.sectionHeader)
+        assertEquals("LAPORAN", ownerItems.first { it.id == "laporan" }.sectionHeader)
     }
 
     @Test
@@ -160,6 +211,8 @@ class BerandaHeroCardsTest {
         var openedPhoto = false
         var openedTheme = false
 
+        var openedLaba = false
+
         composeRule.setContent {
             KasWarungTheme {
                 androidx.compose.foundation.layout.Column {
@@ -184,14 +237,9 @@ class BerandaHeroCardsTest {
                         setting = CardAppearanceSetting.defaults(target = CardAppearanceTarget.SUMMARY_CARD),
                         canCustomizeTheme = true,
                         onToggleBalances = { visible = !visible },
+                        onClickLabaDetail = { openedLaba = true },
                         onClickTheme = { openedTheme = true },
                         onClickSeeDetails = {}
-                    )
-                    PeakDayHeroCard(
-                        summary = PeakDayAnalytics.compute(emptyList(), todayDateKey = "2026-12-30"),
-                        setting = CardAppearanceSetting.defaults(target = CardAppearanceTarget.SUMMARY_CARD),
-                        balancesVisible = visible,
-                        onToggleBalances = { visible = !visible }
                     )
                 }
             }
@@ -204,12 +252,81 @@ class BerandaHeroCardsTest {
         composeRule.onNodeWithTag("hero_uang_masuk_delta", useUnmergedTree = true).assertTextEquals("▲ 12% vs kemarin")
         composeRule.onNodeWithTag("hero_laba_hari_ini_delta", useUnmergedTree = true).assertTextEquals("▼ 8% vs kemarin")
         composeRule.onNodeWithTag("hero_per_dompet_section").assertIsDisplayed()
-        composeRule.onNodeWithTag("peak_day_hero_card").assertIsDisplayed()
 
         composeRule.onNodeWithTag("warung_photo_change_button").performClick()
         assertTrue(openedPhoto)
         composeRule.onNodeWithTag("summary_card_theme_button").performClick()
         assertTrue(openedTheme)
+        composeRule.onNodeWithTag("hero_laba_hari_ini_card").performClick()
+        assertTrue(openedLaba)
+    }
+
+    @Test
+    fun labaDetailSheet_showsBreakdownAndSupportsToggle() {
+        var toggled = false
+        composeRule.setContent {
+            KasWarungTheme {
+                LabaHariIniDetailSheet(
+                    dateLabel = "Rabu, 30 Des 2026",
+                    pemasukanHariIni = 650_000L,
+                    pengeluaranHariIni = 190_000L,
+                    labaHariIni = 460_000L,
+                    transaksiHariIniCount = 14,
+                    balancesVisible = true,
+                    errorMessage = null,
+                    onToggleBalances = { toggled = true },
+                    onRetry = null,
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("laba_detail_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("laba_breakdown_pemasukan", useUnmergedTree = true).assertTextEquals("Rp 650.000")
+        composeRule.onNodeWithTag("laba_breakdown_pengeluaran", useUnmergedTree = true).assertTextEquals("Rp 190.000")
+        composeRule.onNodeWithTag("laba_breakdown_laba", useUnmergedTree = true).assertTextEquals("Rp 460.000")
+        composeRule.onNodeWithTag("laba_breakdown_pemasukan", useUnmergedTree = true).performClick()
+        assertTrue(toggled)
+    }
+
+    @Test
+    fun hariPalingRamaiScreen_rendersChartPeakLabelAndSelectedDayDetail() {
+        val txs = listOf(
+            WarungTransaction(
+                id = "t1",
+                dateKey = "2026-12-26",
+                entryKind = EntryKind.OPERASIONAL.value,
+                type = TransactionType.PEMASUKAN.value,
+                amount = 300_000L
+            ),
+            WarungTransaction(
+                id = "t2",
+                dateKey = "2026-12-24",
+                entryKind = EntryKind.OPERASIONAL.value,
+                type = TransactionType.PEMASUKAN.value,
+                amount = 100_000L
+            )
+        )
+        composeRule.setContent {
+            KasWarungTheme {
+                HariPalingRamaiScreen(
+                    branchLabel = "Cabang 1",
+                    salesOrders = emptyList(),
+                    transactions = txs,
+                    todayDateKey = "2026-12-26"
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("hari_paling_ramai_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("peak_page_summary_text").assertIsDisplayed()
+        composeRule.onNodeWithText("Paling Ramai").assertIsDisplayed()
+        composeRule.onNodeWithTag("peak_bar_sab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("peak_day_detail_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("peak_hour_overall_card").assertIsDisplayed()
     }
 
     @Test

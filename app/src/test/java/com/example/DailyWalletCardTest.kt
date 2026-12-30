@@ -339,12 +339,15 @@ class DailyWalletCardTest {
         composeRule.waitForIdle()
 
         composeRule.onAllNodesWithTag("wallet_card_total_uang_card").assertCountEquals(0)
-        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("today_income_stat_card"))
-        composeRule.onNodeWithTag("today_income_stat_card").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("today_income_stat_card").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("laba_hari_ini_card").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("peak_day_hero_card").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("hero_total_uang_value", useUnmergedTree = true).assertCountEquals(0)
+        composeRule.onAllNodesWithTag("hero_uang_masuk_value", useUnmergedTree = true).assertCountEquals(1)
+        composeRule.onAllNodesWithTag("hero_laba_hari_ini_value", useUnmergedTree = true).assertCountEquals(1)
+        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("today_expense_stat_card"))
         composeRule.onNodeWithTag("today_expense_stat_card").assertIsDisplayed()
-        composeRule.onNodeWithText("Uang Masuk Hari Ini").assertIsDisplayed()
         composeRule.onNodeWithText("Uang Keluar Hari Ini").assertIsDisplayed()
-        composeRule.onNodeWithTag("today_income_stat_value", useUnmergedTree = true).assertTextEquals("Rp 175.000")
         composeRule.onNodeWithTag("today_expense_stat_value", useUnmergedTree = true).assertTextEquals("Rp 30.000")
     }
 
@@ -393,21 +396,27 @@ class DailyWalletCardTest {
         }
         composeRule.waitForIdle()
 
-        // Masing-masing cabang punya kartu Total Uang sendiri (tanpa Uang Laci)
-        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("wallet_card_cabang_1_pager"))
-        composeRule.onNodeWithTag("wallet_card_cabang_1_total_uang_value", useUnmergedTree = true).assertTextEquals("Rp 150.000")
-        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("wallet_card_cabang_2_pager"))
-        composeRule.onNodeWithTag("wallet_card_cabang_2_total_uang_value", useUnmergedTree = true).assertTextEquals("Rp 250.000")
+        // Total Uang, Uang Masuk, dan Laba Hari Ini hanya tampil SATU kali di kartu Ringkasan Keuangan
+        composeRule.onAllNodesWithTag("hero_total_uang_value", useUnmergedTree = true).assertCountEquals(1)
+        composeRule.onAllNodesWithTag("hero_uang_masuk_value", useUnmergedTree = true).assertCountEquals(1)
+        composeRule.onAllNodesWithTag("hero_laba_hari_ini_value", useUnmergedTree = true).assertCountEquals(1)
+        composeRule.onNodeWithTag("hero_total_uang_value", useUnmergedTree = true).assertTextEquals("Rp 400.000")
+        composeRule.onNodeWithTag("hero_uang_masuk_value", useUnmergedTree = true).assertTextEquals("Rp 400.000")
+        composeRule.onNodeWithTag("hero_laba_hari_ini_value", useUnmergedTree = true).assertTextEquals("Rp 400.000")
 
-        // Baris kecil "Gabungan semua cabang" tepat di bawah kartu cabang
-        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("gabungan_semua_cabang_row"))
-        composeRule.onNodeWithTag("gabungan_semua_cabang_row").assertIsDisplayed()
-        composeRule.onNodeWithText("Gabungan semua cabang").assertIsDisplayed()
-        composeRule.onNodeWithTag("gabungan_semua_cabang_value", useUnmergedTree = true).assertTextEquals("Rp 400.000")
-        composeRule.onAllNodes(
-            hasText("Rp 400.000") and hasAnyAncestor(hasTestTag("wallet_card_cabang_1_pager")),
-            useUnmergedTree = true
-        ).assertCountEquals(0)
+        // Kartu lama dan baris gabungan lama tidak ada lagi di Beranda
+        composeRule.onAllNodesWithTag("gabungan_semua_cabang_row").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("wallet_card_cabang_1_total_uang_value").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("wallet_card_cabang_2_total_uang_value").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("laba_hari_ini_card").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("peak_day_hero_card").assertCountEquals(0)
+
+        // Mengetuk sub-kartu Laba Hari Ini membuka lembar rincian laba
+        composeRule.onNodeWithTag("hero_laba_hari_ini_card").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("laba_detail_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("laba_breakdown_pemasukan", useUnmergedTree = true).assertTextEquals("Rp 400.000")
+        composeRule.onNodeWithTag("laba_breakdown_laba", useUnmergedTree = true).assertTextEquals("Rp 400.000")
     }
 
     @Test
@@ -566,16 +575,16 @@ class DailyWalletCardTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("laba_hari_ini_card"))
-        composeRule.onNodeWithTag("laba_hari_ini_value", useUnmergedTree = true).assertTextEquals("Rp 350.000")
+        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("hero_laba_hari_ini_card"))
+        composeRule.onNodeWithTag("hero_laba_hari_ini_value", useUnmergedTree = true).assertTextEquals("Rp 350.000")
         composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("wallet_card_pager"))
         composeRule.onNodeWithTag("wallet_card_tunai_saldo", useUnmergedTree = true).assertTextEquals("Rp 350.000")
 
         // Jam 00:00 WIB lewat -> ganti hari ke day2
         composeRule.runOnIdle { activeDateState.value = day2 }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("laba_hari_ini_card"))
-        composeRule.onNodeWithTag("laba_hari_ini_value", useUnmergedTree = true).assertTextEquals("Rp 0")
+        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("hero_laba_hari_ini_card"))
+        composeRule.onNodeWithTag("hero_laba_hari_ini_value", useUnmergedTree = true).assertTextEquals("Rp 0")
         composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("wallet_card_pager"))
         composeRule.onNodeWithTag("wallet_card_tunai_saldo", useUnmergedTree = true).assertTextEquals("Rp 0")
     }

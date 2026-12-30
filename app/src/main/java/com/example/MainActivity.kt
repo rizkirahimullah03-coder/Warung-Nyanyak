@@ -190,6 +190,7 @@ import com.example.ui.components.ViewerAttachmentItem
 import com.example.ui.screens.AccessDeniedScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BerandaScreen
+import com.example.ui.screens.HariPalingRamaiScreen
 import com.example.ui.screens.KasirScreen
 import com.example.ui.screens.KelolaScreen
 import com.example.ui.screens.KelolaSubTab
@@ -1109,6 +1110,7 @@ private fun WarungAuthenticatedShell(
                             KelolaSubTab.RETUR -> "retur"
                             KelolaSubTab.DISKON -> "diskon"
                             KelolaSubTab.BON_FAKTUR -> "bon"
+                            KelolaSubTab.HARI_PALING_RAMAI -> "hari_paling_ramai"
                             KelolaSubTab.PENGATURAN -> "pengaturan"
                             else -> "closing"
                         }
@@ -1160,6 +1162,12 @@ private fun WarungAuthenticatedShell(
                             navigateTo(ROUTE_LAINNYA)
                         }
                         "laporan" -> navigateTo(ROUTE_LAPORAN)
+                        "hari_paling_ramai" -> {
+                            if (role.canManageCategoriesAndPlatforms && !isStaffModeActive) {
+                                kelolaSubTab = KelolaSubTab.HARI_PALING_RAMAI
+                                navigateTo(ROUTE_LAINNYA)
+                            }
+                        }
                         "pengguna" -> showAccessSheet = true
                         "pengaturan" -> {
                             kelolaSubTab = KelolaSubTab.PENGATURAN
@@ -2922,6 +2930,16 @@ private fun WarungAuthenticatedShell(
                                                         stockItems = opsStockItems,
                                                         onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                                                     )
+                                                },
+                                                hariPalingRamaiContent = {
+                                                    if (role.canManageCategoriesAndPlatforms && !isStaffModeActive) {
+                                                        HariPalingRamaiScreen(
+                                                            branchLabel = selectedCabangLabel,
+                                                            salesOrders = salesOrders,
+                                                            transactions = allTransactions,
+                                                            todayDateKey = currentTodayKey
+                                                        )
+                                                    }
                                                 },
                                                 pembatalanDiskonContent = {
                                                     PembatalanDiskonSection(

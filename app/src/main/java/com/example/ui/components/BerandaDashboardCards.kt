@@ -401,14 +401,15 @@ fun RingkasanHariIniGrid(
                     modifier = Modifier.weight(1f)
                 )
                 ColoredSummaryCompactTile(
-                    title = "Pengeluaran",
-                    value = if (balancesVisible) Formatters.formatRupiah(pengeluaranHariIni) else MASKED_RUPIAH,
-                    subtitle = "hari ini",
+                    title = if (isStaf) "Uang Keluar Hari Ini" else "Pengeluaran",
+                    value = if (balancesVisible || isStaf) Formatters.formatRupiah(pengeluaranHariIni) else MASKED_RUPIAH,
+                    subtitle = if (isStaf) "hari ini" else "hari ini",
                     icon = Icons.AutoMirrored.Outlined.TrendingDown,
                     gradientStart = if (isDark) SummaryTileColors.RedStartDark else SummaryTileColors.RedStartLight,
                     gradientEnd = if (isDark) SummaryTileColors.RedEndDark else SummaryTileColors.RedEndLight,
-                    onClick = if (balancesVisible) onOpenPengeluaran else onToggleBalances,
-                    testTag = "ringkasan_pengeluaran_card",
+                    onClick = if (balancesVisible || isStaf) onOpenPengeluaran else onToggleBalances,
+                    testTag = if (isStaf) "today_expense_stat_card" else "ringkasan_pengeluaran_card",
+                    valueTag = if (isStaf) "today_expense_stat_value" else "",
                     modifier = Modifier.weight(1.22f)
                 )
             }
@@ -653,6 +654,7 @@ private fun ColoredSummaryCompactTile(
     gradientEnd: Color,
     onClick: () -> Unit,
     testTag: String,
+    valueTag: String = "",
     modifier: Modifier = Modifier
 ) {
     val lowPower = LocalLowPowerMode.current
@@ -717,7 +719,8 @@ private fun ColoredSummaryCompactTile(
                     ),
                     color = PutihBersih,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (valueTag.isNotEmpty()) Modifier.testTag(valueTag) else Modifier
                 )
             }
             Text(
