@@ -2030,3 +2030,87 @@ test("Kelola Akun: lowercase email IDs, first sign-in Google displayName auto-fi
   // CEO CAN delete non-root staff
   await assertSucceeds(ceo.collection("users").doc(newStaffEmail).delete());
 });
+
+test("Card appearance settings (warung_photo_card & summary_card_theme): CEO/Owner write, Staf read-only, validates bounds", async () => {
+  await seedUsers();
+  const past = new Date(Date.now() - 4000);
+  const ceo = ceoDb();
+  const owner = ownerDb();
+  const staf = stafDb();
+  const stranger = strangerDb();
+
+  const validCardDoc = (email) => ({
+    warungId: "warung_nyanyak",
+    cabangId: "cabang_1",
+    presetId: "marun_warung",
+    customHex: "#6E1B1F",
+    photoBase64: "/9j/4AAQSkZJRgABAQ==",
+    photoMimeType: "image/jpeg",
+    photoByteSize: 12000,
+    photoCropOffsetX: 0.1,
+    photoCropOffsetY: -0.2,
+    photoZoom: 1.5,
+    dimPercent: 55,
+    applyToAllBranches: true,
+    updatedByEmail: email,
+    updatedAtMillis: Date.now() - 500,
+    updatedAt: past,
+  });
+
+  // CEO can write both global card settings separately
+  await assertSucceeds(ceo.collection("warung_settings").doc("warung_photo_card").set(validCardDoc(CEO_EMAIL)));
+  await assertSucceeds(ceo.collection("warung_settings").doc("summary_card_theme").set(validCardDoc(CEO_EMAIL)));
+
+  // Owner can write branch-specific override
+  await assertSucceeds(
+    owner.collection("warung_settings").doc("summary_card_theme_cabang_1").set({
+      ...validCardDoc(OWNER_EMAIL),
+      applyToAllBranches: false,
+    })
+  );
+
+  // Staf can read global docs but cannot write or delete
+  await assertSucceeds(staf.collection("warung_settings").doc("warung_photo_card").get());
+  await assertSucceeds(staf.collection("warung_settings").doc("summary_card_theme").get());
+  await assertFails(staf.collection("warung_settings").doc("warung_photo_card").set(validCardDoc(STAF_EMAIL)));
+  await assertFails(staf.collection("warung_settings").doc("summary_card_theme").delete());
+
+  // Stranger rejected
+  await assertFails(stranger.collection("warung_settings").doc("warung_photo_card").get());
+
+  // Invalid dimPercent rejected (< 30 or > 80)
+  await assertFails(
+    ceo.collection("warung_settings").doc("summary_card_theme").set({
+      ...validCardDoc(CEO_EMAIL),
+      dimPercent: 10,
+    })
+  );
+  await assertFails(
+    ceo.collection("warung_settings").doc("summary_card_theme").set({
+      ...validCardDoc(CEO_EMAIL),
+      dimPercent: 95,
+    })
+  );
+
+  // Oversized photoBase64 rejected (> 560000 chars)
+  await assertFails(
+    ceo.collection("warung_settings").doc("warung_photo_card").set({
+      ...validCardDoc(CEO_EMAIL),
+      photoBase64: "A".repeat(560001),
+    })
+  );
+
+  // Invalid preset rejected
+  await assertFails(
+    ceo.collection("warung_settings").doc("summary_card_theme").set({
+      ...validCardDoc(CEO_EMAIL),
+      presetId: "pelangi_invalid",
+    })
+  );
+
+  // CEO can reset (delete) both docs
+  await assertSucceeds(ceo.collection("warung_settings").doc("summary_card_theme_cabang_1").delete());
+  await assertSucceeds(ceo.collection("warung_settings").doc("warung_photo_card").delete());
+  await assertSucceeds(ceo.collection("warung_settings").doc("summary_card_theme").delete());
+});
+

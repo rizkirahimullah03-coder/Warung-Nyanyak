@@ -394,6 +394,7 @@ class DailyWalletCardTest {
         composeRule.waitForIdle()
 
         // Masing-masing cabang punya kartu Total Uang sendiri (tanpa Uang Laci)
+        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("wallet_card_cabang_1_pager"))
         composeRule.onNodeWithTag("wallet_card_cabang_1_total_uang_value", useUnmergedTree = true).assertTextEquals("Rp 150.000")
         composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("wallet_card_cabang_2_pager"))
         composeRule.onNodeWithTag("wallet_card_cabang_2_total_uang_value", useUnmergedTree = true).assertTextEquals("Rp 250.000")
@@ -565,13 +566,17 @@ class DailyWalletCardTest {
             }
         }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("laba_hari_ini_card"))
         composeRule.onNodeWithTag("laba_hari_ini_value", useUnmergedTree = true).assertTextEquals("Rp 350.000")
+        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("wallet_card_pager"))
         composeRule.onNodeWithTag("wallet_card_tunai_saldo", useUnmergedTree = true).assertTextEquals("Rp 350.000")
 
         // Jam 00:00 WIB lewat -> ganti hari ke day2
         composeRule.runOnIdle { activeDateState.value = day2 }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("laba_hari_ini_card"))
         composeRule.onNodeWithTag("laba_hari_ini_value", useUnmergedTree = true).assertTextEquals("Rp 0")
+        composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("wallet_card_pager"))
         composeRule.onNodeWithTag("wallet_card_tunai_saldo", useUnmergedTree = true).assertTextEquals("Rp 0")
     }
 }

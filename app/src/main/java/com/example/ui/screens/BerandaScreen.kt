@@ -93,14 +93,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.example.model.ALL_CABANG_ID
 import com.example.model.Cabang
+import com.example.model.CardAppearanceSetting
+import com.example.model.CardAppearanceTarget
 import com.example.model.DashboardKpiSummary
 import com.example.model.DrawerMovement
 import com.example.model.MakolQueueOrder
 import com.example.model.MenuCabangOverride
 import com.example.model.MenuItem
 import com.example.model.PaymentMethod
+import com.example.model.PeakDayAnalytics
 import com.example.model.SalesOrder
 import com.example.model.UserRole
 import com.example.model.WarungTransaction
@@ -108,7 +113,9 @@ import com.example.ui.components.BerandaGradientHeaderContent
 import com.example.ui.components.BerandaHeaderState
 import com.example.ui.components.BerandaMenuGridCard
 import com.example.ui.components.BukaKasirBannerCard
+import com.example.ui.components.CardThemeAndPhotoSheet
 import com.example.ui.components.CollapsingHeaderLayout
+import com.example.ui.components.FinancialSummaryHeroCard
 import com.example.ui.components.HiddenBalanceText
 import com.example.ui.components.LocalCompactLandscape
 import com.example.ui.components.MASKED_RUPIAH
@@ -117,7 +124,9 @@ import com.example.ui.components.MenuTerlarisEmptyCard
 import com.example.ui.components.MenuTerlarisHeader
 import com.example.ui.components.MenuTerlarisPullUpHandle
 import com.example.ui.components.MenuTerlarisRowCard
+import com.example.ui.components.PeakDayHeroCard
 import com.example.ui.components.RingkasanHariIniGrid
+import com.example.ui.components.WarungPhotoBannerCard
 import com.example.ui.components.rememberBerandaMenuTiles
 import com.example.ui.components.SwipeableWalletCard
 import com.example.ui.components.TransactionRowCard
@@ -187,6 +196,12 @@ fun BerandaScreen(
     isMenuSaving: Boolean = false,
     onQuickUpdateMenu: ((menu: MenuItem, newName: String, newSellPrice: Long, onDone: () -> Unit) -> Unit)? = null,
     onQuickUpdateMenuDetailed: ((menu: MenuItem, newName: String, newSellPrice: Long, newCostPrice: Long?, applyToBranchOnly: Boolean, onDone: () -> Unit) -> Unit)? = null,
+    selectedBranchAddress: String = "",
+    warungPhotoCardSetting: CardAppearanceSetting = CardAppearanceSetting.defaults(target = CardAppearanceTarget.WARUNG_PHOTO),
+    summaryCardThemeSetting: CardAppearanceSetting = CardAppearanceSetting.defaults(target = CardAppearanceTarget.SUMMARY_CARD),
+    isSavingCardAppearance: Boolean = false,
+    onSaveCardAppearance: ((target: CardAppearanceTarget, setting: CardAppearanceSetting, onDone: (Boolean) -> Unit) -> Unit)? = null,
+    onResetCardAppearance: ((target: CardAppearanceTarget, applyToAllBranches: Boolean, onDone: (Boolean) -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalWarungColors.current
@@ -204,8 +219,11 @@ fun BerandaScreen(
         uiPrefs.edit().putBoolean("menu_terlaris_expanded", expanded).apply()
     }
     var quickEditMenuTarget by remember { mutableStateOf<MenuItem?>(null) }
+    var activeCardEditorTarget by remember { mutableStateOf<CardAppearanceTarget?>(null) }
+    val coroutineScope = rememberCoroutineScope()
     val canQuickEditMenu = userRole != UserRole.STAF &&
         (onQuickUpdateMenuDetailed != null || onQuickUpdateMenu != null)
+    val canCustomizeHeroCards = userRole != UserRole.STAF && onSaveCardAppearance != null
     val isCompactLandscape = LocalCompactLandscape.current
     val waveColors = rememberWaveCardColors(palette.isDark)
     val isStaf = userRole == UserRole.STAF
@@ -214,6 +232,23 @@ fun BerandaScreen(
     val effectiveTransactions = allTransactions.ifEmpty { summary.transaksiTerbaru }
     val todayKey = todayDateKey
     val todayCardDate = formatBalanceCardDate(todayKey, todayKey)
+    val yesterdayKey = remember(todayKey) { Formatters.shiftDateKey(todayKey, -1) }
+    val todayHeroSnapshot = remember(todayKey, effectiveTransactions, drawerMovements) {
+        DailyWalletAnalytics.calculateSnapshotForDate(todayKey, effectiveTransactions, drawerMovements)
+    }
+    val yesterdayHeroSnapshot = remember(yesterdayKey, effectiveTransactions) {
+        DailyWalletAnalytics.calculateSnapshotForDate(yesterdayKey, effectiveTransactions)
+    }
+    val yesterdayLaba = remember(yesterdayKey, effectiveTransactions) {
+        com.example.viewmodel.WarungViewModel.calculateDashboardSummary(effectiveTransactions, yesterdayKey).labaHariIni
+    }
+    val peakDaySummary = remember(effectiveTransactions, salesOrders, todayKey) {
+        PeakDayAnalytics.compute(
+            transactions = effectiveTransactions,
+            salesOrders = salesOrders,
+            todayDateKey = todayKey
+        )
+    }
     val menuRankingRows = remember(
         menus,
         salesOrders,
@@ -332,6 +367,61 @@ fun BerandaScreen(
                                     }
                                 )
                             }
+                        }
+
+                        // 1. Kartu Foto Warung (28dp rounded, jam berjalan & tanggal lengkap, Ganti foto CEO/Owner)
+                        item(key = "warung_photo_banner") {
+                            WarungPhotoBannerCard(
+                                warungName = "Warung Nyanyak",
+                                branchName = selectedBranchLabel.ifBlank { "Cabang 1" },
+                                branchAddress = selectedBranchAddress,
+                                setting = warungPhotoCardSetting,
+                                canEditPhoto = canCustomizeHeroCards,
+                                onClickChangePhoto = {
+                                    activeCardEditorTarget = CardAppearanceTarget.WARUNG_PHOTO
+                                }
+                            )
+                        }
+
+                        // 2. Kartu Ringkasan Keuangan (hijau hutan kalem #3A664F -> #2B4D3B bawaan)
+                        item(key = "financial_summary_hero") {
+                            FinancialSummaryHeroCard(
+                                todayDateKey = todayKey,
+                                totalUang = todayHeroSnapshot.totalUang,
+                                uangMasukToday = todayHeroSnapshot.totalUangMasuk,
+                                uangMasukYesterday = yesterdayHeroSnapshot.totalUangMasuk,
+                                labaToday = summary.labaHariIni,
+                                labaYesterday = yesterdayLaba,
+                                walletBalances = todayHeroSnapshot.cumulativeWallets,
+                                balancesVisible = balancesVisible,
+                                isStaf = isStaf,
+                                setting = summaryCardThemeSetting,
+                                canCustomizeTheme = canCustomizeHeroCards,
+                                onToggleBalances = onToggleBalances,
+                                onClickTheme = {
+                                    activeCardEditorTarget = CardAppearanceTarget.SUMMARY_CARD
+                                },
+                                onClickSeeDetails = {
+                                    val targetIndex = listState.layoutInfo.totalItemsCount.let { total ->
+                                        val walletIdx = listState.layoutInfo.visibleItemsInfo
+                                            .firstOrNull { it.key.toString().startsWith("wallet_branch_") || it.key == "wallet_card_section" }?.index
+                                        walletIdx ?: 6.coerceAtMost((total - 1).coerceAtLeast(0))
+                                    }
+                                    coroutineScope.launch {
+                                        listState.animateScrollToItem(targetIndex)
+                                    }
+                                }
+                            )
+                        }
+
+                        // 3. Kartu "Hari Paling Ramai" (mengikuti tema yang sama dengan kartu Ringkasan)
+                        item(key = "peak_day_hero") {
+                            PeakDayHeroCard(
+                                summary = peakDaySummary,
+                                setting = summaryCardThemeSetting,
+                                balancesVisible = balancesVisible,
+                                onToggleBalances = onToggleBalances
+                            )
                         }
 
                         // Banner aksi utama "Tap untuk mulai kasir" & seksi berwarna "Ringkasan Hari Ini"
@@ -741,7 +831,7 @@ fun BerandaScreen(
                     renderLabaHariIniCard()
                 }
             }
-            item {
+            item(key = "wallet_card_section") {
                 SwipeableWalletCard(
                     allTransactions = effectiveTransactions,
                     drawerMovements = drawerMovements,
@@ -1114,6 +1204,33 @@ fun BerandaScreen(
                 }
             } else {
                 null
+            }
+        )
+    }
+
+    val editorTarget = activeCardEditorTarget
+    if (canCustomizeHeroCards && editorTarget != null) {
+        val currentSetting = if (editorTarget == CardAppearanceTarget.WARUNG_PHOTO) {
+            warungPhotoCardSetting
+        } else {
+            summaryCardThemeSetting
+        }
+        CardThemeAndPhotoSheet(
+            target = editorTarget,
+            initialSetting = currentSetting,
+            branchLabel = selectedBranchLabel,
+            isAllCabangSelected = isAllCabangSelected,
+            isSaving = isSavingCardAppearance,
+            onDismiss = { activeCardEditorTarget = null },
+            onSave = { updated ->
+                onSaveCardAppearance?.invoke(editorTarget, updated) { ok ->
+                    if (ok) activeCardEditorTarget = null
+                }
+            },
+            onResetToDefault = { applyAll ->
+                onResetCardAppearance?.invoke(editorTarget, applyAll) { ok ->
+                    if (ok) activeCardEditorTarget = null
+                }
             }
         )
     }

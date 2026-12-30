@@ -576,7 +576,8 @@ private fun WarungAuthenticatedShell(
                 val db = WarungRepository.createOfflineReadyFirestore(app)
                 OperationsViewModel(
                     repository = OperationsRepository(db, Firebase.auth),
-                    appContext = app
+                    appContext = app,
+                    cardAppearanceRepository = com.example.data.CardAppearanceRepository(db, Firebase.auth)
                 )
             }
         }
@@ -664,6 +665,9 @@ private fun WarungAuthenticatedShell(
     val scheduledErrorMessage by scheduledOrderViewModel.errorMessage.collectAsStateWithLifecycle()
 
     val opsThemeSettings by opsViewModel.themeSettings.collectAsStateWithLifecycle()
+    val warungPhotoCardSetting by opsViewModel.warungPhotoCard.collectAsStateWithLifecycle()
+    val summaryCardThemeSetting by opsViewModel.summaryCardTheme.collectAsStateWithLifecycle()
+    val isSavingCardAppearance by opsViewModel.isSavingCardAppearance.collectAsStateWithLifecycle()
     val opsCustomers by opsViewModel.customers.collectAsStateWithLifecycle()
     val opsSuppliers by opsViewModel.suppliers.collectAsStateWithLifecycle()
     val opsStockItems by opsViewModel.stockItems.collectAsStateWithLifecycle()
@@ -972,6 +976,7 @@ private fun WarungAuthenticatedShell(
 
             LaunchedEffect(selectedCabangId) {
                 opsViewModel.bindThemeScope(selectedCabangId)
+                opsViewModel.bindCardAppearanceScope(selectedCabangId)
                 opsViewModel.bindDiscountsForKasir(selectedCabangId)
             }
 
@@ -1959,6 +1964,20 @@ private fun WarungAuthenticatedShell(
                                                             branchOverride = menuCabangOverrides[targetMenu.id],
                                                             onSuccess = onDone
                                                         )
+                                                    }
+                                                } else null,
+                                                selectedBranchAddress = selectedCabang?.alamat.orEmpty(),
+                                                warungPhotoCardSetting = warungPhotoCardSetting,
+                                                summaryCardThemeSetting = summaryCardThemeSetting,
+                                                isSavingCardAppearance = isSavingCardAppearance,
+                                                onSaveCardAppearance = if (!isStaffModeActive && (realRole == UserRole.CEO || realRole == UserRole.OWNER)) {
+                                                    { target, setting, onDone ->
+                                                        opsViewModel.saveCardAppearance(target, setting, onDone)
+                                                    }
+                                                } else null,
+                                                onResetCardAppearance = if (!isStaffModeActive && (realRole == UserRole.CEO || realRole == UserRole.OWNER)) {
+                                                    { target, applyAll, onDone ->
+                                                        opsViewModel.resetCardAppearance(target, selectedCabangId, applyAll, onDone)
                                                     }
                                                 } else null
                                             )
