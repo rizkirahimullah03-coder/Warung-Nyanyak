@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,10 +19,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DeleteForever
-import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Sync
@@ -66,6 +69,10 @@ import com.example.ui.components.ModernSectionHeroHeader
 import com.example.ui.components.ThemeLivePreviewCard
 import com.example.ui.theme.LocalWarungColors
 
+import com.example.util.Formatters
+import com.example.util.GoogleDriveBackupHelper
+import com.example.util.LastBackupInfo
+
 @Composable
 fun PengaturanSection(
     userRole: UserRole,
@@ -82,6 +89,14 @@ fun PengaturanSection(
     onWipeAllData: () -> Unit,
     isRebuildingSummaries: Boolean = false,
     onRebuildSummaries: () -> Unit = {},
+    lastBackupInfo: LastBackupInfo = LastBackupInfo(),
+    includeReceiptPhotosInBackup: Boolean = true,
+    isBackupBusy: Boolean = false,
+    backupBusyMessage: String = "",
+    onToggleIncludeReceiptPhotos: (Boolean) -> Unit = {},
+    onSaveBackupToDrive: () -> Unit = {},
+    onSaveBackupToFolder: () -> Unit = {},
+    onRestoreBackupFromDrive: () -> Unit = {},
     extraContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -346,16 +361,174 @@ fun PengaturanSection(
                         Icon(Icons.Outlined.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Column {
                             Text(
-                                text = "Data dan Cadangan",
+                                text = "Cadangan Google Drive & Data",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
                             )
                             Text(
-                                text = "Opsional cadangkan setiap transaksi baru ke Google Spreadsheet via Apps Script Web App.",
+                                text = "Simpan seluruh memori warung (transaksi, menu, kasbon, pelanggan, stok, pengaturan) ke Google Drive Anda.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
+
+                    // Status cadangan Google Drive terakhir
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (lastBackupInfo.hasBackup) {
+                            palette.income.copy(alpha = 0.08f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (lastBackupInfo.hasBackup) palette.income.copy(alpha = 0.3f)
+                            else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("drive_backup_status_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = if (lastBackupInfo.hasBackup) {
+                                    "Cadangan terakhir: ${Formatters.formatDateTimeFromMillis(lastBackupInfo.timestampMillis)}"
+                                } else {
+                                    "Belum ada cadangan ke Google Drive"
+                                },
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (lastBackupInfo.hasBackup) palette.incomeText else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (lastBackupInfo.hasBackup) {
+                                    val sizeLabel = if (lastBackupInfo.fileSizeBytes > 0L) {
+                                        " • ${GoogleDriveBackupHelper.formatFileSize(lastBackupInfo.fileSizeBytes)}"
+                                    } else ""
+                                    "${lastBackupInfo.totalRecords} data$sizeLabel • ${lastBackupInfo.destinationLabel.ifBlank { "Google Drive" }}"
+                                } else {
+                                    "Setelan aplikasi juga otomatis dicadangkan Android ke Google Drive akun HP ini."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Sertakan foto struk dalam cadangan",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                            Text(
+                                text = if (includeReceiptPhotosInBackup) {
+                                    "Semua foto struk ikut tersimpan (ukuran file lebih besar)."
+                                } else {
+                                    "Lebih ringan & cepat untuk dicadangkan rutin."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = includeReceiptPhotosInBackup,
+                            onCheckedChange = onToggleIncludeReceiptPhotos,
+                            enabled = !isBackupBusy,
+                            modifier = Modifier.testTag("backup_include_photos_switch")
+                        )
+                    }
+
+                    Button(
+                        onClick = onSaveBackupToDrive,
+                        enabled = !isBackupBusy && !isSaving,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_save_to_drive_button")
+                    ) {
+                        if (isBackupBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(backupBusyMessage.ifBlank { "Menyiapkan cadangan..." }, maxLines = 1)
+                        } else {
+                            Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Simpan ke Google Drive", maxLines = 1)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onSaveBackupToFolder,
+                            enabled = !isBackupBusy && !isSaving,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_save_backup_folder_button")
+                        ) {
+                            Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Pilih Folder", maxLines = 1)
+                        }
+                        if (userRole == UserRole.CEO) {
+                            OutlinedButton(
+                                onClick = onRestoreBackupFromDrive,
+                                enabled = !isBackupBusy && !isSaving,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_restore_backup_button")
+                            ) {
+                                Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Pulihkan", maxLines = 1)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = onDownloadBackup,
+                                enabled = !isBackupBusy && !isSaving,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_download_backup_button")
+                            ) {
+                                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Bagikan JSON", maxLines = 1)
+                            }
+                        }
+                    }
+
+                    if (userRole == UserRole.CEO) {
+                        OutlinedButton(
+                            onClick = onDownloadBackup,
+                            enabled = !isBackupBusy && !isSaving,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_download_backup_button")
+                        ) {
+                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Bagikan Cadangan JSON Lainnya", maxLines = 1)
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                     OutlinedTextField(
                         value = draftWebhook,
@@ -391,22 +564,12 @@ fun PengaturanSection(
                         enabled = !isSaving && webhookValid,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .testTag("save_webhook_button")
                     ) {
                         Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Simpan URL Webhook")
-                    }
-
-                    OutlinedButton(
-                        onClick = onDownloadBackup,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_download_backup_button")
-                    ) {
-                        Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Unduh Cadangan JSON")
                     }
 
                     if (userRole == UserRole.CEO) {
@@ -516,7 +679,7 @@ fun PengaturanSection(
             onDismissRequest = { wipeStep = 0 },
             icon = { Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = palette.expense) },
             title = { Text("Cadangkan Sebelum Mengosongkan?", fontWeight = FontWeight.Bold) },
-            text = { Text("Tindakan ini akan menghapus seluruh transaksi, pesanan, makol, jadwal, bon, pelanggan, supplier, stok, retur, dan diskon. Unduh cadangan JSON terlebih dahulu agar data aman.") },
+            text = { Text("Tindakan ini akan menghapus seluruh transaksi, pesanan, makol, jadwal, bon, pelanggan, supplier, stok, retur, dan diskon. Simpan cadangan ke Google Drive terlebih dahulu agar data aman.") },
             confirmButton = {
                 Button(
                     onClick = { wipeStep = 2 },
@@ -525,7 +688,7 @@ fun PengaturanSection(
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onDownloadBackup) { Text("Unduh Cadangan") }
+                    TextButton(onClick = onSaveBackupToDrive) { Text("Simpan ke Drive") }
                     TextButton(onClick = { wipeStep = 0 }) { Text("Batal") }
                 }
             }

@@ -247,6 +247,11 @@ import com.example.model.ThemeColorMath
 import com.example.model.ThemeMode
 import com.example.ui.components.ScheduledOrderFormSheet
 import com.example.ui.components.WarungSideDrawerContent
+import com.example.data.BackupExportResult
+import com.example.data.FullBackupRepository
+import com.example.util.BackupFilePreview
+import com.example.util.GoogleDriveBackupHelper
+import com.example.util.LastBackupInfo
 import com.example.util.ReportExporter
 import com.example.util.ThemeSettingsManager
 import com.example.viewmodel.OperationsViewModel
@@ -614,6 +619,7 @@ private fun WarungAuthenticatedShell(
 
     val accessStatus by viewModel.accessStatus.collectAsStateWithLifecycle()
     val transactionsState by viewModel.transactionsState.collectAsStateWithLifecycle()
+    val olderTransactions by viewModel.olderTransactionsState.collectAsStateWithLifecycle()
     val todayDailySummaryUiState by viewModel.todayDailySummaryUiState.collectAsStateWithLifecycle()
     val isRebuildingSummaries by viewModel.isRebuildingSummaries.collectAsStateWithLifecycle()
     val categories by viewModel.categoriesState.collectAsStateWithLifecycle()
@@ -680,6 +686,20 @@ private fun WarungAuthenticatedShell(
     LaunchedEffect(opsThemeSettings) {
         onThemeSettingsChanged(opsThemeSettings)
     }
+
+    val fullBackupRepository = remember(context) {
+        FullBackupRepository(WarungRepository.createOfflineReadyFirestore(context.applicationContext))
+    }
+    var lastBackupInfo by remember(context) {
+        mutableStateOf(GoogleDriveBackupHelper.loadLastBackupInfo(context))
+    }
+    var includeReceiptPhotosInBackup by remember(context) {
+        mutableStateOf(GoogleDriveBackupHelper.getIncludeReceiptPhotos(context))
+    }
+    var isBackupBusy by remember { mutableStateOf(false) }
+    var backupBusyMessage by remember { mutableStateOf("") }
+    var pendingBackupExportToSave by remember { mutableStateOf<BackupExportResult?>(null) }
+    var pendingRestorePayload by remember { mutableStateOf<Pair<BackupFilePreview, String>?>(null) }
 
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val typeFilter by viewModel.typeFilter.collectAsStateWithLifecycle()
@@ -916,6 +936,56 @@ private fun WarungAuthenticatedShell(
                 val msg = bonActionMessage ?: return@LaunchedEffect
                 snackbarHostState.showSnackbar(msg)
                 invoiceViewModel.clearMessage()
+            }
+
+            val saveBackupFolderLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument(GoogleDriveBackupHelper.MIME_JSON)
+            ) { destinationUri ->
+                val exported = pendingBackupExportToSave
+                pendingBackupExportToSave = null
+                if (destinationUri == null || exported == null) return@rememberLauncherForActivityResult
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            GoogleDriveBackupHelper.copyFileToUri(context, exported.file, destinationUri)
+                        }
+                        val info = LastBackupInfo(
+                            timestampMillis = System.currentTimeMillis(),
+                            fileName = exported.file.name,
+                            totalRecords = exported.totalRecords,
+                            destinationLabel = "Google Drive / Folder",
+                            fileSizeBytes = exported.fileSizeBytes
+                        )
+                        GoogleDriveBackupHelper.saveLastBackupInfo(context, info)
+                        lastBackupInfo = info
+                        viewModel.logBackupSaved(info.destinationLabel, exported.totalRecords)
+                        snackbarHostState.showSnackbar("Cadangan berhasil disimpan (${exported.totalRecords} data).")
+                    } catch (e: Exception) {
+                        snackbarHostState.showSnackbar("Gagal menyimpan file cadangan: ${e.message}")
+                    }
+                }
+            }
+
+            val openBackupRestoreLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { sourceUri ->
+                if (sourceUri == null) return@rememberLauncherForActivityResult
+                scope.launch {
+                    try {
+                        val jsonText = withContext(Dispatchers.IO) {
+                            GoogleDriveBackupHelper.readTextFromUriSafely(context, sourceUri)
+                        }
+                        val preview = GoogleDriveBackupHelper.parseBackupPreview(jsonText).getOrThrow()
+                        pendingRestorePayload = preview to jsonText
+                    } catch (e: Exception) {
+                        snackbarHostState.showSnackbar("File cadangan tidak valid: ${e.message}")
+                    }
+                }
+            }
+
+            LaunchedEffect(pendingBackupExportToSave) {
+                val exported = pendingBackupExportToSave ?: return@LaunchedEffect
+                saveBackupFolderLauncher.launch(exported.file.name)
             }
 
             var showMakolQuickSheet by remember { mutableStateOf(false) }
@@ -1716,7 +1786,15 @@ private fun WarungAuthenticatedShell(
                                 }
 
                                 is UiState.Success -> {
-                                    val allTransactions = txState.data
+                                    LaunchedEffect(txState.data, selectedCabangId, accessStatus) {
+                                        viewModel.ensureFullHistoryLoaded(txState.data)
+                                    }
+                                    val allTransactions = remember(txState.data, olderTransactions) {
+                                        com.example.viewmodel.DailyWalletAnalytics.mergeFullTransactions(
+                                            olderTransactions = olderTransactions,
+                                            recentTransactions = txState.data
+                                        )
+                                    }
                                     LaunchedEffect(allTransactions, todayDailySummaryUiState, currentTodayKey) {
                                         viewModel.reconcileTodaySummaryIfNeeded(
                                             transactions = allTransactions,
@@ -2395,6 +2473,47 @@ private fun WarungAuthenticatedShell(
                                                         }
                                                     },
                                                     onLogBackupDownload = viewModel::logBackupDownload,
+                                                    onSaveBackupToDrive = if (realRole.canBackupData && !isStaffModeActive) {
+                                                        {
+                                                            if (!isBackupBusy) {
+                                                                isBackupBusy = true
+                                                                backupBusyMessage = "Menyiapkan cadangan..."
+                                                                scope.launch {
+                                                                    val res = fullBackupRepository.exportCompleteBackupJson(
+                                                                        context = context,
+                                                                        exportedByEmail = currentUserEmail,
+                                                                        exportedByName = currentUserName,
+                                                                        activeCabangId = selectedCabangId,
+                                                                        includeReceiptPhotos = includeReceiptPhotosInBackup
+                                                                    )
+                                                                    isBackupBusy = false
+                                                                    backupBusyMessage = ""
+                                                                    res.onSuccess { exported ->
+                                                                        val driveIntent = GoogleDriveBackupHelper.buildSaveToDriveIntent(context, exported.file)
+                                                                        val info = LastBackupInfo(
+                                                                            timestampMillis = System.currentTimeMillis(),
+                                                                            fileName = exported.file.name,
+                                                                            totalRecords = exported.totalRecords,
+                                                                            destinationLabel = if (driveIntent != null) "Google Drive" else "File Cadangan",
+                                                                            fileSizeBytes = exported.fileSizeBytes
+                                                                        )
+                                                                        GoogleDriveBackupHelper.saveLastBackupInfo(context, info)
+                                                                        lastBackupInfo = info
+                                                                        viewModel.logBackupSaved(info.destinationLabel, exported.totalRecords)
+                                                                        if (driveIntent != null) {
+                                                                            context.startActivity(driveIntent)
+                                                                            snackbarHostState.showSnackbar("Membuka Google Drive (${exported.totalRecords} data siap disimpan).")
+                                                                        } else {
+                                                                            pendingBackupExportToSave = exported
+                                                                            snackbarHostState.showSnackbar("Pilih folder Google Drive atau penyimpanan HP.")
+                                                                        }
+                                                                    }.onFailure { err ->
+                                                                        snackbarHostState.showSnackbar("Gagal menyiapkan cadangan: ${err.message}")
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    } else null,
                                                     branchLabel = selectedCabangLabel,
                                                     multiBranchSummary = multiBranchSummary,
                                                     interBranchTransfers = interBranchTransfers,
@@ -2708,32 +2827,111 @@ private fun WarungAuthenticatedShell(
                                                     opsViewModel.loadSampleData(selectedCabangId)
                                                 },
                                                 onDownloadBackupJson = {
-                                                    scope.launch {
-                                                        try {
-                                                            val file = withContext(Dispatchers.IO) {
-                                                                ReportExporter.exportBackupJson(
-                                                                    context = context,
-                                                                    users = users,
-                                                                    platforms = platforms,
-                                                                    categories = categories,
-                                                                    transactions = allTransactions,
-                                                                    cashClosings = cashClosings,
-                                                                    debts = debts,
-                                                                    activityLogs = activityLogs
-                                                                )
-                                                            }
-                                                            viewModel.logBackupDownload()
-                                                            val intent = ReportExporter.buildShareIntent(
+                                                    if (!isBackupBusy) {
+                                                        isBackupBusy = true
+                                                        backupBusyMessage = "Menyiapkan cadangan..."
+                                                        scope.launch {
+                                                            val res = fullBackupRepository.exportCompleteBackupJson(
                                                                 context = context,
-                                                                file = file,
-                                                                mimeType = ReportExporter.MIME_JSON,
-                                                                subject = "Cadangan Kas Warung Nyanyak"
+                                                                exportedByEmail = currentUserEmail,
+                                                                exportedByName = currentUserName,
+                                                                activeCabangId = selectedCabangId,
+                                                                includeReceiptPhotos = includeReceiptPhotosInBackup
                                                             )
-                                                            context.startActivity(intent)
-                                                            snackbarHostState.showSnackbar("Cadangan JSON siap disimpan/dibagikan.")
-                                                        } catch (e: Exception) {
-                                                            snackbarHostState.showSnackbar("Gagal membuat cadangan: ${e.message}")
+                                                            isBackupBusy = false
+                                                            backupBusyMessage = ""
+                                                            res.onSuccess { exported ->
+                                                                val info = LastBackupInfo(
+                                                                    timestampMillis = System.currentTimeMillis(),
+                                                                    fileName = exported.file.name,
+                                                                    totalRecords = exported.totalRecords,
+                                                                    destinationLabel = "Bagikan JSON",
+                                                                    fileSizeBytes = exported.fileSizeBytes
+                                                                )
+                                                                GoogleDriveBackupHelper.saveLastBackupInfo(context, info)
+                                                                lastBackupInfo = info
+                                                                viewModel.logBackupSaved("Bagikan JSON", exported.totalRecords)
+                                                                context.startActivity(
+                                                                    GoogleDriveBackupHelper.buildShareBackupIntent(context, exported.file)
+                                                                )
+                                                                snackbarHostState.showSnackbar("Cadangan lengkap (${exported.totalRecords} data) siap disimpan/dibagikan.")
+                                                            }.onFailure { err ->
+                                                                snackbarHostState.showSnackbar("Gagal membuat cadangan: ${err.message}")
+                                                            }
                                                         }
+                                                    }
+                                                },
+                                                lastBackupInfo = lastBackupInfo,
+                                                includeReceiptPhotosInBackup = includeReceiptPhotosInBackup,
+                                                isBackupBusy = isBackupBusy,
+                                                backupBusyMessage = backupBusyMessage,
+                                                onToggleIncludeReceiptPhotos = { enabled ->
+                                                    includeReceiptPhotosInBackup = enabled
+                                                    GoogleDriveBackupHelper.setIncludeReceiptPhotos(context, enabled)
+                                                },
+                                                onSaveBackupToDrive = {
+                                                    if (!isBackupBusy) {
+                                                        isBackupBusy = true
+                                                        backupBusyMessage = "Menyiapkan cadangan..."
+                                                        scope.launch {
+                                                            val res = fullBackupRepository.exportCompleteBackupJson(
+                                                                context = context,
+                                                                exportedByEmail = currentUserEmail,
+                                                                exportedByName = currentUserName,
+                                                                activeCabangId = selectedCabangId,
+                                                                includeReceiptPhotos = includeReceiptPhotosInBackup
+                                                            )
+                                                            isBackupBusy = false
+                                                            backupBusyMessage = ""
+                                                            res.onSuccess { exported ->
+                                                                val driveIntent = GoogleDriveBackupHelper.buildSaveToDriveIntent(context, exported.file)
+                                                                val info = LastBackupInfo(
+                                                                    timestampMillis = System.currentTimeMillis(),
+                                                                    fileName = exported.file.name,
+                                                                    totalRecords = exported.totalRecords,
+                                                                    destinationLabel = if (driveIntent != null) "Google Drive" else "File Cadangan",
+                                                                    fileSizeBytes = exported.fileSizeBytes
+                                                                )
+                                                                GoogleDriveBackupHelper.saveLastBackupInfo(context, info)
+                                                                lastBackupInfo = info
+                                                                viewModel.logBackupSaved(info.destinationLabel, exported.totalRecords)
+                                                                if (driveIntent != null) {
+                                                                    context.startActivity(driveIntent)
+                                                                    snackbarHostState.showSnackbar("Membuka Google Drive (${exported.totalRecords} data siap disimpan).")
+                                                                } else {
+                                                                    pendingBackupExportToSave = exported
+                                                                }
+                                                            }.onFailure { err ->
+                                                                snackbarHostState.showSnackbar("Gagal menyiapkan cadangan: ${err.message}")
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onSaveBackupToFolder = {
+                                                    if (!isBackupBusy) {
+                                                        isBackupBusy = true
+                                                        backupBusyMessage = "Menyiapkan file..."
+                                                        scope.launch {
+                                                            val res = fullBackupRepository.exportCompleteBackupJson(
+                                                                context = context,
+                                                                exportedByEmail = currentUserEmail,
+                                                                exportedByName = currentUserName,
+                                                                activeCabangId = selectedCabangId,
+                                                                includeReceiptPhotos = includeReceiptPhotosInBackup
+                                                            )
+                                                            isBackupBusy = false
+                                                            backupBusyMessage = ""
+                                                            res.onSuccess { exported ->
+                                                                pendingBackupExportToSave = exported
+                                                            }.onFailure { err ->
+                                                                snackbarHostState.showSnackbar("Gagal menyiapkan cadangan: ${err.message}")
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onRestoreBackupFromDrive = {
+                                                    if (!isBackupBusy && realRole == UserRole.CEO && !isStaffModeActive) {
+                                                        openBackupRestoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                                                     }
                                                 },
                                                 onWipeAllData = {
@@ -3322,6 +3520,90 @@ private fun WarungAuthenticatedShell(
                     selectedBranchFilter = notificationBranchFilter,
                     onSelectBranchFilter = if (realRole == UserRole.CEO && !isStaffModeActive) viewModel::setNotificationBranchFilter else null,
                     onDismiss = { showNotificationsSheet = false }
+                )
+            }
+
+            pendingRestorePayload?.let { (preview, rawJson) ->
+                AlertDialog(
+                    onDismissRequest = { if (!isBackupBusy) pendingRestorePayload = null },
+                    title = {
+                        Text(
+                            text = "Pulihkan Data Cadangan?",
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Tanggal cadangan: ${preview.exportedAt}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Dibuat oleh: ${preview.exportedBy} (v${preview.version})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            Text(
+                                text = "Total ${preview.totalRecords} data akan dipulihkan:",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text("• Transaksi: ${preview.transactionsCount}", style = MaterialTheme.typography.bodySmall)
+                            Text("• Menu: ${preview.menusCount}", style = MaterialTheme.typography.bodySmall)
+                            Text("• Pelanggan: ${preview.customersCount}", style = MaterialTheme.typography.bodySmall)
+                            Text("• Kasbon / Utang: ${preview.debtsCount}", style = MaterialTheme.typography.bodySmall)
+                            Text("• Pesanan / Makol / Jadwal: ${preview.ordersCount}", style = MaterialTheme.typography.bodySmall)
+                            if (preview.isLegacyV1) {
+                                Text(
+                                    text = "File cadangan versi lama (v1) akan disesuaikan otomatis.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = "Akun CEO yang sedang aktif tidak akan ditimpa demi keamanan akses.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            enabled = !isBackupBusy,
+                            onClick = {
+                                isBackupBusy = true
+                                backupBusyMessage = "Memulihkan data..."
+                                pendingRestorePayload = null
+                                scope.launch {
+                                    val res = fullBackupRepository.restoreFromBackupJson(rawJson)
+                                    isBackupBusy = false
+                                    backupBusyMessage = ""
+                                    res.onSuccess { restored ->
+                                        viewModel.logBackupRestored(restored.restoredRecords)
+                                        viewModel.invalidateFullHistoryCache()
+                                        viewModel.rebuildAllSummaries()
+                                        val skipInfo = if (restored.skippedRecords > 0) ", ${restored.skippedRecords} dilewati" else ""
+                                        snackbarHostState.showSnackbar("Berhasil memulihkan ${restored.restoredRecords} data$skipInfo.")
+                                    }.onFailure { err ->
+                                        snackbarHostState.showSnackbar("Gagal memulihkan cadangan: ${err.message}")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("confirm_restore_backup_button")
+                        ) {
+                            Text("Pulihkan Sekarang")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            enabled = !isBackupBusy,
+                            onClick = { pendingRestorePayload = null }
+                        ) {
+                            Text("Batal")
+                        }
+                    }
                 )
             }
 

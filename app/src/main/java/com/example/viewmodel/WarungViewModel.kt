@@ -218,6 +218,15 @@ class WarungViewModel(
     val isRebuildingSummaries: StateFlow<Boolean> = _isRebuildingSummaries.asStateFlow()
     private var lastReconciledSignature: String = ""
 
+    // Cache transaksi lama (di luar batas 180 transaksi real-time) agar Total Uang tidak turun seiring waktu
+    private val _olderTransactionsState = MutableStateFlow<List<WarungTransaction>>(emptyList())
+    val olderTransactionsState: StateFlow<List<WarungTransaction>> = _olderTransactionsState.asStateFlow()
+    private val olderLedgerById = LinkedHashMap<String, WarungTransaction>()
+    private var loadedOlderCabangKey: String = ""
+    private var olderHistoryFetchedForKey: Boolean = false
+    private var olderHistoryRefreshPending: Boolean = false
+    private var olderHistoryLoadInFlight: Boolean = false
+
     init {
         if (isFirstCeo) {
             viewModelScope.launch {
@@ -621,10 +630,100 @@ class WarungViewModel(
             result.onSuccess { stats ->
                 lastReconciledSignature = ""
                 _summaryRetryTrigger.value += 1
+                invalidateFullHistoryCache()
                 _actionMessage.value =
                     "Ringkasan berhasil dihitung ulang (${stats.transactionCount} transaksi → ${stats.dailyCount} harian, ${stats.monthlyCount} bulanan)."
             }.onFailure { err ->
                 _actionMessage.value = err.message ?: "Gagal menghitung ulang ringkasan."
+            }
+        }
+    }
+
+    private fun resolveActiveTxQueryCabang(status: AccessStatus.Authorized): String = when (status.role) {
+        UserRole.STAF -> status.currentUser.assignedCabangIds().firstOrNull() ?: DEFAULT_CABANG_ID
+        UserRole.OWNER -> _selectedCabangId.value.takeIf { it in status.currentUser.assignedCabangIds() }
+            ?: status.currentUser.assignedCabangIds().firstOrNull()
+            ?: DEFAULT_CABANG_ID
+        UserRole.CEO -> _selectedCabangId.value.ifBlank { DEFAULT_CABANG_ID }
+    }
+
+    fun invalidateFullHistoryCache() {
+        olderHistoryRefreshPending = true
+        olderHistoryFetchedForKey = false
+    }
+
+    /**
+     * Memastikan seluruh transaksi di luar batas 180 terbaru dimuat ke cache memori
+     * khusus CEO/Owner sehingga Total Uang dan Per Dompet selalu akurat lintas hari.
+     */
+    fun ensureFullHistoryLoaded(recentTransactions: List<WarungTransaction>) {
+        val status = accessStatus.value as? AccessStatus.Authorized ?: return
+        if (status.role == UserRole.STAF) {
+            if (loadedOlderCabangKey.isNotEmpty() || olderLedgerById.isNotEmpty()) {
+                loadedOlderCabangKey = ""
+                olderHistoryFetchedForKey = false
+                olderHistoryRefreshPending = false
+                olderLedgerById.clear()
+                _olderTransactionsState.value = emptyList()
+            }
+            return
+        }
+        val queryCabang = resolveActiveTxQueryCabang(status)
+        val key = "${status.role.value}|$queryCabang"
+        if (key != loadedOlderCabangKey) {
+            loadedOlderCabangKey = key
+            olderHistoryFetchedForKey = false
+            olderHistoryRefreshPending = false
+            olderLedgerById.clear()
+            _olderTransactionsState.value = emptyList()
+        }
+
+        // Simpan seluruh transaksi terbaru ke ledger tanpa foto agar yang tergeser keluar dari batas 180 tetap terjaga
+        var ledgerChanged = false
+        for (tx in recentTransactions) {
+            if (tx.id.isBlank()) continue
+            val compact = if (tx.receiptPhotoBase64.isNotEmpty()) tx.copy(receiptPhotoBase64 = "") else tx
+            val prev = olderLedgerById[tx.id]
+            if (prev != compact) {
+                olderLedgerById[tx.id] = compact
+                ledgerChanged = true
+            }
+        }
+        if (ledgerChanged) {
+            _olderTransactionsState.value = olderLedgerById.values.toList()
+        }
+
+        val hitWindowCap = recentTransactions.size >= WarungRepository.DEFAULT_RECENT_TX_LIMIT
+        if (!hitWindowCap && !olderHistoryRefreshPending) return
+        if (olderHistoryFetchedForKey && !olderHistoryRefreshPending) return
+        if (olderHistoryLoadInFlight) return
+
+        val oldestMillis = recentTransactions
+            .map { it.transactionAtMillis }
+            .filter { it > 0L }
+            .minOrNull() ?: return
+
+        olderHistoryLoadInFlight = true
+        olderHistoryRefreshPending = false
+        val requestedKey = key
+        viewModelScope.launch {
+            val result = repository.fetchTransactionsOlderThan(
+                role = status.role,
+                cabangId = queryCabang,
+                beforeOrAtMillis = oldestMillis
+            )
+            olderHistoryLoadInFlight = false
+            if (requestedKey != loadedOlderCabangKey) return@launch
+            result.onSuccess { olderItems ->
+                olderHistoryFetchedForKey = true
+                for (tx in olderItems) {
+                    if (tx.id.isNotBlank() && tx.id !in olderLedgerById) {
+                        olderLedgerById[tx.id] = tx
+                    }
+                }
+                _olderTransactionsState.value = olderLedgerById.values.toList()
+            }.onFailure {
+                olderHistoryFetchedForKey = false
             }
         }
     }
@@ -1716,6 +1815,24 @@ class WarungViewModel(
                 )
                 _isSaving.value = false
                 result.onSuccess {
+                    invalidateFullHistoryCache()
+                    olderLedgerById[existingId]?.let { prev ->
+                        olderLedgerById[existingId] = prev.copy(
+                            type = type.value,
+                            amount = netAmount,
+                            grossAmount = grossAmount.coerceAtLeast(netAmount),
+                            platformFee = platformFee.coerceAtLeast(0L),
+                            platformName = platformName.trim().take(40),
+                            feeInputMode = feeInputMode.value,
+                            feeInputValue = feeInputValue.coerceAtLeast(0L),
+                            category = category.trim().take(40),
+                            paymentMethod = paymentMethod.label,
+                            note = note.trim().take(200),
+                            dateKey = effectiveDateKey,
+                            transactionAtMillis = transactionMillis
+                        )
+                        _olderTransactionsState.value = olderLedgerById.values.toList()
+                    }
                     _actionMessage.value = "Transaksi berhasil diperbarui"
                     onSuccess(null)
                 }.onFailure { err ->
@@ -1740,6 +1857,10 @@ class WarungViewModel(
             )
             _isSaving.value = false
             result.onSuccess {
+                olderLedgerById[tx.id]?.let { prev ->
+                    olderLedgerById[tx.id] = prev.copy(deletedAtMillis = System.currentTimeMillis())
+                    _olderTransactionsState.value = olderLedgerById.values.toList()
+                }
                 _actionMessage.value = "Dipindahkan ke Terhapus (bisa dipulihkan)"
             }.onFailure { err ->
                 _actionMessage.value = err.message ?: "Gagal menghapus transaksi"
@@ -1762,6 +1883,10 @@ class WarungViewModel(
             )
             _isSaving.value = false
             result.onSuccess {
+                olderLedgerById[tx.id]?.let { prev ->
+                    olderLedgerById[tx.id] = prev.copy(deletedAtMillis = 0L)
+                    _olderTransactionsState.value = olderLedgerById.values.toList()
+                }
                 _actionMessage.value = "Transaksi berhasil dipulihkan"
             }.onFailure { err ->
                 _actionMessage.value = err.message ?: "Gagal memulihkan transaksi"
@@ -1824,6 +1949,9 @@ class WarungViewModel(
             )
             _isSaving.value = false
             result.onSuccess {
+                if (olderLedgerById.remove(tx.id) != null) {
+                    _olderTransactionsState.value = olderLedgerById.values.toList()
+                }
                 _actionMessage.value = "Transaksi dihapus permanen"
             }.onFailure { err ->
                 _actionMessage.value = err.message ?: "Gagal menghapus permanen"
@@ -2265,6 +2393,26 @@ class WarungViewModel(
         }
     }
 
+    fun logBackupSaved(destination: String, recordCount: Int) {
+        viewModelScope.launch {
+            repository.logActivity(
+                action = "CADANGAN_DATA",
+                detail = "Menyimpan cadangan ke $destination ($recordCount data)",
+                actorRole = currentRole()
+            )
+        }
+    }
+
+    fun logBackupRestored(recordCount: Int) {
+        viewModelScope.launch {
+            repository.logActivity(
+                action = "PULIHKAN_CADANGAN",
+                detail = "Memulihkan $recordCount data dari file cadangan",
+                actorRole = currentRole()
+            )
+        }
+    }
+
     fun computeWalletBalances(transactions: List<WarungTransaction>): WalletBalances =
         calculateWalletBalances(transactions)
 
@@ -2495,8 +2643,9 @@ class WarungViewModel(
 
             transactions.filter { !it.softDeleted }.forEach { tx ->
                 if (tx.entryKindEnum == EntryKind.PINDAH_DANA) {
-                    applyDelta(tx.paymentMethodEnum, -tx.amount)
-                    tx.targetPaymentMethodEnum?.let { target ->
+                    val target = tx.targetPaymentMethodEnum
+                    if (target != null && target != tx.paymentMethodEnum) {
+                        applyDelta(tx.paymentMethodEnum, -tx.amount)
                         applyDelta(target, tx.amount)
                     }
                 } else {

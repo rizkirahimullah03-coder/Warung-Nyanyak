@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.DeliveryDining
@@ -158,6 +159,7 @@ fun LaporanScreen(
     onPrintPosOrder: (SalesOrder) -> Unit,
     onCancelOrReturnPosOrder: (SalesOrder, OrderStatus, String) -> Unit,
     onLogBackupDownload: () -> Unit,
+    onSaveBackupToDrive: (() -> Unit)? = null,
     branchLabel: String = "",
     multiBranchSummary: MultiBranchReportSummary? = null,
     interBranchTransfers: List<InterBranchTransfer> = emptyList(),
@@ -619,6 +621,22 @@ fun LaporanScreen(
                     }
 
                     if (userRole.canBackupData) {
+                        if (onSaveBackupToDrive != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = onSaveBackupToDrive,
+                                enabled = !isExporting,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag("laporan_save_to_drive_button")
+                            ) {
+                                Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Simpan Cadangan ke Google Drive")
+                            }
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(
                             onClick = {

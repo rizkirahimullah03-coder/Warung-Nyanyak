@@ -84,6 +84,7 @@ class WarungRepository(
     companion object {
         const val TRANSACTIONS_PAGE_SIZE = 30L
         const val DEFAULT_RECENT_TX_LIMIT = 180L
+        const val DEFAULT_STAF_TODAY_TX_LIMIT = 500L
 
         fun createOfflineReadyFirestore(context: Context): FirebaseFirestore {
             val db = FirebaseFirestore.getInstance(
@@ -633,7 +634,7 @@ class WarungRepository(
                     .whereEqualTo("dateKey", todayKey)
                     .whereEqualTo("deletedAtMillis", 0L)
                     .whereEqualTo("entryKind", EntryKind.OPERASIONAL.value)
-                    .limit(limit.coerceAtLeast(30L))
+                    .limit(maxOf(limit, DEFAULT_STAF_TODAY_TX_LIMIT))
             }
             cabangId != ALL_CABANG_ID -> {
                 baseCol
@@ -663,6 +664,43 @@ class WarungRepository(
                     unwrapAndThrowFirestore(error, uid, OperationType.LIST, path)
                 }
         )
+    }
+
+    /**
+     * Mengambil transaksi yang lebih lama atau sama dengan [beforeOrAtMillis] (khusus CEO/Owner)
+     * agar saldo kumulatif Total Uang dan Per Dompet tidak terpotong batas 180 transaksi terbaru.
+     * Base64 foto struk dikosongkan agar hemat memori untuk ribuan riwayat transaksi.
+     */
+    suspend fun fetchTransactionsOlderThan(
+        role: UserRole,
+        cabangId: String,
+        beforeOrAtMillis: Long
+    ): Result<List<WarungTransaction>> = try {
+        requireUserId()
+        if (role == UserRole.STAF || beforeOrAtMillis <= 0L) {
+            return Result.success(emptyList())
+        }
+        val baseCol = db.collection("transactions")
+        val query: Query = if (cabangId != ALL_CABANG_ID) {
+            baseCol
+                .whereEqualTo("cabangId", cabangId.ifBlank { DEFAULT_CABANG_ID })
+                .whereLessThanOrEqualTo("transactionAtMillis", beforeOrAtMillis)
+                .orderBy("transactionAtMillis", Query.Direction.DESCENDING)
+        } else {
+            baseCol
+                .whereLessThanOrEqualTo("transactionAtMillis", beforeOrAtMillis)
+                .orderBy("transactionAtMillis", Query.Direction.DESCENDING)
+        }
+        val snap = query.get().await()
+        val items = snap.documents.mapNotNull { doc ->
+            TransactionParsing.fromDocumentSnapshot(doc)?.copy(receiptPhotoBase64 = "")
+        }
+        Result.success(items)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("WarungRepo", "Gagal memuat riwayat transaksi lama untuk saldo Total Uang", e)
+        Result.failure(e)
     }
 
     /**

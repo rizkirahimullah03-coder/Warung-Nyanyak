@@ -588,4 +588,77 @@ class DailyWalletCardTest {
         composeRule.onNodeWithTag("beranda_list").performScrollToNode(hasTestTag("wallet_card_pager"))
         composeRule.onNodeWithTag("wallet_card_tunai_saldo", useUnmergedTree = true).assertTextEquals("Rp 0")
     }
+
+    @Test
+    fun mergeFullTransactions_preservesOlderIncomeBeyond180Window_andRecentEditsWin() {
+        val olderDate = "2026-12-01"
+        val newerDate = "2026-12-25"
+        // Simulasi 220 transaksi: 40 transaksi awal berpendapatan besar + 180 transaksi baru lebih kecil
+        val older = (1..40).map { i ->
+            tx(
+                id = "old_$i",
+                dateKey = olderDate,
+                type = TransactionType.PEMASUKAN,
+                amount = 50_000L,
+                payment = PaymentMethod.TUNAI
+            ).copy(transactionAtMillis = 1_000L + i)
+        }
+        val recent = (1..180).map { i ->
+            tx(
+                id = "new_$i",
+                dateKey = newerDate,
+                type = TransactionType.PEMASUKAN,
+                amount = 10_000L,
+                payment = PaymentMethod.QRIS
+            ).copy(transactionAtMillis = 5_000L + i)
+        }
+        // Tambahkan 1 ID overlap yang diedit di recent (dari 50_000 -> 75_000)
+        val editedOverlap = older.last().copy(amount = 75_000L, grossAmount = 75_000L)
+        val recentWithOverlap = recent + editedOverlap
+
+        // Jika hanya memakai 180 transaksi terbaru, Total Uang kehilangan Rp 1.950.000!
+        val truncatedTotal = DailyWalletAnalytics.calculateSnapshotForDate(newerDate, recent).totalUang
+        assertEquals(1_800_000L, truncatedTotal)
+
+        // Setelah digabung dengan ledger riwayat lama, seluruh saldo terjaga tanpa duplikasi ID
+        val merged = DailyWalletAnalytics.mergeFullTransactions(older, recentWithOverlap)
+        assertEquals(220, merged.size)
+        val fullSnap = DailyWalletAnalytics.calculateSnapshotForDate(newerDate, merged)
+        val expectedTunai = (39 * 50_000L) + 75_000L
+        val expectedQris = 180 * 10_000L
+        assertEquals(expectedTunai, fullSnap.cumulativeWallets.tunai)
+        assertEquals(expectedQris, fullSnap.cumulativeWallets.qris)
+        assertEquals(expectedTunai + expectedQris, fullSnap.totalUang)
+    }
+
+    @Test
+    fun calculateWalletBalances_ignoresMalformedPindahDanaWithoutTarget() {
+        val list = listOf(
+            tx("inc", "2026-12-25", TransactionType.PEMASUKAN, 500_000L, PaymentMethod.TUNAI),
+            // PINDAH_DANA rusak tanpa targetPaymentMethod tidak boleh menghilangkan uang
+            tx(
+                id = "bad_move",
+                dateKey = "2026-12-25",
+                type = TransactionType.PENGELUARAN,
+                amount = 200_000L,
+                payment = PaymentMethod.TUNAI,
+                targetPayment = null,
+                entryKind = EntryKind.PINDAH_DANA
+            ),
+            // PINDAH_DANA normal tetap memindahkan antar dompet dengan total tetap
+            tx(
+                id = "good_move",
+                dateKey = "2026-12-25",
+                type = TransactionType.PENGELUARAN,
+                amount = 100_000L,
+                payment = PaymentMethod.TUNAI,
+                targetPayment = PaymentMethod.TRANSFER,
+                entryKind = EntryKind.PINDAH_DANA
+            )
+        )
+        val wallets = WarungViewModel.calculateWalletBalances(list)
+        assertEquals(400_000L, wallets.tunai)
+        assertEquals(100_000L, wallets.rekening)
+        assertEquals(500_000L, wallets.total)
+    }
 }

@@ -170,4 +170,40 @@ object DailyWalletAnalytics {
             Formatters.shiftDateKey(todayKey, -offset)
         }
     }
+
+    /**
+     * Menggabungkan riwayat transaksi lama (di luar batas listener real-time 180 transaksi)
+     * dengan transaksi terbaru real-time tanpa duplikasi ID. Data dari [recentTransactions]
+     * selalu menang saat ID bentrok agar edit/hapus langsung tercermin pada Total Uang dan Per Dompet.
+     */
+    fun mergeFullTransactions(
+        olderTransactions: List<WarungTransaction>,
+        recentTransactions: List<WarungTransaction>
+    ): List<WarungTransaction> {
+        if (olderTransactions.isEmpty()) return recentTransactions
+        if (recentTransactions.isEmpty()) return olderTransactions
+        val merged = LinkedHashMap<String, WarungTransaction>(
+            olderTransactions.size + recentTransactions.size
+        )
+        val blankIdItems = mutableListOf<WarungTransaction>()
+        for (tx in recentTransactions) {
+            if (tx.id.isNotBlank()) merged[tx.id] = tx else blankIdItems.add(tx)
+        }
+        for (tx in olderTransactions) {
+            if (tx.id.isNotBlank()) {
+                if (tx.id !in merged) merged[tx.id] = tx
+            } else {
+                blankIdItems.add(tx)
+            }
+        }
+        val combined = if (blankIdItems.isEmpty()) {
+            merged.values.toList()
+        } else {
+            merged.values.toList() + blankIdItems
+        }
+        return combined.sortedWith(
+            compareByDescending<WarungTransaction> { it.dateKey }
+                .thenByDescending { it.transactionAtMillis }
+        )
+    }
 }
