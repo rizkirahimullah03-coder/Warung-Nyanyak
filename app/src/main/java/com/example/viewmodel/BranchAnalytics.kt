@@ -47,7 +47,9 @@ object BranchAnalytics {
         period: ReportPeriod,
         selectedDateKey: String,
         selectedMonthYear: Pair<Int, Int>,
-        selectedYear: Int
+        selectedYear: Int,
+        rangeStartKey: String = selectedDateKey,
+        rangeEndKey: String = selectedDateKey
     ): MultiBranchReportSummary {
         fun matchesPeriod(dateKey: String): Boolean = when (period) {
             ReportPeriod.HARIAN -> dateKey == selectedDateKey
@@ -56,6 +58,9 @@ object BranchAnalytics {
                 dateKey.startsWith(Formatters.monthPrefix(y, m))
             }
             ReportPeriod.TAHUNAN -> dateKey.startsWith("$selectedYear-")
+            ReportPeriod.RENTANG -> ReportDateRangeHelper.matchesDateRange(
+                dateKey, rangeStartKey, rangeEndKey
+            )
         }
 
         val activeTxAll = allTransactions.filter { !it.softDeleted }

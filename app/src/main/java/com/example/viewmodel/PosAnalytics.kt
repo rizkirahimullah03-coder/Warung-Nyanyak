@@ -53,7 +53,9 @@ object PosAnalytics {
         period: ReportPeriod,
         selectedDateKey: String,
         selectedMonthYear: Pair<Int, Int>,
-        selectedYear: Int
+        selectedYear: Int,
+        rangeStartKey: String = selectedDateKey,
+        rangeEndKey: String = selectedDateKey
     ): SalesReportSummary {
         val periodOrders = orders.filter { order ->
             when (period) {
@@ -63,6 +65,9 @@ object PosAnalytics {
                     order.dateKey.startsWith(Formatters.monthPrefix(y, m))
                 }
                 ReportPeriod.TAHUNAN -> order.dateKey.startsWith("$selectedYear-")
+                ReportPeriod.RENTANG -> ReportDateRangeHelper.matchesDateRange(
+                    order.dateKey, rangeStartKey, rangeEndKey
+                )
             }
         }
 
@@ -96,7 +101,8 @@ object PosAnalytics {
             val linesSubtotal = lines.sumOf { it.lineTotal }.coerceAtLeast(1L)
             lines.forEach { line ->
                 totalItemsSold += line.qty
-                val unitCost = menuCosts[line.menuId] ?: 0L
+                val unitCost = line.unitCostSnapshot?.takeIf { it > 0L }
+                    ?: (menuCosts[line.menuId] ?: 0L)
                 val lineCost = unitCost * line.qty
                 val proratedRevenue = if (order.subtotal > 0L) {
                     (line.lineTotal * orderNet) / linesSubtotal

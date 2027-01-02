@@ -201,7 +201,8 @@ data class OrderItemLine(
     val unitSellPrice: Long = 0L,
     val variantsExtraPrice: Long = 0L,
     val variantsLabel: String = "",
-    val note: String = ""
+    val note: String = "",
+    val unitCostSnapshot: Long? = null
 ) {
     val effectiveUnitPrice: Long get() = unitSellPrice + variantsExtraPrice
     val lineTotal: Long get() = effectiveUnitPrice * qty
@@ -296,6 +297,9 @@ data class SalesOrder(
                         put("variantsExtraPrice", item.variantsExtraPrice)
                         put("variantsLabel", item.variantsLabel)
                         put("note", item.note)
+                        if (item.unitCostSnapshot != null && item.unitCostSnapshot >= 0L) {
+                            put("unitCostSnapshot", item.unitCostSnapshot)
+                        }
                     }
                 )
             }
@@ -308,6 +312,9 @@ data class SalesOrder(
                 buildList {
                     for (i in 0 until arr.length()) {
                         val obj = arr.optJSONObject(i) ?: continue
+                        val costSnap = if (obj.has("unitCostSnapshot") && !obj.isNull("unitCostSnapshot")) {
+                            obj.optLong("unitCostSnapshot", -1L).takeIf { it >= 0L }
+                        } else null
                         add(
                             OrderItemLine(
                                 cartKey = obj.optString("cartKey"),
@@ -318,7 +325,8 @@ data class SalesOrder(
                                 unitSellPrice = obj.optLong("unitSellPrice", 0L),
                                 variantsExtraPrice = obj.optLong("variantsExtraPrice", 0L),
                                 variantsLabel = obj.optString("variantsLabel"),
-                                note = obj.optString("note")
+                                note = obj.optString("note"),
+                                unitCostSnapshot = costSnap
                             )
                         )
                     }

@@ -107,10 +107,17 @@ import com.example.ui.theme.secondaryOutlinedBorder
 import com.example.ui.theme.secondaryOutlinedColors
 import com.example.util.Formatters
 import com.example.util.ReportExporter
+import com.example.ui.components.MASKED_RUPIAH
 import com.example.viewmodel.CategoryBreakdown
 import com.example.viewmodel.ChartBarPoint
+import com.example.viewmodel.DateRangePreset
 import com.example.viewmodel.MakolPlatformBreakdown
+import com.example.viewmodel.MenuProfitAnalytics
+import com.example.viewmodel.MenuProfitRow
+import com.example.viewmodel.MenuProfitSort
 import com.example.viewmodel.MultiBranchReportSummary
+import com.example.viewmodel.ReportDateRangeHelper
+import com.example.viewmodel.ReportFinancialComparison
 import com.example.viewmodel.ReportPeriod
 import com.example.viewmodel.SalesReportSummary
 import kotlinx.coroutines.Dispatchers
@@ -121,7 +128,8 @@ import java.util.Calendar
 
 private enum class LaporanTab(val label: String) {
     KEUANGAN("Keuangan"),
-    PENJUALAN("Penjualan Menu")
+    PENJUALAN("Penjualan"),
+    LABA_MENU("Laba Menu")
 }
 
 private data class GeneratedReportFile(
@@ -164,6 +172,18 @@ fun LaporanScreen(
     multiBranchSummary: MultiBranchReportSummary? = null,
     interBranchTransfers: List<InterBranchTransfer> = emptyList(),
     onSettleInterBranchTransfer: ((InterBranchTransfer) -> Unit)? = null,
+    rangeStartDateKey: String = selectedDateKey,
+    rangeEndDateKey: String = selectedDateKey,
+    rangeError: String? = null,
+    todayDateKey: String = Formatters.todayDateKey(),
+    periodComparison: ReportFinancialComparison? = null,
+    salesOrders: List<SalesOrder> = emptyList(),
+    menuCosts: Map<String, Long> = emptyMap(),
+    balancesVisible: Boolean = true,
+    onToggleBalances: () -> Unit = {},
+    onSelectDateRange: (String, String) -> Unit = { _, _ -> },
+    onSelectDateRangePreset: (DateRangePreset) -> Unit = {},
+    chartTitleOverride: String? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -175,6 +195,12 @@ fun LaporanScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
     var readyReportFile by remember { mutableStateOf<GeneratedReportFile?>(null) }
+    var drilldownType by remember { mutableStateOf<TransactionType?>(null) }
+    var profitSearchQuery by remember { mutableStateOf("") }
+    var profitSort by remember { mutableStateOf(MenuProfitSort.LABA_TERBESAR) }
+    var deductMakolFee by remember { mutableStateOf(false) }
+    var profitVisibleLimit by remember { mutableIntStateOf(20) }
+    var selectedProfitRow by remember { mutableStateOf<MenuProfitRow?>(null) }
 
     val saveDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("*/*")
@@ -202,11 +228,48 @@ fun LaporanScreen(
     }
     val labaBersih = totalPemasukan - totalPengeluaran
 
-    val periodSubtitle = remember(period, selectedDateKey, selectedMonthYear, selectedYear) {
+    val periodSubtitle = remember(period, selectedDateKey, selectedMonthYear, selectedYear, rangeStartDateKey, rangeEndDateKey) {
         when (period) {
             ReportPeriod.HARIAN -> Formatters.formatDateFullIndonesian(selectedDateKey)
             ReportPeriod.BULANAN -> Formatters.formatMonthYear(selectedMonthYear.first, selectedMonthYear.second)
             ReportPeriod.TAHUNAN -> "Tahun $selectedYear"
+            ReportPeriod.RENTANG -> ReportDateRangeHelper.formatRangeTitle(rangeStartDateKey, rangeEndDateKey)
+        }
+    }
+
+    val effectiveRange = remember(period, selectedDateKey, selectedMonthYear, selectedYear, rangeStartDateKey, rangeEndDateKey) {
+        ReportDateRangeHelper.resolveEffectiveRange(
+            period = period,
+            selectedDateKey = selectedDateKey,
+            selectedMonthYear = selectedMonthYear,
+            selectedYear = selectedYear,
+            customStart = rangeStartDateKey,
+            customEnd = rangeEndDateKey
+        )
+    }
+
+    // Dimuat hanya saat tab "Laba Menu" dibuka agar ringan
+    val menuProfitSummary = remember(
+        activeTab,
+        salesOrders,
+        menuCosts,
+        effectiveRange,
+        deductMakolFee,
+        profitSort,
+        profitSearchQuery
+    ) {
+        if (activeTab == LaporanTab.LABA_MENU && (userRole == UserRole.CEO || userRole == UserRole.OWNER)) {
+            MenuProfitAnalytics.buildMenuProfitReport(
+                orders = salesOrders,
+                currentMenuCosts = menuCosts,
+                startDateKey = effectiveRange.first,
+                endDateKey = effectiveRange.second,
+                deductMakolFee = deductMakolFee,
+                sort = profitSort,
+                searchQuery = profitSearchQuery
+            )
+        } else {
+            null
         }
     }
 
@@ -276,7 +339,9 @@ fun LaporanScreen(
                     ) {
                         Text(
                             text = item.label,
-                            style = MaterialTheme.typography.labelLarge
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -284,79 +349,92 @@ fun LaporanScreen(
         }
 
         item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+            if (period == ReportPeriod.RENTANG) {
+                ReportDateRangePickerCard(
+                    startDateKey = rangeStartDateKey,
+                    endDateKey = rangeEndDateKey,
+                    rangeError = rangeError,
+                    todayKey = todayDateKey,
+                    onSelectRange = onSelectDateRange,
+                    onSelectPreset = onSelectDateRangePreset
+                )
+            } else {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    IconButton(
-                        onClick = {
-                            when (period) {
-                                ReportPeriod.HARIAN -> {
-                                    val cal = Calendar.getInstance().apply {
-                                        timeInMillis = Formatters.millisFromDateKey(selectedDateKey)
-                                        add(Calendar.DAY_OF_MONTH, -1)
-                                    }
-                                    onDateKeyChange(Formatters.dateKeyFromMillis(cal.timeInMillis))
-                                }
-                                ReportPeriod.BULANAN -> onShiftMonth(-1)
-                                ReportPeriod.TAHUNAN -> onShiftYear(-1)
-                            }
-                        }
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Sebelumnya")
-                    }
-
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(enabled = period == ReportPeriod.HARIAN) { showDatePicker = true }
-                            .padding(horizontal = 8.dp, vertical = 8.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        if (period == ReportPeriod.HARIAN) {
-                            Icon(
-                                imageVector = Icons.Outlined.CalendarToday,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        Text(
-                            text = periodSubtitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
-                            when (period) {
-                                ReportPeriod.HARIAN -> {
-                                    val cal = Calendar.getInstance().apply {
-                                        timeInMillis = Formatters.millisFromDateKey(selectedDateKey)
-                                        add(Calendar.DAY_OF_MONTH, 1)
+                        IconButton(
+                            onClick = {
+                                when (period) {
+                                    ReportPeriod.HARIAN -> {
+                                        val cal = Calendar.getInstance().apply {
+                                            timeInMillis = Formatters.millisFromDateKey(selectedDateKey)
+                                            add(Calendar.DAY_OF_MONTH, -1)
+                                        }
+                                        onDateKeyChange(Formatters.dateKeyFromMillis(cal.timeInMillis))
                                     }
-                                    onDateKeyChange(Formatters.dateKeyFromMillis(cal.timeInMillis))
+                                    ReportPeriod.BULANAN -> onShiftMonth(-1)
+                                    ReportPeriod.TAHUNAN -> onShiftYear(-1)
+                                    ReportPeriod.RENTANG -> Unit
                                 }
-                                ReportPeriod.BULANAN -> onShiftMonth(1)
-                                ReportPeriod.TAHUNAN -> onShiftYear(1)
                             }
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Sebelumnya")
                         }
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Berikutnya")
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = period == ReportPeriod.HARIAN) { showDatePicker = true }
+                                .padding(horizontal = 8.dp, vertical = 8.dp)
+                        ) {
+                            if (period == ReportPeriod.HARIAN) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CalendarToday,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text(
+                                text = periodSubtitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                when (period) {
+                                    ReportPeriod.HARIAN -> {
+                                        val cal = Calendar.getInstance().apply {
+                                            timeInMillis = Formatters.millisFromDateKey(selectedDateKey)
+                                            add(Calendar.DAY_OF_MONTH, 1)
+                                        }
+                                        onDateKeyChange(Formatters.dateKeyFromMillis(cal.timeInMillis))
+                                    }
+                                    ReportPeriod.BULANAN -> onShiftMonth(1)
+                                    ReportPeriod.TAHUNAN -> onShiftYear(1)
+                                    ReportPeriod.RENTANG -> Unit
+                                }
+                            }
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Berikutnya")
+                        }
                     }
                 }
             }
@@ -370,6 +448,28 @@ fun LaporanScreen(
                     pendingCancelOrder = order to status
                 }
             )
+        } else if (activeTab == LaporanTab.LABA_MENU) {
+            val loadedSummary = menuProfitSummary
+            if (loadedSummary != null) {
+                labaPerMenuItems(
+                    summary = loadedSummary,
+                    periodSubtitle = periodSubtitle,
+                    searchQuery = profitSearchQuery,
+                    onSearchQueryChange = {
+                        profitSearchQuery = it
+                        profitVisibleLimit = 20
+                    },
+                    sort = profitSort,
+                    onSortChange = { profitSort = it },
+                    deductMakolFee = deductMakolFee,
+                    onToggleDeductMakolFee = { deductMakolFee = it },
+                    visibleLimit = profitVisibleLimit,
+                    onLoadMore = { profitVisibleLimit += 20 },
+                    balancesVisible = balancesVisible,
+                    onToggleBalances = onToggleBalances,
+                    onSelectRow = { selectedProfitRow = it }
+                )
+            }
         } else {
         item {
             val netAccentColors = rememberModernAccentColors(
@@ -380,54 +480,134 @@ fun LaporanScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    ModernMiniStatTile(
-                        label = "Pemasukan",
-                        value = Formatters.formatRupiah(totalPemasukan),
-                        icon = Icons.Outlined.BarChart,
-                        accent = ModernAccent.EMERALD,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ModernMiniStatTile(
-                        label = "Pengeluaran",
-                        value = Formatters.formatRupiah(totalPengeluaran),
-                        icon = Icons.Outlined.Description,
-                        accent = ModernAccent.TERRACOTTA,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, palette.income.copy(alpha = 0.35f)),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { drilldownType = TransactionType.PEMASUKAN }
+                            .testTag("report_total_income_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Total Pemasukan",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = if (balancesVisible) Formatters.formatRupiah(totalPemasukan) else MASKED_RUPIAH,
+                                style = rupiahTextStyle(fontSize = 16.sp, fontWeight = FontWeight.ExtraBold),
+                                color = palette.incomeText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clickable(onClick = onToggleBalances)
+                                    .testTag("report_total_income_value")
+                            )
+                            periodComparison?.pemasukan?.let { cmp ->
+                                ComparisonBadgePill(comparison = cmp, invertColors = false)
+                            }
+                            Text(
+                                text = "Ketuk kartu untuk rincian",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, palette.expense.copy(alpha = 0.35f)),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { drilldownType = TransactionType.PENGELUARAN }
+                            .testTag("report_total_expense_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Total Pengeluaran",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = if (balancesVisible) Formatters.formatRupiah(totalPengeluaran) else MASKED_RUPIAH,
+                                style = rupiahTextStyle(fontSize = 16.sp, fontWeight = FontWeight.ExtraBold),
+                                color = palette.expenseText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clickable(onClick = onToggleBalances)
+                                    .testTag("report_total_expense_value")
+                            )
+                            periodComparison?.pengeluaran?.let { cmp ->
+                                ComparisonBadgePill(comparison = cmp, invertColors = true)
+                            }
+                            Text(
+                                text = "Ketuk kartu untuk rincian",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
                 Surface(
                     color = netAccentColors.start,
                     shape = RoundedCornerShape(18.dp),
                     shadowElevation = 3.dp,
                     border = BorderStroke(1.dp, PutihBersih.copy(alpha = 0.14f)),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(onClick = onToggleBalances)
+                        .testTag("report_total_profit_card")
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(Brush.horizontalGradient(listOf(netAccentColors.start, netAccentColors.end)))
                             .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (labaBersih >= 0) "Laba Bersih" else "Rugi Bersih",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = PutihBersih
+                                )
+                                Text(
+                                    text = "${periodTransactions.size} transaksi operasional (tanpa pindah dana/uang laci)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PutihBersih.copy(alpha = 0.85f)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (labaBersih >= 0) "Laba Bersih" else "Rugi Bersih",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = PutihBersih
-                            )
-                            Text(
-                                text = "${periodTransactions.size} transaksi operasional (tanpa pindah dana/pribadi)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = PutihBersih.copy(alpha = 0.85f)
+                                text = if (balancesVisible) Formatters.formatRupiah(labaBersih) else MASKED_RUPIAH,
+                                style = rupiahTextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
+                                color = PutihBersih,
+                                modifier = Modifier.testTag("report_total_profit_value")
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = Formatters.formatRupiah(labaBersih),
-                            style = rupiahTextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
-                            color = PutihBersih
-                        )
+                        periodComparison?.laba?.let { cmp ->
+                            ComparisonBadgePill(comparison = cmp, invertColors = false, onDarkSurface = true)
+                        }
                     }
                 }
             }
@@ -448,10 +628,11 @@ fun LaporanScreen(
         }
 
         item {
-            val chartTitle = when (period) {
+            val chartTitle = chartTitleOverride ?: when (period) {
                 ReportPeriod.HARIAN -> "Grafik 7 Hari Terakhir"
                 ReportPeriod.BULANAN -> "Grafik Mingguan (${Formatters.formatMonthYear(selectedMonthYear.first, selectedMonthYear.second)})"
                 ReportPeriod.TAHUNAN -> "Grafik Bulanan ($selectedYear)"
+                ReportPeriod.RENTANG -> "Grafik Rentang ($periodSubtitle)"
             }
             ReportBarChartCard(
                 title = chartTitle,
@@ -716,6 +897,28 @@ fun LaporanScreen(
                 onCancelOrReturnPosOrder(order, status, reason)
                 pendingCancelOrder = null
             }
+        )
+    }
+
+    drilldownType?.let { type ->
+        PeriodTransactionsSheet(
+            title = if (type == TransactionType.PEMASUKAN) "Daftar Pemasukan" else "Daftar Pengeluaran",
+            subtitle = periodSubtitle,
+            type = type,
+            transactions = periodTransactions,
+            balancesVisible = balancesVisible,
+            onToggleBalances = onToggleBalances,
+            onDismiss = { drilldownType = null }
+        )
+    }
+
+    selectedProfitRow?.let { row ->
+        MenuProfitDetailSheet(
+            row = row,
+            periodSubtitle = periodSubtitle,
+            balancesVisible = balancesVisible,
+            onToggleBalances = onToggleBalances,
+            onDismiss = { selectedProfitRow = null }
         )
     }
 

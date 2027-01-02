@@ -710,6 +710,25 @@ class PosViewModel(
         _actionMessage.value = "Pesanan sementara ${draft.receiptNumber} dimuat ke keranjang"
     }
 
+    private fun snapshotCostsIfAuthorized(
+        items: List<OrderItemLine>,
+        role: UserRole,
+        viaStaffMode: Boolean
+    ): List<OrderItemLine> {
+        if (viaStaffMode || (role != UserRole.CEO && role != UserRole.OWNER)) {
+            return items
+        }
+        val costs = effectiveMenuCostsState.value
+        return items.map { line ->
+            if (line.unitCostSnapshot != null && line.unitCostSnapshot > 0L) {
+                line
+            } else {
+                val cost = costs[line.menuId]?.takeIf { it > 0L }
+                line.copy(unitCostSnapshot = cost)
+            }
+        }
+    }
+
     fun saveDraftOrder(
         orderType: OrderType,
         tableNumber: String,
@@ -729,11 +748,13 @@ class PosViewModel(
         viaStaffMode: Boolean = false,
         onSaved: (SalesOrder) -> Unit
     ) {
-        val items = _cartItems.value
-        if (items.isEmpty()) {
+        val rawItems = _cartItems.value
+        if (rawItems.isEmpty()) {
             _actionMessage.value = "Keranjang masih kosong."
             return
         }
+        val role = currentRole()
+        val items = snapshotCostsIfAuthorized(rawItems, role, viaStaffMode)
         val draft = _editingDraftOrder.value
         viewModelScope.launch {
             _isSaving.value = true
@@ -795,12 +816,13 @@ class PosViewModel(
         viaStaffMode: Boolean = false,
         onPaid: (SalesOrder) -> Unit
     ) {
-        val items = _cartItems.value
-        if (items.isEmpty()) {
+        val rawItems = _cartItems.value
+        if (rawItems.isEmpty()) {
             _actionMessage.value = "Keranjang masih kosong."
             return
         }
         val role = currentRole()
+        val items = snapshotCostsIfAuthorized(rawItems, role, viaStaffMode)
         val draft = _editingDraftOrder.value
         viewModelScope.launch {
             _isSaving.value = true

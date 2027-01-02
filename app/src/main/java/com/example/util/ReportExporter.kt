@@ -46,6 +46,18 @@ object ReportExporter {
         return SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
     }
 
+    internal fun buildHeaderSubtitle(
+        branchLabel: String,
+        periodTitle: String,
+        periodSubtitle: String
+    ): String {
+        return if (branchLabel.isNotBlank()) {
+            "Laporan $branchLabel - $periodTitle ($periodSubtitle)"
+        } else {
+            "Laporan Keuangan - $periodTitle ($periodSubtitle)"
+        }
+    }
+
     fun exportToPdf(
         context: Context,
         periodTitle: String,
@@ -146,11 +158,7 @@ object ReportExporter {
         canvas.drawRect(0f, 0f, pageWidth.toFloat(), 86f, maroonPaint)
         canvas.drawLine(0f, 86f, pageWidth.toFloat(), 86f, goldLinePaint)
         canvas.drawText("KAS WARUNG NYANYAK", margin, 36f, whiteTitlePaint)
-        val subtitleLine = if (branchLabel.isNotBlank()) {
-            "Laporan $branchLabel - $periodTitle ($periodSubtitle)"
-        } else {
-            "Laporan Keuangan - $periodTitle ($periodSubtitle)"
-        }
+        val subtitleLine = buildHeaderSubtitle(branchLabel, periodTitle, periodSubtitle)
         canvas.drawText(subtitleLine, margin, 56f, whiteSubPaint)
         val printedAt = SimpleDateFormat("dd MMM yyyy HH:mm", Locale.forLanguageTag("id-ID")).format(Date())
         canvas.drawText("Dicetak: $printedAt", margin, 72f, whiteSubPaint)
@@ -268,7 +276,7 @@ object ReportExporter {
                     pageNumber += 1
                     page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
                     canvas = page.canvas
-                    canvas.drawText("Kas Warung Nyanyak - $periodTitle (Hal. $pageNumber)", margin, 32f, labelPaint)
+                    canvas.drawText("Kas Warung Nyanyak - $periodTitle ($periodSubtitle) (Hal. $pageNumber)", margin, 32f, labelPaint)
                     y = drawTableHeader(canvas, 44f)
                 }
 

@@ -73,7 +73,8 @@ import java.util.Locale
 enum class ReportPeriod(val label: String) {
     HARIAN("Harian"),
     BULANAN("Bulanan"),
-    TAHUNAN("Tahunan")
+    TAHUNAN("Tahunan"),
+    RENTANG("Rentang")
 }
 
 enum class HistoryTypeFilter(val label: String) {
@@ -196,6 +197,22 @@ class WarungViewModel(
 
     private val _selectedYear = MutableStateFlow(Formatters.currentYear())
     val selectedYear: StateFlow<Int> = _selectedYear.asStateFlow()
+
+    private val defaultMonthRange = ReportDateRangeHelper.presetRange(DateRangePreset.BULAN_INI)
+    private val _reportRangeStart = MutableStateFlow(
+        prefs.getString("report_range_start_$normalizedEmail", defaultMonthRange.first)
+            ?.takeIf { it.length == 10 } ?: defaultMonthRange.first
+    )
+    val reportRangeStart: StateFlow<String> = _reportRangeStart.asStateFlow()
+
+    private val _reportRangeEnd = MutableStateFlow(
+        prefs.getString("report_range_end_$normalizedEmail", defaultMonthRange.second)
+            ?.takeIf { it.length == 10 } ?: defaultMonthRange.second
+    )
+    val reportRangeEnd: StateFlow<String> = _reportRangeEnd.asStateFlow()
+
+    private val _reportRangeError = MutableStateFlow<String?>(null)
+    val reportRangeError: StateFlow<String?> = _reportRangeError.asStateFlow()
 
     private val _selectedCabangId = MutableStateFlow(
         prefs.getString("selected_cabang_$normalizedEmail", DEFAULT_CABANG_ID)
@@ -1555,6 +1572,31 @@ class WarungViewModel(
         _selectedYear.value = (_selectedYear.value + delta).coerceIn(2020, 2099)
     }
 
+    fun setReportDateRange(startDateKey: String, endDateKey: String): String? {
+        val check = ReportDateRangeHelper.validate(startDateKey, endDateKey)
+        if (!check.isValid) {
+            _reportRangeError.value = check.errorMessage
+            return check.errorMessage
+        }
+        _reportRangeError.value = null
+        _reportRangeStart.value = startDateKey
+        _reportRangeEnd.value = endDateKey
+        prefs.edit()
+            .putString("report_range_start_$normalizedEmail", startDateKey)
+            .putString("report_range_end_$normalizedEmail", endDateKey)
+            .apply()
+        return null
+    }
+
+    fun applyReportDateRangePreset(preset: DateRangePreset) {
+        val (start, end) = ReportDateRangeHelper.presetRange(preset, _todayDateKey.value)
+        setReportDateRange(start, end)
+    }
+
+    fun clearReportRangeError() {
+        _reportRangeError.value = null
+    }
+
     fun visibleCategoriesFor(
         categories: List<WarungCategory>,
         type: TransactionType
@@ -2488,7 +2530,22 @@ class WarungViewModel(
                 op.filter { it.dateKey.startsWith(Formatters.monthPrefix(y, m)) }
             }
             ReportPeriod.TAHUNAN -> op.filter { it.dateKey.startsWith("${_selectedYear.value}-") }
+            ReportPeriod.RENTANG -> op.filter {
+                ReportDateRangeHelper.matchesDateRange(it.dateKey, _reportRangeStart.value, _reportRangeEnd.value)
+            }
         }
+    }
+
+    fun buildReportComparison(allTransactions: List<WarungTransaction>): ReportFinancialComparison {
+        val (start, end) = ReportDateRangeHelper.resolveEffectiveRange(
+            period = _reportPeriod.value,
+            selectedDateKey = _selectedDateKey.value,
+            selectedMonthYear = _selectedMonthYear.value,
+            selectedYear = _selectedYear.value,
+            customStart = _reportRangeStart.value,
+            customEnd = _reportRangeEnd.value
+        )
+        return ReportDateRangeHelper.buildComparison(allTransactions, start, end)
     }
 
     fun buildChartPoints(allTransactions: List<WarungTransaction>): List<ChartBarPoint> {
@@ -2545,6 +2602,13 @@ class WarungViewModel(
                         pengeluaran = list.filter { it.transactionType == TransactionType.PENGELUARAN }.sumOf { it.amount }
                     )
                 }
+            }
+            ReportPeriod.RENTANG -> {
+                ReportDateRangeHelper.buildRangeChartPoints(
+                    allTransactions = allTransactions,
+                    startDateKey = _reportRangeStart.value,
+                    endDateKey = _reportRangeEnd.value
+                ).second
             }
         }
     }

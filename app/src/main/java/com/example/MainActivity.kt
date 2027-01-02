@@ -215,6 +215,7 @@ import com.example.viewmodel.HistoryTypeFilter
 import com.example.viewmodel.InvoiceViewModel
 import com.example.viewmodel.PosAnalytics
 import com.example.viewmodel.PosViewModel
+import com.example.viewmodel.ReportPeriod
 import com.example.viewmodel.WarungViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -711,6 +712,9 @@ private fun WarungAuthenticatedShell(
     val selectedDateKey by viewModel.selectedDateKey.collectAsStateWithLifecycle()
     val selectedMonthYear by viewModel.selectedMonthYear.collectAsStateWithLifecycle()
     val selectedYear by viewModel.selectedYear.collectAsStateWithLifecycle()
+    val reportRangeStart by viewModel.reportRangeStart.collectAsStateWithLifecycle()
+    val reportRangeEnd by viewModel.reportRangeEnd.collectAsStateWithLifecycle()
+    val reportRangeError by viewModel.reportRangeError.collectAsStateWithLifecycle()
     val qrisSetting by viewModel.qrisSetting.collectAsStateWithLifecycle()
     val qrisImageBase64 by viewModel.qrisImageBase64.collectAsStateWithLifecycle()
     val orderSuccessMusicEnabled by viewModel.orderSuccessMusicEnabled.collectAsStateWithLifecycle()
@@ -1833,18 +1837,46 @@ private fun WarungAuthenticatedShell(
                                         reportPeriod,
                                         selectedDateKey,
                                         selectedMonthYear,
-                                        selectedYear
+                                        selectedYear,
+                                        reportRangeStart,
+                                        reportRangeEnd
                                     ) {
                                         viewModel.filterForReport(allTransactions)
+                                    }
+                                    val reportComparison = remember(
+                                        allTransactions,
+                                        reportPeriod,
+                                        selectedDateKey,
+                                        selectedMonthYear,
+                                        selectedYear,
+                                        reportRangeStart,
+                                        reportRangeEnd
+                                    ) {
+                                        viewModel.buildReportComparison(allTransactions)
                                     }
                                     val chartPoints = remember(
                                         allTransactions,
                                         reportPeriod,
                                         selectedDateKey,
                                         selectedMonthYear,
-                                        selectedYear
+                                        selectedYear,
+                                        reportRangeStart,
+                                        reportRangeEnd
                                     ) {
                                         viewModel.buildChartPoints(allTransactions)
+                                    }
+                                    val reportChartTitleOverride = remember(
+                                        reportPeriod,
+                                        reportRangeStart,
+                                        reportRangeEnd
+                                    ) {
+                                        if (reportPeriod == ReportPeriod.RENTANG) {
+                                            com.example.viewmodel.ReportDateRangeHelper.buildRangeChartPoints(
+                                                emptyList(),
+                                                reportRangeStart,
+                                                reportRangeEnd
+                                            ).first
+                                        } else null
                                     }
                                     val incomeBreakdown = remember(reportTransactions) {
                                         viewModel.buildCategoryBreakdown(reportTransactions, TransactionType.PEMASUKAN)
@@ -1864,7 +1896,9 @@ private fun WarungAuthenticatedShell(
                                         reportPeriod,
                                         selectedDateKey,
                                         selectedMonthYear,
-                                        selectedYear
+                                        selectedYear,
+                                        reportRangeStart,
+                                        reportRangeEnd
                                     ) {
                                         PosAnalytics.buildSalesReport(
                                             orders = salesOrders,
@@ -1872,7 +1906,9 @@ private fun WarungAuthenticatedShell(
                                             period = reportPeriod,
                                             selectedDateKey = selectedDateKey,
                                             selectedMonthYear = selectedMonthYear,
-                                            selectedYear = selectedYear
+                                            selectedYear = selectedYear,
+                                            rangeStartKey = reportRangeStart,
+                                            rangeEndKey = reportRangeEnd
                                         )
                                     }
 
@@ -2397,7 +2433,9 @@ private fun WarungAuthenticatedShell(
                                                     reportPeriod,
                                                     selectedDateKey,
                                                     selectedMonthYear,
-                                                    selectedYear
+                                                    selectedYear,
+                                                    reportRangeStart,
+                                                    reportRangeEnd
                                                 ) {
                                                     if (realRole == UserRole.CEO && isAllCabangSelected && !isStaffModeActive) {
                                                         BranchAnalytics.buildMultiBranchSummary(
@@ -2408,7 +2446,9 @@ private fun WarungAuthenticatedShell(
                                                             period = reportPeriod,
                                                             selectedDateKey = selectedDateKey,
                                                             selectedMonthYear = selectedMonthYear,
-                                                            selectedYear = selectedYear
+                                                            selectedYear = selectedYear,
+                                                            rangeStartKey = reportRangeStart,
+                                                            rangeEndKey = reportRangeEnd
                                                         )
                                                     } else {
                                                         null
@@ -2437,6 +2477,18 @@ private fun WarungAuthenticatedShell(
                                                     onDateKeyChange = viewModel::setSelectedDateKey,
                                                     onShiftMonth = viewModel::shiftSelectedMonth,
                                                     onShiftYear = viewModel::shiftSelectedYear,
+                                                    rangeStartDateKey = reportRangeStart,
+                                                    rangeEndDateKey = reportRangeEnd,
+                                                    rangeError = reportRangeError,
+                                                    todayDateKey = currentTodayKey,
+                                                    periodComparison = reportComparison,
+                                                    salesOrders = salesOrders,
+                                                    menuCosts = if (!isStaffModeActive && (realRole == UserRole.CEO || realRole == UserRole.OWNER)) menuCosts else emptyMap(),
+                                                    balancesVisible = balancesVisible,
+                                                    onToggleBalances = viewModel::toggleBalancesVisible,
+                                                    onSelectDateRange = { s, e -> viewModel.setReportDateRange(s, e) },
+                                                    onSelectDateRangePreset = viewModel::applyReportDateRangePreset,
+                                                    chartTitleOverride = reportChartTitleOverride,
                                                     onPrintReport = { title, subtitle ->
                                                         printTarget = PrintTarget.Report(title, subtitle, reportTransactions)
                                                     },
